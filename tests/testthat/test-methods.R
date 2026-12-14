@@ -35,7 +35,8 @@ test_that("print shows summary, ties and tree", {
   expect_output(print(x), "T step2: 2 equally good candidates")
   expect_output(print(x), "PolyploidNet result \\(MDC, PhyloNet 3.8.2\\)")
   expect_output(print(x), "T_1")
-  expect_identical(withVisible(print(x))$visible, FALSE)
+  expect_output(v <- withVisible(print(x)))
+  expect_false(v$visible)
   expect_output(print(make_result(FALSE)), "Ties: none")
 })
 
