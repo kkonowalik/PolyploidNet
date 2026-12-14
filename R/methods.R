@@ -89,22 +89,30 @@ summary.polyploid_mdc <- function(object, ...) {
 #' @return `x`, invisibly.
 #' @export
 plot.polyploid_mdc <- function(x, ...) {
-  tree <- x$mul_tree
-  accs <- unique(x$pairings$accession)
-  cols <- rep("black", length(tree$tip.label))
-  if (length(accs)) {
-    pal <- grDevices::hcl.colors(length(accs), "Dark 3")
-    for (i in seq_along(accs)) {
-      pat <- paste0("^", accs[i], "_[0-9]+$")
-      cols[grepl(pat, tree$tip.label)] <- pal[i]
-    }
-  }
   args <- list(...)
-  ape::plot.phylo(tree, tip.color = cols, ...)
-  if (is.null(args$main)) {
+  if (!"tip.color" %in% names(args)) args$tip.color <- mul_tip_colors(x)
+  do.call(ape::plot.phylo, c(list(x$mul_tree), args))
+  if (!"main" %in% names(args)) {
     graphics::title(main = sprintf("MUL tree (%s extra lineages)", fmt_num(x$extra_lineages)))
   }
   invisible(x)
+}
+
+# Colour per tip: pseudo-diploid tips of each accession get one colour
+# (exact name matching, no regex); everything else is black.
+mul_tip_colors <- function(x) {
+  tips <- x$mul_tree$tip.label
+  cols <- rep("black", length(tips))
+  pr <- x$pairings
+  accs <- unique(pr$accession)
+  if (length(accs)) {
+    pal <- grDevices::hcl.colors(length(accs), "Dark 3")
+    for (i in seq_along(accs)) {
+      n <- max(pr$subgenome[pr$accession == accs[i]])
+      cols[tips %in% paste0(accs[i], "_", seq_len(n))] <- pal[i]
+    }
+  }
+  cols
 }
 
 #' Write the MUL tree to a Newick file

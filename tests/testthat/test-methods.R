@@ -74,3 +74,46 @@ test_that("plot runs", {
   expect_no_error(plot(x))
   expect_no_error(plot(x, main = "custom"))
 })
+
+make_result2 <- function() {
+  x <- make_result()
+  x$mul_tree <- ape::read.tree(text = paste0(
+    "(O:1,(C:3,(('L. alpina_1':2,B:2):5,('L. alpina_2':4,('X(1)_1':2,'X(1)_2':2):1):5):6):2);"))
+  x$mul_tree$tip.label <- gsub("'", "", x$mul_tree$tip.label)
+  x$pairings <- data.frame(
+    accession = rep(c("L. alpina", "X(1)"), each = 4),
+    locus = rep(c("L1", "L1", "L2", "L2"), 2),
+    subgenome = rep(c(1L, 2L, 1L, 2L), 2),
+    alleles = c("a1", "a2", "a3", "a4", "b1", "b2", "b3", "b4"),
+    stringsAsFactors = FALSE)
+  x
+}
+
+test_that("tip colours use exact accession names", {
+  x <- make_result2()
+  cols <- mul_tip_colors(x)
+  tips <- x$mul_tree$tip.label
+  names(cols) <- tips
+  expect_equal(unname(cols[c("O", "C", "B")]), rep("black", 3))
+  a <- cols[c("L. alpina_1", "L. alpina_2")]
+  b <- cols[c("X(1)_1", "X(1)_2")]
+  expect_true(all(a != "black") && all(b != "black"))
+  expect_equal(length(unique(a)), 1L)
+  expect_equal(length(unique(b)), 1L)
+  expect_false(a[[1]] == b[[1]])
+})
+
+test_that("plot copes with odd accession names and user tip.color", {
+  x <- make_result2()
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+  expect_no_error(plot(x))
+  expect_no_error(plot(x, tip.color = "red"))
+  expect_no_error(plot(x, tip.color = "red", main = "m"))
+})
+
+test_that("print shows every accession block", {
+  out <- capture.output(print(make_result2()))
+  expect_true(any(grepl("^L. alpina$", out)))
+  expect_true(any(grepl("^X\\(1\\)$", out)))
+})
