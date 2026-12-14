@@ -96,3 +96,29 @@ test_that("unrooted gene trees get a note", {
   expect_equal(chk$problems$level, "note")
   expect_match(chk$problems$message, "gene tree L1 is unrooted")
 })
+test_that("polytomies get a note and are kept", {
+  mz <- system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet")
+  x <- suppressMessages(read_matlab_input(mz, c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)))
+  chk <- check_alleles(x$trees, x$alleles, outgroup = "IA2170")
+  m <- chk$problems$message[chk$problems$level == "note"]
+  expect_match(m, "gene tree g1 has 4 polytomies; they are kept as they are \\(not resolved\\)", all = FALSE)
+  expect_match(m, "gene tree g5 has 2 polytomies", all = FALSE)
+  expect_match(m, "root_gene_trees", all = FALSE)
+  expect_equal(sum(grepl("has [0-9]+ polytom", m)), 5L)
+  # unrooted basal trichotomy alone is not a polytomy; a 4-way root is
+  tr <- read_gene_trees(c(L1 = "(A1,B1,(C1,D1));", L2 = "(A1,B1,C1,D1);", L3 = "((A1,B1,C1),D1);"))
+  tab <- allele_table(rep(c("L1", "L2", "L3"), each = 4), rep(c("A1", "B1", "C1", "D1"), 3),
+                      rep(c("A", "B", "C", "D"), 3), ploidy = 2L)
+  m <- check_alleles(tr, tab)$problems$message
+  expect_false(any(grepl("gene tree L1 has", m)))
+  expect_match(m, "gene tree L2 has 1 polytomy;", all = FALSE)
+  expect_match(m, "gene tree L3 has 1 polytomy;", all = FALSE)
+})
+test_that("plot_alleles marks polyploids with unknown ploidy", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),(C1,T1));"))
+  tab <- allele_table("L1", c("A1", "B1", "C1", "T1"), c("A", "B", "C", "T"), ploidy = c(2L, 2L, NA, 4L))
+  pdf(NULL); on.exit(dev.off())
+  expect_no_error(plot_alleles(tr, tab, "L1"))
+  expect_equal(plot_alleles_legend(tr[["L1"]], tab[tab$locus == "L1", ])$legend,
+               c("T", "C (ploidy unknown)", "diploid"))
+})

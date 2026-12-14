@@ -4,12 +4,16 @@
 \alias{read_allele_table}
 \title{Read an allele table from CSV}
 \usage{
-read_allele_table(file)
+read_allele_table(file, encoding = NULL)
 }
 \arguments{
 \item{file}{CSV with columns \code{locus}, \code{allele}, \code{accession}, \code{species},
 \code{ploidy} (and optionally \code{note}). \code{ploidy} must be a whole number (or
 empty).}
+
+\item{encoding}{Only used when the file is not valid UTF-8: the encoding it
+was saved in, e.g. \code{"cp1250"} (Central European Windows/Excel),
+\code{"windows-1252"} or \code{"latin1"}.}
 }
 \value{
 An \code{allele_table}.
@@ -17,5 +21,7 @@ An \code{allele_table}.
 \description{
 Reads comma- or semicolon-separated files (as written by spreadsheet
 programs in different locales; the separator is detected from the header
-line), with or without a UTF-8 byte-order mark.
+line), with or without a UTF-8 byte-order mark. The file is read as raw
+bytes: valid UTF-8 is used as it is; otherwise the file must be converted
+with \code{encoding}.
 }

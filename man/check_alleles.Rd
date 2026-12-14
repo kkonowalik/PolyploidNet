@@ -20,3 +20,10 @@ An object of class \code{allele_check}: \code{ok}, \code{problems} (\code{level}
 \description{
 Check gene trees against an allele table
 }
+\details{
+Notes (not errors) are given for unrooted gene trees and for gene
+trees with polytomies. A polytomy is an internal node with more than two
+children. For an unrooted tree the basal trichotomy is not counted; the
+root is counted only if it has more than three children. Polytomies are
+never resolved by the package.
+}

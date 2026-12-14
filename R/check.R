@@ -3,6 +3,12 @@
 #' @param trees Gene trees (see [read_gene_trees()]).
 #' @param alleles An [allele_table()].
 #' @param outgroup Optional species name that must occur in the table.
+#'
+#' @details Notes (not errors) are given for unrooted gene trees and for gene
+#' trees with polytomies. A polytomy is an internal node with more than two
+#' children. For an unrooted tree the basal trichotomy is not counted; the
+#' root is counted only if it has more than three children. Polytomies are
+#' never resolved by the package.
 #' @return An object of class `allele_check`: `ok`, `problems` (`level`,
 #'   `message`) and `counts` (accessions x loci).
 #' @export
@@ -22,7 +28,12 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     if (!ape::is.rooted(trees[[l]])) {
       add("note", paste0("gene tree ", l, " is unrooted (basal polytomy); PhyloNet treats it ",
                          "as rooted, which changes the scores. Consider rooting the gene ",
-                         "trees on the outgroup"))
+                         "trees on the outgroup with root_gene_trees()"))
+    }
+    np <- count_polytomies(trees[[l]])
+    if (np > 0L) {
+      add("note", paste0("gene tree ", l, " has ", np, " ", if (np == 1L) "polytomy" else "polytomies",
+                         "; they are kept as they are (not resolved)"))
     }
     rows <- a[a$locus == l, , drop = FALSE]
     miss <- setdiff(tips, rows$allele)
@@ -122,6 +133,16 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
   problems <- data.frame(level = lv, message = msg, stringsAsFactors = FALSE)
   structure(list(ok = !any(lv == "error"), problems = problems, counts = counts),
             class = "allele_check")
+}
+
+# Number of internal nodes with > 2 children; the root of an unrooted tree
+# needs > 3 children to count.
+count_polytomies <- function(tree) {
+  ntip <- length(tree$tip.label)
+  nch <- tabulate(tree$edge[, 1], nbins = ntip + tree$Nnode)[ntip + seq_len(tree$Nnode)]
+  limit <- rep(2L, length(nch))
+  if (!ape::is.rooted(tree)) limit[1L] <- 3L
+  sum(nch > limit)
 }
 
 #' @export

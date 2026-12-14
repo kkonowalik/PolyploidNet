@@ -17,5 +17,7 @@ plot_alleles(trees, alleles, locus)
 \code{invisible(NULL)}.
 }
 \description{
-Polyploid accessions get distinct colours; diploids are grey.
+Polyploid accessions get distinct colours; diploids are grey. Accessions
+with missing ploidy are dark grey and listed in the legend as
+\code{"<accession> (ploidy unknown)"}.
 }

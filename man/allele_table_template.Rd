@@ -11,7 +11,9 @@ allele_table_template(trees, accessions = NULL, file = NULL)
 
 \item{accessions}{Optional character vector of accession codes. The longest
 code that prefixes a tip label wins; no match gives \code{NA} and the note
-"no matching accession".}
+"no matching accession". Without codes the accession is guessed from the
+tip label by removing one trailing \verb{_<digits>} (the allele number) and then
+one trailing \verb{_<locus name>}; such rows are noted "guessed".}
 
 \item{file}{Optional CSV path to write.}
 }

@@ -10,9 +10,9 @@ test_that("template uses longest accession prefix", {
   expect_equal(tab$note[tab$allele == "X1"], "no matching accession")
 })
 test_that("template guesses accessions and CSV round-trips", {
-  tr <- read_gene_trees(c(L1 = "((T1_1_2,T1_L1),(A_3,B));"))
+  tr <- read_gene_trees(c(L1 = "((T1_2,T1_L1),(A_3,B));"))
   tab <- allele_table_template(tr)
-  expect_equal(tab$accession[match(c("T1_1_2", "T1_L1", "A_3", "B"), tab$allele)], c("T1", "T1", "A", "B"))
+  expect_equal(tab$accession[match(c("T1_2", "T1_L1", "A_3", "B"), tab$allele)], c("T1", "T1", "A", "B"))
   expect_true(all(tab$note == "guessed"))
   f <- tempfile(fileext = ".csv")
   tab$ploidy <- 2L
@@ -45,4 +45,37 @@ test_that("read_allele_table rejects non-integer ploidy", {
   expect_error(read_allele_table(f), "4.5")
   writeLines(c("locus,allele,accession,species,ploidy", "L1,A1,A,A,2", "L1,T1,T,T,"), f)
   expect_true(is.na(read_allele_table(f)$ploidy[2]))
+})
+test_that("non-UTF-8 files error clearly, read with encoding, BOM+UTF-8 works", {
+  txt <- "locus,allele,accession,species,ploidy,note\ng1,A1,A,A,2,łś\n"
+  f <- tempfile(fileext = ".csv")
+  writeBin(iconv(txt, "UTF-8", "CP1250", toRaw = TRUE)[[1]], f)
+  expect_error(read_allele_table(f), "not UTF-8 encoded.*CSV UTF-8.*cp1250.*windows-1252")
+  r <- read_allele_table(f, encoding = "cp1250")
+  expect_equal(r$note, "łś")
+  expect_equal(r$allele, "A1")
+  writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(txt))), f)
+  r <- read_allele_table(f)
+  expect_equal(r$note, "łś")
+  expect_equal(names(r)[1], "locus")
+  # valid UTF-8 wins over a supplied encoding
+  expect_equal(read_allele_table(f, encoding = "cp1250")$note, "łś")
+})
+test_that("template writes NA notes for matched rows and the CSV round-trips", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),X);"))
+  f <- tempfile(fileext = ".csv")
+  tab <- allele_table_template(tr, accessions = c("A", "B"), file = f)
+  expect_true(is.na(tab$note[tab$allele == "A1"]))
+  expect_equal(tab$note[tab$allele == "X"], "no matching accession")
+  r <- read_allele_table(f)
+  expect_equal(as.data.frame(r), as.data.frame(tab), ignore_attr = TRUE)
+})
+test_that("accession guess strips one allele number then one locus token", {
+  tr <- read_gene_trees(c(B12 = "((LPS168_9_B12_1,LPS168_9_B12_2),(Q_B12,Z_4));"))
+  tab <- allele_table_template(tr)
+  g <- function(a) tab$accession[tab$allele == a]
+  expect_equal(g("LPS168_9_B12_1"), "LPS168_9")
+  expect_equal(g("Q_B12"), "Q")
+  expect_equal(g("Z_4"), "Z")
+  expect_true(all(tab$note == "guessed"))
 })

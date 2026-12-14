@@ -23,7 +23,9 @@ allele_table <- function(locus, allele, accession, species = accession,
 #' @param trees Gene trees (anything accepted by [read_gene_trees()]).
 #' @param accessions Optional character vector of accession codes. The longest
 #'   code that prefixes a tip label wins; no match gives `NA` and the note
-#'   "no matching accession".
+#'   "no matching accession". Without codes the accession is guessed from the
+#'   tip label by removing one trailing `_<digits>` (the allele number) and then
+#'   one trailing `_<locus name>`; such rows are noted "guessed".
 #' @param file Optional CSV path to write.
 #' @return The draft table (invisibly). Ploidy is left `NA` to be filled in.
 #' @export
@@ -34,17 +36,12 @@ allele_table_template <- function(trees, accessions = NULL, file = NULL) {
   if (is.null(accessions)) {
     acc <- character(length(all))
     for (i in seq_along(all)) {
-      a <- all[i]
-      repeat {
-        b <- sub("_[0-9]+$", "", a)
-        tok <- paste0("_", loc[i])
-        if (identical(b, a) && endsWith(a, tok) && nchar(a) > nchar(tok)) {
-          b <- substr(a, 1L, nchar(a) - nchar(tok))
-        }
-        if (identical(b, a) || !nzchar(b)) break
-        a <- b
+      a <- sub("_[0-9]+$", "", all[i])
+      tok <- paste0("_", loc[i])
+      if (endsWith(a, tok) && nchar(a) > nchar(tok)) {
+        a <- substr(a, 1L, nchar(a) - nchar(tok))
       }
-      acc[i] <- a
+      acc[i] <- if (nzchar(a)) a else all[i]
     }
     note <- rep("guessed", length(all))
   } else {
@@ -54,7 +51,7 @@ allele_table_template <- function(trees, accessions = NULL, file = NULL) {
       hit <- accessions[startsWith(all[i], accessions)]
       if (length(hit)) {
         acc[i] <- hit[which.max(nchar(hit))]
-        note[i] <- ""
+        note[i] <- NA_character_
       }
     }
   }
@@ -68,21 +65,49 @@ allele_table_template <- function(trees, accessions = NULL, file = NULL) {
 #'
 #' Reads comma- or semicolon-separated files (as written by spreadsheet
 #' programs in different locales; the separator is detected from the header
-#' line), with or without a UTF-8 byte-order mark.
+#' line), with or without a UTF-8 byte-order mark. The file is read as raw
+#' bytes: valid UTF-8 is used as it is; otherwise the file must be converted
+#' with `encoding`.
 #'
 #' @param file CSV with columns `locus`, `allele`, `accession`, `species`,
 #'   `ploidy` (and optionally `note`). `ploidy` must be a whole number (or
 #'   empty).
+#' @param encoding Only used when the file is not valid UTF-8: the encoding it
+#'   was saved in, e.g. `"cp1250"` (Central European Windows/Excel),
+#'   `"windows-1252"` or `"latin1"`.
 #' @return An `allele_table`.
 #' @export
-read_allele_table <- function(file) {
-  con <- file(file, encoding = "UTF-8-BOM")
-  header <- readLines(con, n = 1L, warn = FALSE)
-  close(con)
+read_allele_table <- function(file, encoding = NULL) {
+  bytes <- readBin(file, "raw", n = file.size(file))
+  if (length(bytes) >= 3L && identical(bytes[1:3], as.raw(c(0xef, 0xbb, 0xbf)))) {
+    bytes <- bytes[-(1:3)]
+  }
+  if (any(bytes == as.raw(0))) {
+    stop("file contains NUL bytes (is it UTF-16 or a spreadsheet file?). Save it as ",
+         "'CSV UTF-8' in your spreadsheet program", call. = FALSE)
+  }
+  txt <- rawToChar(bytes)
+  if (validUTF8(txt)) {
+    Encoding(txt) <- "UTF-8"
+  } else if (!is.null(encoding)) {
+    conv <- iconv(txt, from = encoding, to = "UTF-8")
+    if (is.na(conv)) {
+      stop("file could not be converted from encoding \"", encoding,
+           "\"; check the encoding", call. = FALSE)
+    }
+    txt <- conv
+    Encoding(txt) <- "UTF-8"
+  } else {
+    stop("file is not UTF-8 encoded. Save it as 'CSV UTF-8' in your spreadsheet ",
+         "program, or pass encoding = \"cp1250\" (Central European Windows/Excel) ",
+         "or encoding = \"windows-1252\" (Western)", call. = FALSE)
+  }
+  header <- strsplit(txt, "\r\n|\n|\r")[[1]][1]
+  if (is.na(header)) header <- ""
   n_sep <- function(ch) lengths(regmatches(header, gregexpr(ch, header, fixed = TRUE)))
-  sep <- if (length(header) && n_sep(";") > n_sep(",")) ";" else ","
-  d <- utils::read.csv(file, sep = sep, stringsAsFactors = FALSE, colClasses = "character",
-                       na.strings = c("", "NA"), fileEncoding = "UTF-8-BOM")
+  sep <- if (n_sep(";") > n_sep(",")) ";" else ","
+  d <- utils::read.csv(text = txt, sep = sep, stringsAsFactors = FALSE, colClasses = "character",
+                       na.strings = c("", "NA"), encoding = "UTF-8")
   need <- c("locus", "allele", "accession", "species", "ploidy")
   miss <- setdiff(need, names(d))
   if (length(miss)) {
