@@ -4,3 +4,5 @@
 .Rproj.user
 *.Rcheck
 PolyploidNet_*.tar.gz
+/doc/
+/Meta/

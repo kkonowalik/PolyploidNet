@@ -5,8 +5,12 @@
 # B12, B20, C12, C16 and one concatenated plastid tree, read as g1..g5),
 # prints the result and saves it as an .rds file.
 #
-# Needs Java and the PhyloNet jar; point the environment variable
-# PHYLONET_JAR at the jar before running:
+# Needs PolyploidNet to be installed first (e.g. from the package source:
+# Rscript -e 'devtools::install(upgrade = "never")', or with
+# remotes::install_github()), since the script calls library(PolyploidNet)
+# and reads the data with system.file(). It also needs Java and the
+# PhyloNet jar; point the environment variable PHYLONET_JAR at the jar
+# before running:
 #
 #   PHYLONET_JAR=/path/to/PhyloNet.jar Rscript leucanthemopsis.R [outdir]
 #

@@ -85,9 +85,14 @@ used (`Infer_ST_MDC_Time`). See the vignette for a full walk-through.
 - `pairings`: the alleles assigned to each subgenome, per accession and locus;
 - `step1`, `step2`: every candidate tried in each permutation step, with its
   number of extra lineages, so you can inspect the alternatives;
-- `ties`: where several candidates had the same best score;
+- `ties`: where several candidates had the same best score. When a polyploid
+  has fewer alleles than its ploidy at a locus (e.g. a hexaploid with one
+  plastid allele), permutations of the empty places give the same mapping
+  more than once, so the tie count can over-count the distinct alternatives;
 - `mul_tree`: the MUL tree (`ape` `phylo`), rooted on the outgroup;
-- `extra_lineages`: the score of the final tree;
+- `extra_lineages`: PhyloNet's MDC score (extra lineages) of the final tree,
+  for the tree as PhyloNet rooted it; after rerooting on the outgroup (as in
+  `mul_tree`) the count can differ;
 - `settings`: PhyloNet command and version, branch-length option, call.
 
 `print()`, `summary()` and `plot()` methods are provided, and

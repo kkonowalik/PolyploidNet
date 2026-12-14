@@ -137,6 +137,9 @@ How to read this:
 
 * **Extra lineages** is the score of the final species tree: the number of
   deep coalescences needed to fit all gene trees into it. Lower is better.
+  It is PhyloNet's score for the tree *as PhyloNet rooted it*. The MUL tree
+  shown and exported is rerooted on your outgroup, and for that rooting the
+  count can differ (in the example both rootings are the same).
 * For each polyploid accession, the alleles assigned to each subgenome are
   listed per locus. The subgenomes are named `T_1`, `T_2`, ... and appear as
   separate tips in the MUL tree. Long lines are cut in the printout; the full
@@ -146,6 +149,10 @@ How to read this:
   order) is kept, but you are told about it, and every tied candidate can be
   found in the step tables. Here, two of the 512 step-2 combinations reach
   33 extra lineages; the first one is the assignment published in the paper.
+  When a polyploid has fewer alleles than its ploidy at some locus (for
+  example a hexaploid with a single plastid allele), the empty places are
+  permuted too, so the same allele mapping can be counted more than once:
+  the number of ties can over-count the distinct alternatives.
 * **MUL tree** is the final species tree in Newick format, rooted on the
   outgroup. Its branch lengths are PhyloNet's per-branch extra-lineage
   counts, not times or substitutions.

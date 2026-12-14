@@ -23,7 +23,7 @@ alleles, because the mapping lumps several accessions into one species;
 - PhyloNet runs: 116 in step 1, 2624 in step 2, 1 final run (2741 in total).
 - Run time: 49.8 s.
 - Extra lineages of the final tree: 195 (as reported by PhyloNet for its own
-  rooting; see "Scores" below).
+  rooting; see point 2 under "What plausibly explains the differences").
 
 Taxa (codes as in the mapping line; the diploid codes lump several
 accessions):
@@ -133,20 +133,70 @@ backbone among the *Leucanthemopsis* diploids, differ.
 No package code was changed for this comparison. The following were
 checked:
 
-1. **The MDC search did not return the best tree for this allele
+1. **The default MDC search did not return the best tree for this allele
    assignment.** We scored fixed species trees with PhyloNet's
-   `DeepCoalCount_tree`, on the final-run NEXUS file of this run (same gene
-   trees, same allele mapping, all trees rooted on IA2170). The Fig. 4a
-   topology needs the LPS189 + LPS168 clade to be resolved; of the 45
-   possible resolutions (15 for 4 tips x 3 choices of which LPS168 copy joins
-   LPS189), the best scores **186** extra lineages, and 12 of the 45 score
-   below **193**, the score of the MUL tree we obtained when it is rooted on
-   IA2170. So, for the same allele assignment, a Fig. 4a-like tree fits the
-   gene trees better than the tree `Infer_ST_MDC` returned. The default
-   `Infer_ST_MDC` search is therefore not exhaustive here, and most of the
-   topological differences are better explained by the species-tree search
-   than by the allele assignment. Asking PhyloNet for its exhaustive search
-   (`-x`) on the final run did not finish within 8 minutes.
+   `DeepCoalCount_tree`, using the gene trees and the allele mapping of this
+   run's final step (all trees rooted on IA2170). The trees scored had the
+   Fig. 4a topology as transcribed above, with our subgenome tips put in the
+   Fig. 4a places (LPS168_9_1/_2 or another two copies next to
+   *pulverulenta* + *bilbilitanum*, both LPS150_1 copies, both LPS119_7
+   copies next to *alpina* + *tomentosa*). Fig. 4a does not resolve the
+   LPS189 + LPS168 clade, so we tried all 45 variants of it (15 rooted
+   resolutions of 4 tips x 3 choices of which LPS168 copy joins LPS189).
+   The best variant scores **186** extra lineages, and 12 of the 45 score
+   below **193**, the score of our MUL tree rooted on IA2170.
+
+   What this shows: for the same allele assignment, a tree resembling
+   Fig. 4a fits the gene trees better than the tree `Infer_ST_MDC`
+   returned, so the default `Infer_ST_MDC` search is not exhaustive on this
+   data set, and at least part of the topological differences can come from
+   the species-tree search rather than from the allele assignment.
+
+   What was not tested: (a) the exact Fig. 4a tree, because the LPS189 +
+   LPS168 clade is unresolved in our transcription and the transcription
+   itself was not checked against the figure; (b) the paper's own allele
+   assignment (its pairings are not available to us); (c) whether some
+   other tree scores even lower than 186 for our assignment, i.e. what the
+   true optimum is, so we cannot say how many of the individual differences
+   (LPS119_7_2, the position of LPS150_1, the *virescens*/*pectinata* and
+   *alpina*/*tomentosa* backbone) the search alone accounts for. Asking
+   PhyloNet for its exhaustive search (`-x`) on the final run did not finish
+   within 8 minutes.
+
+   How to reproduce: rerun with
+   `assign_homoeologs(..., workdir = "leuc_work", keep_files = TRUE)`. The
+   file `leuc_work/final.nex` holds the gene trees `g1`..`g5` (TREES block)
+   and the final command with the allele mapping `<...>` (internal codes:
+   `s1` = IA2170, `s2` = LPS131, `s3` = LPS135, `s4` = LPS134, `s5` =
+   LPS163, `s6` = LPS166, `s7` = LPS138, `s8` = LPS064, `s9` = LPS181,
+   `s10_j` = LPS168_9_j, `s11_j` = LPS189_j, `s12_j` = LPS150_1_j,
+   `s13_j` = LPS119_7_j). Copy its TREES block, add the species trees to
+   it, and replace the PHYLONET block (PhyloNet 3.8.2, `java -jar
+   PhyloNet.jar fig4.nex`):
+
+   ```
+   BEGIN TREES;
+   Tree g1 = ...;   (g1..g5 copied from final.nex)
+   Tree st45 = (s1,((s2,s3),(((((((s4,s7),(s10_1,s10_2)),(s12_1,s12_2)),s5),s6),((s8,s9),(s13_1,s13_2))),(s10_3,(s11_3,(s11_1,s11_2))))));
+   Tree st46 = ((s13_2,((s2,s3),((s11_3,s9),(((s7,s4),(s10_1,s10_2)),((s12_1,s12_2),((s5,s6),((s10_3,(s11_2,s11_1)),(s13_1,s8)))))))),s1);
+   END;
+   BEGIN PHYLONET;
+   DeepCoalCount_tree {st45} (g1,g2,g3,g4,g5) -a <mapping from final.nex>;
+   DeepCoalCount_tree {st46} (g1,g2,g3,g4,g5) -a <mapping from final.nex>;
+   END;
+   ```
+
+   `st45` is the best Fig. 4a variant (186); `st46` is our MUL tree rooted
+   on IA2170 (193). The other 44 variants differ only in the last clade.
+   The exhaustive-search attempt was `final.nex` with its command changed
+   to
+
+   ```
+   Infer_ST_MDC(g1,g2,g3,g4,g5) -x -a <mapping from final.nex>;
+   ```
+
+   run as `timeout 500 java -jar PhyloNet.jar final_x.nex` (killed after
+   500 s with no output).
 2. **Scores depend on the root.** PhyloNet's own tree for the final run is
    rooted with LPS119_7_2 outermost and scores 195; rooted on the outgroup,
    as PolyploidNet reports it, the same topology scores 193 with
