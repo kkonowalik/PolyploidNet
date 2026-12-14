@@ -46,3 +46,53 @@ test_that("template output with an unmatched tip checks cleanly (no R error)", {
   chk2 <- expect_no_warning(check_alleles(tr, tab))
   expect_match(paste(chk2$problems$message, collapse = " "), "missing ploidy")
 })
+test_that("diploid rows without a species are an error", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),(C1,T1));"))
+  tab <- allele_table("L1", c("A1", "B1", "C1", "T1"), c("A", "B", "C", "T"),
+                      species = c("A", NA, "", "T"), ploidy = c(2L, 2L, 2L, 4L))
+  chk <- check_alleles(tr, tab)
+  expect_false(chk$ok)
+  m <- chk$problems$message[chk$problems$level == "error"]
+  expect_length(grep("no species", m), 2L)
+  expect_match(paste(m, collapse = " "), "B1")
+  expect_match(paste(m, collapse = " "), "C1")
+})
+test_that("pseudo-diploid labels that clash with species labels are an error", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),(T1,T2));"))
+  tab <- allele_table("L1", c("A1", "B1", "T1", "T2"), c("A", "B", "T", "T"),
+                      species = c("A", "T_2", "T", "T"), ploidy = c(2L, 2L, 4L, 4L))
+  chk <- check_alleles(tr, tab)
+  expect_false(chk$ok)
+  expect_match(paste(chk$problems$message, collapse = " "), "T_2")
+  ex <- read_matlab_input(system.file("extdata", "example.txt", package = "PolyploidNet"), c(T = 4L))
+  ex$alleles$species[ex$alleles$species == "A"] <- "T_1"
+  expect_error(assign_homoeologs(ex$trees, ex$alleles, "O", jar = "/nonexistent"), "T_1")
+})
+test_that("check survives a table where no row has an accession", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),X);"))
+  tab <- allele_table_template(tr, accessions = "ZZ")
+  tab$ploidy <- 2L
+  chk <- expect_no_warning(check_alleles(tr, tab))
+  expect_false(chk$ok)
+  expect_match(paste(chk$problems$message, collapse = " "), "has no accession")
+  expect_equal(dim(chk$counts), c(0L, 1L))
+})
+test_that("duplicate tip labels within a tree are an error", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),(A1,T1));", L2 = "((A1,B1),T1);"))
+  tab <- allele_table(rep(c("L1", "L2"), each = 3), rep(c("A1", "B1", "T1"), 2),
+                      rep(c("A", "B", "T"), 2), ploidy = 2L)
+  chk <- check_alleles(tr, tab)
+  expect_false(chk$ok)
+  m <- chk$problems$message[chk$problems$level == "error"]
+  expect_length(m, 1L)
+  expect_match(m, "L1"); expect_match(m, "A1")
+})
+test_that("unrooted gene trees get a note", {
+  tr <- read_gene_trees(c(L1 = "(A1,B1,(C1,D1));", L2 = "((A1,B1),(C1,D1));"))
+  tab <- allele_table(rep(c("L1", "L2"), each = 4), rep(c("A1", "B1", "C1", "D1"), 2),
+                      rep(c("A", "B", "C", "D"), 2), ploidy = 2L)
+  chk <- check_alleles(tr, tab)
+  expect_true(chk$ok)
+  expect_equal(chk$problems$level, "note")
+  expect_match(chk$problems$message, "gene tree L1 is unrooted")
+})

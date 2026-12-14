@@ -66,21 +66,38 @@ allele_table_template <- function(trees, accessions = NULL, file = NULL) {
 
 #' Read an allele table from CSV
 #'
+#' Reads comma- or semicolon-separated files (as written by spreadsheet
+#' programs in different locales; the separator is detected from the header
+#' line), with or without a UTF-8 byte-order mark.
+#'
 #' @param file CSV with columns `locus`, `allele`, `accession`, `species`,
-#'   `ploidy` (and optionally `note`).
+#'   `ploidy` (and optionally `note`). `ploidy` must be a whole number (or
+#'   empty).
 #' @return An `allele_table`.
 #' @export
 read_allele_table <- function(file) {
-  d <- utils::read.csv(file, stringsAsFactors = FALSE, colClasses = "character",
-                       na.strings = c("", "NA"))
+  con <- file(file, encoding = "UTF-8-BOM")
+  header <- readLines(con, n = 1L, warn = FALSE)
+  close(con)
+  n_sep <- function(ch) lengths(regmatches(header, gregexpr(ch, header, fixed = TRUE)))
+  sep <- if (length(header) && n_sep(";") > n_sep(",")) ";" else ","
+  d <- utils::read.csv(file, sep = sep, stringsAsFactors = FALSE, colClasses = "character",
+                       na.strings = c("", "NA"), fileEncoding = "UTF-8-BOM")
   need <- c("locus", "allele", "accession", "species", "ploidy")
   miss <- setdiff(need, names(d))
   if (length(miss)) {
     stop("allele table is missing column(s): ", paste(miss, collapse = ", "),
-         call. = FALSE)
+         ". The file must be comma- or semicolon-separated, with the header ",
+         "locus, allele, accession, species, ploidy.", call. = FALSE)
   }
-  tab <- allele_table(d$locus, d$allele, d$accession, d$species,
-                      suppressWarnings(as.integer(d$ploidy)))
+  pv <- trimws(d$ploidy)
+  num <- suppressWarnings(as.numeric(pv))
+  bad <- !is.na(pv) & (is.na(num) | num != round(num))
+  if (any(bad)) {
+    stop("ploidy must be a whole number; found: ",
+         paste(unique(pv[bad]), collapse = ", "), call. = FALSE)
+  }
+  tab <- allele_table(d$locus, d$allele, d$accession, d$species, as.integer(num))
   if ("note" %in% names(d)) tab$note <- d$note
   tab
 }

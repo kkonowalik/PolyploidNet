@@ -8,11 +8,14 @@ read_allele_table(file)
 }
 \arguments{
 \item{file}{CSV with columns \code{locus}, \code{allele}, \code{accession}, \code{species},
-\code{ploidy} (and optionally \code{note}).}
+\code{ploidy} (and optionally \code{note}). \code{ploidy} must be a whole number (or
+empty).}
 }
 \value{
 An \code{allele_table}.
 }
 \description{
-Read an allele table from CSV
+Reads comma- or semicolon-separated files (as written by spreadsheet
+programs in different locales; the separator is detected from the header
+line), with or without a UTF-8 byte-order mark.
 }

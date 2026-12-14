@@ -16,6 +16,14 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
   # tips not in table / rows not in tree (per locus)
   for (l in names(trees)) {
     tips <- trees[[l]]$tip.label
+    dup <- unique(tips[duplicated(tips)])
+    if (length(dup)) add("error", paste0("locus ", l, ": tip label(s) occur more than once in the tree: ",
+                                         paste(dup, collapse = ", ")))
+    if (!ape::is.rooted(trees[[l]])) {
+      add("note", paste0("gene tree ", l, " is unrooted (basal polytomy); PhyloNet treats it ",
+                         "as rooted, which changes the scores. Consider rooting the gene ",
+                         "trees on the outgroup"))
+    }
     rows <- a[a$locus == l, , drop = FALSE]
     miss <- setdiff(tips, rows$allele)
     if (length(miss)) add("error", paste0("locus ", l, ": tip(s) not in the allele table: ",
@@ -62,10 +70,28 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     }
     if (length(ps) == 1L) pl[[x]] <- ps
   }
+  # diploid rows need a species (it becomes the species label)
+  nosp <- !is.na(a$ploidy) & a$ploidy == 2L & (is.na(a$species) | !nzchar(a$species))
+  if (any(nosp)) {
+    add("error", paste0("diploid allele ", a$allele[nosp], " at locus ", a$locus[nosp],
+                        " has no species"))
+  }
+  # pseudo-diploid labels <accession>_<j> must not clash with species labels
+  poly <- names(pl)[!is.na(pl) & pl > 2L & pl %% 2L == 0L]
+  owner <- rep(poly, pl[poly] %/% 2L)
+  pseudo <- paste0(owner, "_", sequence(pl[poly] %/% 2L))
+  dip_sp <- unique(a$species[!is.na(a$ploidy) & a$ploidy == 2L & !nosp])
+  for (i in which(pseudo %in% c(dip_sp, pseudo[duplicated(pseudo)]))) {
+    add("error", paste0("subgenome label ", pseudo[i], " (polyploid accession ", owner[i],
+                        ") is also used for another species or subgenome; ",
+                        "rename the accession or the species"))
+  }
   # counts
   ok_rows <- a[a$locus %in% names(trees), , drop = FALSE]
-  ok_rows <- ok_rows[mapply(function(l, al) al %in% trees[[l]]$tip.label,
-                            ok_rows$locus, ok_rows$allele), , drop = FALSE]
+  in_tree <- vapply(seq_len(nrow(ok_rows)), function(i) {
+    ok_rows$allele[i] %in% trees[[ok_rows$locus[i]]]$tip.label
+  }, TRUE)
+  ok_rows <- ok_rows[in_tree, , drop = FALSE]
   ok_rows <- unique(ok_rows[, c("locus", "allele", "accession")])
   counts <- matrix(0L, nrow = length(acc), ncol = length(trees),
                    dimnames = list(acc, names(trees)))
