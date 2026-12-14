@@ -18,7 +18,9 @@ test_that("parser ignores stray lines and reads the _Time form", {
 
 test_that("parser errors on a count mismatch", {
   expect_error(parse_phylonet_output(readLines(fixture("pn350", "T_step1.txt")), 31),
-               "expected 31")
+               "expected 31.*Infer_ST_MDC")
+  expect_error(parse_phylonet_output(c("Infer_ST_MDC (g1) -a <A:a1>", "(A,B);"), 1),
+               "no score.*Infer_ST_MDC")
 })
 
 test_that("parser errors on a block without tree or score", {
@@ -58,6 +60,9 @@ test_that("nexus writer strips node labels and branch lengths", {
   write_phylonet_nexus(trs, "Infer_ST_MDC_Time(g1) -a <A:A1,A2;B:B1>;", f, TRUE)
   txt <- readLines(f)
   expect_true(any(grepl("Tree g1 = ((A1:1,A2:1):1,B1:2);", txt, fixed = TRUE)))
+  expect_error(write_phylonet_nexus(trs, "x", f, TRUE), NA)
+  expect_error(write_phylonet_nexus(c(g1 = ape::read.tree(text = "((A,B),C);")), "x", f, TRUE),
+               "g1.*branch_lengths")
   expect_error(write_phylonet_nexus(unname(trs), "x", f, FALSE), "name")
 })
 

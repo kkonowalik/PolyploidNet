@@ -100,6 +100,10 @@ write_phylonet_nexus <- function(trees, commands, file, branch_lengths = FALSE) 
   }
   tl <- vapply(seq_along(trees), function(i) {
     tr <- trees[[i]]
+    if (branch_lengths && is.null(tr$edge.length)) {
+      stop("Gene tree '", nm[i], "' has no branch lengths, but branch_lengths = TRUE.",
+           call. = FALSE)
+    }
     tr$node.label <- NULL
     if (!branch_lengths) tr$edge.length <- NULL
     paste0("Tree ", nm[i], " = ", ape::write.tree(tr))
@@ -147,10 +151,12 @@ run_phylonet <- function(nexus_file, jar) {
 #' @return A data.frame with columns `command`, `tree`, `extra_lineages`.
 #' @keywords internal
 parse_phylonet_output <- function(lines, n_expected, commands = NULL) {
+  attach_out <- function() paste0("\nPhyloNet output (first 20 lines):\n",
+                                  paste(utils::head(lines, 20), collapse = "\n"))
   starts <- grep("^Infer_ST_MDC(_Time)? \\(", lines)
   if (length(starts) != n_expected) {
     stop("PhyloNet output has ", length(starts), " result blocks; expected ",
-         n_expected, ".", call. = FALSE)
+         n_expected, ".", attach_out(), call. = FALSE)
   }
   ends <- c(starts[-1L] - 1L, length(lines))
   score_re <- "extra lineages:\\s*([0-9.]+)|([0-9.]+) extra lineages in total"
@@ -165,7 +171,7 @@ parse_phylonet_output <- function(lines, n_expected, commands = NULL) {
     blk <- lines[starts[i]:ends[i]]
     command[i] <- trimws(blk[1L])
     ti <- grep("^\\(", blk)
-    if (length(ti) == 0L) stop("PhyloNet output block ", i, " has no tree.", call. = FALSE)
+    if (length(ti) == 0L) stop("PhyloNet output block ", i, " has no tree.", attach_out(), call. = FALSE)
     tl <- blk[ti[1L]]
     m <- regmatches(tl, regexec(score_re, tl))[[1L]]
     if (length(m) == 0L) {
@@ -174,7 +180,7 @@ parse_phylonet_output <- function(lines, n_expected, commands = NULL) {
         if (length(m) > 0L) break
       }
     }
-    if (length(m) == 0L) stop("PhyloNet output block ", i, " has no score.", call. = FALSE)
+    if (length(m) == 0L) stop("PhyloNet output block ", i, " has no score.", attach_out(), call. = FALSE)
     score[i] <- as.numeric(if (nzchar(m[2L])) m[2L] else m[3L])
     tree[i] <- trimws(sub("\\s+[0-9.]+ extra lineages in total\\s*$", "", tl))
     if (!is.null(commands)) {
