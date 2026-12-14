@@ -52,8 +52,14 @@ final run on the unpruned trees with every polyploid's chosen assignment
 gives the MUL tree.
 }
 \details{
-Ties keep the first optimum in enumeration order and are recorded in
-\code{ties}. Step-2 enumeration is lexicographic over loci, the first varying
-locus slowest, with permutations in the order identity first, then
-lexicographic.
+Ties are broken in the same order as the original MATLAB scripts (the
+first optimum is kept) and are recorded in \code{ties}. In step 1 the
+candidates of a locus are run in the sorted (C locale) order of their
+mapping strings (\code{step1$mapping}), because MATLAB sorts the command lines
+with \code{unique()}. In step 2 the loci are taken in MATLAB's order: loci with
+at least two alleles of the polyploid, then loci with one allele, each in
+gene-tree order. The first of these is fixed, the second varies fastest,
+and the permutations come identity first, then lexicographic.
+\code{step2$assignment} gives the permutation of every other locus in that
+order (e.g. \code{"g2=21;g3=12"}: at g2 subgenome 1 gets pair 2).
 }

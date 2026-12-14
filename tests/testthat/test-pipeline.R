@@ -130,3 +130,54 @@ test_that("workdir is removed unless keep_files = TRUE", {
   expect_false(dir.exists(wd))
   expect_equal(nrow(res$step2), 2)
 })
+
+# Pseudo-diploid part of each PhyloNet command in a NEXUS file, in file order,
+# as "T_1:<sorted alleles>|T_2:<sorted alleles>" (diploid part ignored).
+# `labels` maps internal IDs to user labels (identity for MATLAB files).
+polyploid_keys <- function(file, labels = NULL, pseudo = "^T_[0-9]+$") {
+  lab <- function(x) if (is.null(labels)) x else unname(labels[x])
+  cmds <- grep("^Infer_ST_MDC", readLines(file, warn = FALSE), value = TRUE)
+  vapply(cmds, function(cmd) {
+    m <- sub(">;$", "", sub("^.*-a <", "", cmd))
+    segs <- strsplit(strsplit(m, ";", fixed = TRUE)[[1]], ":", fixed = TRUE)
+    nm <- lab(vapply(segs, `[`, "", 1L))
+    al <- lapply(segs, function(s) sort(lab(strsplit(s[2], ",", fixed = TRUE)[[1]])))
+    keep <- grepl(pseudo, nm)
+    o <- order(nm[keep])
+    paste0(nm[keep][o], ":", vapply(al[keep][o], paste, "", collapse = ","), collapse = "|")
+  }, "", USE.NAMES = FALSE)
+}
+
+test_that("step-1 and step-2 commands come in the MATLAB order (golden, PhyloNet live)", {
+  skip_if_no_phylonet()
+  wd <- tempfile("pn_golden_")
+  on.exit(unlink(wd, recursive = TRUE), add = TRUE)
+  res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O", workdir = wd,
+                           keep_files = TRUE)
+  labels <- make_ids(ex$alleles)$labels
+  got1 <- polyploid_keys(file.path(wd, "step1_T.nex"), labels)
+  want1 <- polyploid_keys(fixture("pn350", "T_step1.nex"))
+  expect_length(got1, 30)
+  expect_equal(got1, want1)
+  got2 <- polyploid_keys(file.path(wd, "step2_T_1.nex"), labels)
+  want2 <- polyploid_keys(fixture("pn350", "T_step2.nex"))
+  expect_length(got2, 512)
+  expect_equal(got2, want2)
+  # the step-1 table follows the same order
+  expect_equal(res$step1$mapping[res$step1$locus == "g1"],
+               c("T_1:T4g1,T1g1;T_2:T3g1,T2g1", "T_1:T4g1,T2g1;T_2:T3g1,T1g1",
+                 "T_1:T4g1,T3g1;T_2:T1g1,T2g1"))
+})
+
+test_that("step 2 puts loci with one allele after loci with two or more (MATLAB order)", {
+  trees <- ex$trees
+  drop <- c("T2g2", "T3g2", "T4g2")
+  trees[[2]] <- ape::drop.tip(trees[[2]], drop)
+  tab <- ex$alleles[!(ex$alleles$locus == "g2" & ex$alleles$allele %in% drop), ]
+  ids <- make_ids(tab)
+  ctx <- list(tab = ids$table, ids = ids, loci = names(trees),
+              tnames = paste0("g", seq_along(trees)))
+  pl <- plan_polyploid("T", "T", id_trees(trees, ctx), ctx)
+  expect_equal(pl$s1_loci, c(1L, 3:10))
+  expect_equal(pl$s2_loci, c(1L, 3:10, 2L))
+})

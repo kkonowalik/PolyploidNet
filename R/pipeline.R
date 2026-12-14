@@ -11,10 +11,16 @@
 #' final run on the unpruned trees with every polyploid's chosen assignment
 #' gives the MUL tree.
 #'
-#' Ties keep the first optimum in enumeration order and are recorded in
-#' `ties`. Step-2 enumeration is lexicographic over loci, the first varying
-#' locus slowest, with permutations in the order identity first, then
-#' lexicographic.
+#' Ties are broken in the same order as the original MATLAB scripts (the
+#' first optimum is kept) and are recorded in `ties`. In step 1 the
+#' candidates of a locus are run in the sorted (C locale) order of their
+#' mapping strings (`step1$mapping`), because MATLAB sorts the command lines
+#' with `unique()`. In step 2 the loci are taken in MATLAB's order: loci with
+#' at least two alleles of the polyploid, then loci with one allele, each in
+#' gene-tree order. The first of these is fixed, the second varies fastest,
+#' and the permutations come identity first, then lexicographic.
+#' `step2$assignment` gives the permutation of every other locus in that
+#' order (e.g. `"g2=21;g3=12"`: at g2 subgenome 1 gets pair 2).
 #'
 #' @param trees Gene trees (anything accepted by [read_gene_trees()]).
 #' @param alleles An [allele_table()] describing every tip.
@@ -163,7 +169,8 @@ plan_polyploid <- function(acc, safe, itrees, ctx) {
   al <- lapply(ctx$loci, function(l) rows$allele_id[rows$locus == l])
   parts <- lapply(al, pair_partitions, ploidy = ploidy)
   s1 <- which(lengths(al) >= 2L)
-  s2 <- which(lengths(al) >= 1L)
+  # MATLAB step-2 locus order: loci with >= 2 alleles, then loci with 1 allele
+  s2 <- c(s1, which(lengths(al) == 1L))
   p <- ploidy %/% 2L
   list(acc = acc, safe = safe, sid = rows$species_id[1L], p = p, pruned = pruned,
        parts = parts, s1_loci = s1, s2_loci = s2,
@@ -216,15 +223,22 @@ run_step1 <- function(pl, ctx) {
                                    extra_lineages = numeric(), chosen = logical())))
   }
   li <- rep(pl$s1_loci, lengths(pl$parts[pl$s1_loci]))
-  cand <- unlist(lapply(pl$parts[pl$s1_loci], seq_along), use.names = FALSE)
-  cmds <- character(length(li)); umap <- character(length(li))
-  for (r in seq_along(li)) {
-    part <- pl$parts[[li[r]]][[cand[r]]]
+  pidx <- unlist(lapply(pl$parts[pl$s1_loci], seq_along), use.names = FALSE)
+  umap <- vapply(seq_along(li), function(r) {
+    user_mapping(pl$sid, pl$parts[[li[r]]][[pidx[r]]], ctx$ids)
+  }, "")
+  # MATLAB (step4_nexusfile_one.m) runs unique() on each locus's command lines,
+  # which sorts them (C locale), and min() keeps the first optimum: run the
+  # candidates in that order so ties are broken the same way.
+  o <- order(li, paste0(umap, ">;"), method = "radix")
+  li <- li[o]; pidx <- pidx[o]; umap <- umap[o]
+  cand <- stats::ave(seq_along(li), li, FUN = seq_along)
+  cmds <- vapply(seq_along(li), function(r) {
+    part <- pl$parts[[li[r]]][[pidx[r]]]
     names(part) <- ctx$ids$pseudo(pl$sid, seq_along(part))
     map <- c(diploid_mapping(pl$pruned[li[r]], ctx$tab), part)
-    cmds[r] <- phylonet_command(ctx$tnames[li[r]], map, ctx$branch_lengths)
-    umap[r] <- user_mapping(pl$sid, pl$parts[[li[r]]][[cand[r]]], ctx$ids)
-  }
+    phylonet_command(ctx$tnames[li[r]], map, ctx$branch_lengths)
+  }, "")
   file <- file.path(ctx$workdir, paste0("step1_", pl$safe, ".nex"))
   score <- run_commands(pl$pruned, cmds, file, ctx)$extra_lineages
   is_best <- logical(length(li)); ties <- list()
@@ -232,7 +246,7 @@ run_step1 <- function(pl, ctx) {
     w <- which(li == i)
     b <- w[which.min(score[w])]
     is_best[b] <- TRUE
-    chosen[[i]] <- pl$parts[[i]][[cand[b]]]
+    chosen[[i]] <- pl$parts[[i]][[pidx[b]]]
     ties[[length(ties) + 1L]] <- tie_row(pl$acc, "step1", ctx$loci[i], score[w])
   }
   list(chosen = chosen, ties = do.call(rbind, ties),
@@ -248,9 +262,10 @@ run_step2 <- function(pl, chosen, ctx) {
   np <- nrow(perms)
   combo <- matrix(1L, 1L, 1L)
   if (k > 1L) {
+    # expand.grid varies its first column fastest: the second locus varies
+    # fastest, as in MATLAB's step6_allele_combination_two.m
     g <- as.matrix(expand.grid(rep(list(seq_len(np)), k - 1L), KEEP.OUT.ATTRS = FALSE))
-    # expand.grid varies its first column fastest: reverse so locus 2 is slowest
-    combo <- cbind(1L, g[, rev(seq_len(k - 1L)), drop = FALSE])
+    combo <- cbind(1L, g)
   }
   dimnames(combo) <- NULL
   # seg[[li]][r, j]: allele IDs that permutation row r gives subgenome j at locus L[li]
@@ -291,6 +306,7 @@ run_step2 <- function(pl, chosen, ctx) {
                alleles = vapply(a[keep], function(x) paste(id_to_label(x, ctx$ids), collapse = ","), ""),
                stringsAsFactors = FALSE)
   }))
+  pr <- pr[order(match(pr$locus, ctx$loci), pr$subgenome), , drop = FALSE]
   list(assigned = assigned, pairings = pr,
        ties = tie_row(pl$acc, "step2", NA_character_, score),
        table = data.frame(accession = pl$acc, candidate = seq_along(score),
