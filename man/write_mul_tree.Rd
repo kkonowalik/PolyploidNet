@@ -15,5 +15,9 @@ write_mul_tree(x, file)
 \code{file}, invisibly.
 }
 \description{
-Write the MUL tree to a Newick file
+The tree is written with \code{\link[ape:write.tree]{ape::write.tree()}}, which rewrites labels that
+Newick cannot hold unquoted: spaces become \verb{_}, and the characters \verb{,}
+\code{:} \verb{;} \code{(} \verb{)} become \code{-} (leading and trailing spaces and brackets are
+dropped). For example, the species label \code{"L. alpina"} is written as
+\code{L._alpina}.
 }

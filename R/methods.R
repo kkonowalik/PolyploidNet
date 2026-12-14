@@ -117,6 +117,12 @@ mul_tip_colors <- function(x) {
 
 #' Write the MUL tree to a Newick file
 #'
+#' The tree is written with [ape::write.tree()], which rewrites labels that
+#' Newick cannot hold unquoted: spaces become `_`, and the characters `,`
+#' `:` `;` `(` `)` become `-` (leading and trailing spaces and brackets are
+#' dropped). For example, the species label `"L. alpina"` is written as
+#' `L._alpina`.
+#'
 #' @param x A `polyploid_mdc` object.
 #' @param file Path of the output file.
 #' @return `file`, invisibly.

@@ -103,9 +103,9 @@ check_alleles(ex$trees, ex$alleles, outgroup = "O")
 `check_alleles()` reports *errors* (the analysis cannot run: a tip missing
 from the table, an odd ploidy, more alleles than the ploidy allows, ...),
 *warnings* (for example a diploid with more than two alleles at a locus) and
-*notes* (for example a polyploid with only one allele at a locus; that locus
-is then skipped in step 1). It also shows how many alleles each accession has
-at each locus.
+*notes* (for example a polyploid with only one allele at a locus, which is
+then skipped in step 1, or an unrooted gene tree). It also shows how many
+alleles each accession has at each locus.
 
 To look at one gene tree with the polyploid alleles highlighted:
 
@@ -145,9 +145,9 @@ How to read this:
   separate tips in the MUL tree. Long lines are cut in the printout; the full
   table is `res$pairings`.
 * **Ties** lists every step where several candidates had the same best
-  score. As in the original method, the first one (in a fixed enumeration
-  order) is kept, but you are told about it, and every tied candidate can be
-  found in the step tables. Here, two of the 512 step-2 combinations reach
+  score. The first one is kept, with ties broken in the same order as the
+  original MATLAB code, so the same candidate is chosen; you are told about
+  it, and every tied candidate can be found in the step tables. Here, two of the 512 step-2 combinations reach
   33 extra lineages; the first one is the assignment published in the paper.
   When a polyploid has fewer alleles than its ploidy at some locus (for
   example a hexaploid with a single plastid allele), the empty places are
@@ -225,9 +225,21 @@ trees <- read_gene_trees(c(B12 = "B12.tre", B20 = "B20.tre",
                            C12 = "C12.tre", C16 = "C16.tre"))
 ```
 
-Tip labels may contain spaces, dots, hyphens and so on, and the same label
-may occur in several trees: PolyploidNet renames everything internally
-before calling PhyloNet and translates the results back.
+Tip labels may contain dots, hyphens and so on, and the same label may
+occur in several trees: PolyploidNet renames everything internally before
+calling PhyloNet and translates the results back. Labels with spaces work
+when the trees are built in R (by setting `tip.label`). When reading files,
+`ape` drops unquoted spaces and keeps the quotes of quoted labels (`'A 1'`
+stays `'A 1'`, quotes included; the NEXUS reader also drops the space), so
+look at the tip labels you get (`trees[[1]]$tip.label`) and use them exactly
+in the allele table; `allele_table_template()` below copies them for you.
+
+**Root the gene trees** (for example on the outgroup) before the analysis.
+Trees from MrBayes and many other programs are unrooted and written with a
+basal trichotomy; PhyloNet reads that as a rooted tree with a polytomy at
+the root, which changes the scores. `check_alleles()` adds a note for every
+unrooted gene tree. (The *Leucanthemopsis* trees used below are such
+unrooted trees, taken unchanged from the original data.)
 
 ### Building the allele table
 
@@ -353,13 +365,23 @@ which is why `max_runs` exists.
 ## 7. Limitations of this version
 
 * Only even ploidy levels (4x, 6x, 8x, ...) are supported.
-* When several candidates tie, the first one is kept (as in the paper). Ties
-  are reported, but the alternatives are not followed further.
+* When several candidates tie, the first one is kept, with ties broken in
+  the same order as the original MATLAB code. Ties are reported, but the
+  alternatives are not followed further.
+* Polytomies in the gene trees are passed to PhyloNet unchanged. This is a
+  deliberate difference from the MATLAB code: its steps 1 and 2 rewrote
+  every gene tree through MATLAB's `phytreeread`/`getnewickstr`, which turns
+  polytomies into arbitrarily resolved binary trees with zero-length
+  branches (its final run used the original trees). On trees with
+  polytomies, step-1 and step-2 scores and so the chosen pairings can differ
+  from MATLAB's.
 * Each polyploid accession is analysed separately; subgenomes are not matched
   across several accessions of the same species.
 * PhyloNet's MDC species-tree search (`Infer_ST_MDC`, default settings) is
-  not guaranteed to find the best tree on large data sets. Scores near the
-  optimum should be treated with some caution.
+  not guaranteed to find the best tree on large data sets: on the
+  *Leucanthemopsis* data a better-scoring tree exists (see
+  `docs/leucanthemopsis-comparison.md` in the package repository). Scores
+  near the optimum should be treated with some caution.
 
 ## Reference
 

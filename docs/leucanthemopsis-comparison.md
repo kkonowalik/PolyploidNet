@@ -18,10 +18,11 @@ Input: five gene trees, read as `g1`..`g5` (nuclear B12, B20, C12, C16 and
 the concatenated plastid psbA-trnH + trnC-petN tree). `check_alleles()`
 reports no errors (19 warnings: diploid *species* with more than two
 alleles, because the mapping lumps several accessions into one species;
-4 notes: every polyploid has one allele in the plastid tree).
+9 notes: all five gene trees are unrooted, with a basal polytomy, and every
+polyploid has one allele in the plastid tree).
 
 - PhyloNet runs: 116 in step 1, 2624 in step 2, 1 final run (2741 in total).
-- Run time: 49.8 s.
+- Run time: 47.6 s.
 - Extra lineages of the final tree: 195 (as reported by PhyloNet for its own
   rooting; see point 2 under "What plausibly explains the differences").
 
@@ -91,8 +92,8 @@ g5 = plastid):
 
 ## Ties
 
-The first optimum was kept every time (as in the paper); all are recorded
-in `res$ties`:
+The first optimum was kept every time, with ties broken in the same order
+as the original MATLAB code; all are recorded in `res$ties`:
 
 - LPS168_9: step 1 at g2 (2 tied) and g4 (3 tied); step 2: 48 tied
   combinations.
@@ -130,8 +131,10 @@ backbone among the *Leucanthemopsis* diploids, differ.
 
 ## What plausibly explains the differences
 
-No package code was changed for this comparison. The following were
-checked:
+No package code was changed for this comparison. (Later, the tie-break
+order was changed to match the MATLAB code exactly; rerunning the analysis
+with it gave exactly the same pairings, ties, MUL tree and score as
+reported here.) The following were checked:
 
 1. **The default MDC search did not return the best tree for this allele
    assignment.** We scored fixed species trees with PhyloNet's
@@ -202,14 +205,24 @@ checked:
    as PolyploidNet reports it, the same topology scores 193 with
    `DeepCoalCount_tree`. The printed "Extra lineages: 195" therefore refers
    to PhyloNet's rooting, not to the plotted tree.
-3. **Ties.** There are 12 tie records (above). The paper broke ties by "first
-   found"; if its enumeration order differs from ours, a different tied
-   candidate may have been carried forward, which changes the final run.
-4. **Allele mapping.** The MATLAB code also listed, in the single-locus
-   step-1 mappings, diploid alleles that are absent from that tree, whereas
-   PolyploidNet lists only alleles present in the tree. This could change
-   step-1 scores and therefore the chosen pairings.
-5. **PhyloNet version: not the cause.** The whole pipeline rerun with
+3. **Ties: not the cause, if the paper used these scripts.** There are 12
+   tie records (above). PolyploidNet breaks ties in the same order as the
+   MATLAB code (its step-1 and step-2 commands were checked one by one
+   against the MATLAB output for the example), so on the same scores it
+   carries forward the same tied candidate.
+4. **Polytomies in the gene trees.** The MATLAB code rewrote every gene
+   tree for steps 1 and 2 through MATLAB's `phytreeread`/`getnewickstr`,
+   which turns polytomies into arbitrarily resolved binary trees with
+   zero-length branches; only its final run used the original trees.
+   PolyploidNet passes polytomies to PhyloNet unchanged (a deliberate
+   difference). These gene trees have many polytomies: the root alone has
+   3, 3, 11, 6 and 3 children in g1..g5. Scoring arbitrarily resolved trees
+   in steps 1 and 2 can change the chosen pairings, so this plausibly
+   explains part of the differences.
+5. **Absent diploid alleles: not the cause.** Listing diploid alleles that
+   are absent from a tree in the mapping, as the MATLAB step-1 mappings did,
+   was tested and does not change PhyloNet's score.
+6. **PhyloNet version: not the cause.** The whole pipeline rerun with
    PhyloNet 3.5.0 (the version of the paper) gives the same pairings, the
    same ties and the same MUL tree. Only 9 of the 2740 step-1/step-2 scores
    differ between the versions (all for candidates that were not chosen),

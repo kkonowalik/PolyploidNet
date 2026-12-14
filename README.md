@@ -73,10 +73,23 @@ plot_alleles(trees, tab, locus = "B12")        # look at a tree, polyploids colo
 res <- assign_homoeologs(trees, tab, outgroup = "Acc1")
 ```
 
-Tip labels can contain spaces, dots or hyphens, and the same label may be
-used in several trees; the package renames everything internally before
-calling PhyloNet. With `branch_lengths = TRUE`, gene-tree branch lengths are
-used (`Infer_ST_MDC_Time`). See the vignette for a full walk-through.
+Tip labels can contain dots or hyphens, and the same label may
+be used in several trees; the package renames everything internally before
+calling PhyloNet. Labels with spaces work when the trees are built in R (by
+setting `tip.label`). When trees are read from files, `ape` drops unquoted
+spaces and keeps the quotes of quoted labels (`'A 1'` stays `'A 1'`, quotes
+included; the NEXUS reader also drops the space), so check the tip labels
+you get (`trees[[1]]$tip.label`) and use them exactly in the allele table;
+`allele_table_template()` copies them for you.
+
+Root the gene trees (for example on the outgroup) before the analysis.
+Trees from MrBayes and many other programs are unrooted, written with a
+basal trichotomy; PhyloNet treats that as a rooted tree with a polytomy at
+the root, which changes the scores. `check_alleles()` notes every unrooted
+gene tree.
+
+With `branch_lengths = TRUE`, gene-tree branch lengths are used
+(`Infer_ST_MDC_Time`). See the vignette for a full walk-through.
 
 ## Output
 
@@ -96,14 +109,27 @@ used (`Infer_ST_MDC_Time`). See the vignette for a full walk-through.
 - `settings`: PhyloNet command and version, branch-length option, call.
 
 `print()`, `summary()` and `plot()` methods are provided, and
-`write_mul_tree()` saves the MUL tree as Newick.
+`write_mul_tree()` saves the MUL tree as Newick. It uses `ape::write.tree()`,
+which rewrites labels for Newick: spaces become `_` and the characters
+`, : ; ( )` become `-` (so `L. alpina` is written as `L._alpina`).
 
 ## Limitations of v1
 
 - Only even ploidy levels (4x, 6x, 8x, ...); odd ploidy stops with an error.
-- When several candidates tie, the first one is kept, as in the original
-  method. All ties are reported, but the alternatives are not followed
-  further.
+- When several candidates tie, the first one is kept. Ties are broken in
+  the same order as the original MATLAB code (checked command by command
+  against its output for the example), so the same candidate is chosen. All
+  ties are reported, but the alternatives are not followed further.
+- Polytomies in the gene trees are passed to PhyloNet unchanged. This is a
+  deliberate difference from the MATLAB code, whose steps 1 and 2 rewrote
+  every gene tree through MATLAB's `phytreeread`/`getnewickstr`, turning
+  polytomies into arbitrarily resolved binary trees with zero-length
+  branches (its final run used the original trees). On trees with
+  polytomies the step-1 and step-2 scores, and so the chosen pairings, can
+  therefore differ from MATLAB's.
+- PhyloNet's default `Infer_ST_MDC` search is not exhaustive: on the
+  *Leucanthemopsis* data a better-scoring tree exists (see
+  [`docs/leucanthemopsis-comparison.md`](docs/leucanthemopsis-comparison.md)).
 - Each polyploid accession is analysed separately; subgenomes are not matched
   across several accessions of one species.
 - The number of PhyloNet runs grows as (p!)^(k-1) in step 2, for p
