@@ -28,6 +28,13 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
                           ") is not in any tree"))
     }
   }
+  # rows without an accession: report, then drop so the rest of the check runs
+  noacc <- is.na(a$accession) | !nzchar(a$accession)
+  if (any(noacc)) {
+    add("error", paste0("allele ", a$allele[noacc], " at locus ", a$locus[noacc],
+                        " has no accession"))
+    a <- a[!noacc, , drop = FALSE]
+  }
   # label assigned to two accessions (per locus)
   key <- paste(a$locus, a$allele, sep = "\r")
   for (k in unique(key[duplicated(key)])) {
@@ -40,9 +47,7 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
   }
   # ploidy per accession
   acc <- unique(a$accession)
-  pl <- vapply(acc, function(x) {
-    p <- unique(a$ploidy[a$accession == x]); if (length(p) == 1L) p else NA_integer_
-  }, 1L)
+  pl <- rep(NA_integer_, length(acc)); names(pl) <- acc
   for (x in acc) {
     ps <- unique(a$ploidy[a$accession == x])
     if (length(ps) > 1L) {
@@ -55,6 +60,7 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     } else if (ps %% 2L != 0L) {
       add("error", paste0("accession ", x, " has ploidy ", ps, ", which is not even"))
     }
+    if (length(ps) == 1L) pl[[x]] <- ps
   }
   # counts
   ok_rows <- a[a$locus %in% names(trees), , drop = FALSE]

@@ -35,3 +35,14 @@ test_that("plot_alleles runs", {
   expect_no_error(plot_alleles(x$trees, x$alleles, "g1"))
   expect_null(plot_alleles(x$trees, x$alleles, 2))
 })
+test_that("template output with an unmatched tip checks cleanly (no R error)", {
+  tr <- read_gene_trees(c(L1 = "((A1,B1),X);"))
+  tab <- allele_table_template(tr, accessions = c("A", "B"))
+  tab$ploidy <- 2L
+  chk <- expect_no_warning(check_alleles(tr, tab))
+  expect_false(chk$ok)
+  expect_match(paste(chk$problems$message, collapse = " "), "allele X at locus L1 has no accession")
+  tab$ploidy[tab$allele == "A1"] <- NA
+  chk2 <- expect_no_warning(check_alleles(tr, tab))
+  expect_match(paste(chk2$problems$message, collapse = " "), "missing ploidy")
+})
