@@ -24,7 +24,10 @@
 #'
 #' @param trees Gene trees (anything accepted by [read_gene_trees()]).
 #' @param alleles An [allele_table()] describing every tip.
-#' @param outgroup Diploid species name(s) to root the MUL tree on.
+#' @param outgroup Diploid species name(s) to root the MUL tree on. If they
+#'   are not monophyletic in the MUL tree, a warning is given and the tree is
+#'   rooted on the first one instead; if that fails too, it keeps PhyloNet's
+#'   rooting. `extra_lineages` is PhyloNet's score either way.
 #' @param branch_lengths Use the gene-tree branch lengths
 #'   (`Infer_ST_MDC_Time`); every tree must have them.
 #' @param jar PhyloNet jar (see [phylonet_jar()]).
@@ -326,6 +329,31 @@ run_final <- function(res, plans, itrees, outgroup, ctx) {
   cmd <- phylonet_command(ctx$tnames, map, ctx$branch_lengths)
   out <- run_commands(itrees, cmd, file.path(ctx$workdir, "final.nex"), ctx)
   tree <- back_labels(ape::read.tree(text = out$tree), ctx$ids)
-  list(tree = ape::root(tree, outgroup, resolve.root = TRUE),
-       extra_lineages = out$extra_lineages)
+  list(tree = root_mul_tree(tree, outgroup), extra_lineages = out$extra_lineages)
+}
+
+# Root the MUL tree on the outgroup. If that fails (e.g. the outgroup is not
+# monophyletic in the MUL tree), warn and root on outgroup[1]; if that fails
+# too, warn and keep PhyloNet's rooting. Never throws the result away.
+root_mul_tree <- function(tree, outgroup) {
+  try_root <- function(og) {
+    tryCatch(ape::root(tree, og, resolve.root = TRUE), error = function(e) e)
+  }
+  out <- try_root(outgroup)
+  if (!inherits(out, "error")) return(out)
+  og <- paste(outgroup, collapse = ", ")
+  msg <- conditionMessage(out)
+  if (length(outgroup) > 1L) {
+    out1 <- try_root(outgroup[1L])
+    if (!inherits(out1, "error")) {
+      warning("The MUL tree could not be rooted on the outgroup (", og, "): ", msg,
+              ". It was rooted on ", outgroup[1L], " instead.", call. = FALSE)
+      return(out1)
+    }
+    og <- paste0(og, " or on ", outgroup[1L])
+    msg <- conditionMessage(out1)
+  }
+  warning("The MUL tree could not be rooted on the outgroup (", og, "): ", msg,
+          ". It keeps PhyloNet's rooting.", call. = FALSE)
+  tree
 }

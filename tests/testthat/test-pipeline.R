@@ -181,3 +181,25 @@ test_that("step 2 puts loci with one allele after loci with two or more (MATLAB 
   expect_equal(pl$s1_loci, c(1L, 3:10))
   expect_equal(pl$s2_loci, c(1L, 3:10, 2L))
 })
+
+test_that("a non-monophyletic outgroup warns and roots on its first species (PhyloNet live)", {
+  skip_if_no_phylonet()
+  expect_warning(res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = c("O", "A")),
+                 "not monophyletic.*rooted on O instead")
+  expect_s3_class(res, "polyploid_mdc")
+  expect_true(ape::is.rooted(res$mul_tree))
+  expect_true(ape::is.monophyletic(res$mul_tree, "O"))
+  expect_equal(res$extra_lineages, 33)
+})
+
+test_that("rooting falls back to PhyloNet's rooting when the outgroup cannot be used", {
+  tr <- ape::read.tree(text = "((A,B),(C,D));")
+  expect_warning(out <- root_mul_tree(tr, c("A", "C")), "rooted on A instead")
+  expect_true(ape::is.monophyletic(out, "A"))
+  expect_warning(out <- root_mul_tree(tr, c("X", "Y")), "keeps PhyloNet's rooting")
+  expect_identical(out, tr)
+  expect_warning(out <- root_mul_tree(tr, "X"), "keeps PhyloNet's rooting")
+  expect_identical(out, tr)
+  expect_no_warning(out <- root_mul_tree(tr, c("A", "B")))
+  expect_true(ape::is.monophyletic(out, c("A", "B")))
+})

@@ -20,7 +20,10 @@ assign_homoeologs(
 
 \item{alleles}{An \code{\link[=allele_table]{allele_table()}} describing every tip.}
 
-\item{outgroup}{Diploid species name(s) to root the MUL tree on.}
+\item{outgroup}{Diploid species name(s) to root the MUL tree on. If they
+are not monophyletic in the MUL tree, a warning is given and the tree is
+rooted on the first one instead; if that fails too, it keeps PhyloNet's
+rooting. \code{extra_lineages} is PhyloNet's score either way.}
 
 \item{branch_lengths}{Use the gene-tree branch lengths
 (\code{Infer_ST_MDC_Time}); every tree must have them.}
