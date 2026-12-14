@@ -1,0 +1,6 @@
+*.jar
+.Rhistory
+.RData
+.Rproj.user
+*.Rcheck
+PolyploidNet_*.tar.gz

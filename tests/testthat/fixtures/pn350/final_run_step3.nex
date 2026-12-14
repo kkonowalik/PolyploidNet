@@ -1,0 +1,23 @@
+#NEXUS
+
+BEGIN TREES;
+
+Tree g1 = (((C2,C1),(((B2,T4g1),(T3g1,B1)),((A2,A1),(T1g1,T2g1)))),(O2,O1));
+Tree g2 = ((O1,O2),((C2,C1),(((A2,A1),(T1g2,T2g2)),((B1,B2),(T4g2,T3g2)))));
+Tree g3 = (((((B2,B1),(T4g3,T3g3)),((A2,T1g3),(T2g3,A1))),(C1,O1)),(C2,O2));
+Tree g4 = ((O1,O2),((C2,C1),(((B2,B1),(T3g4,T4g4)),((A1,A2),(T1g4,T2g4)))));
+Tree g5 = (((C1,C2),(((B1,B2),(T3g5,T4g5)),(((A1,A2),T1g5),T2g5))),(O1,O2));
+Tree g6 = (((C2,C1),(((A1,T3g6),(T2g6,T1g6)),((B1,B2),(A2,T4g6)))),(O1,O2));
+Tree g7 = (((C2,C1),(((A1,B2),(T3g7,T4g7)),((B1,A2),(T2g7,T1g7)))),(O1,O2));
+Tree g8 = (((T3g8,C1),(((C2,T4g8),(B1,B2)),((A2,A1),(T2g8,T1g8)))),(O2,O1));
+Tree g9 = ((O1,O2),((C1,C2),(((A1,A2),(T2g9,T1g9)),((B1,B2),(T3g9,T4g9)))));
+Tree g10 = (((A2,C2),(((C1,A1),(T1g10,T2g10)),((T3g10,T4g10),(B2,B1)))),(O1,O2));
+
+END;
+
+
+BEGIN PHYLONET;
+
+Infer_ST_MDC(g1,g2,g3,g4,g5,g6,g7,g8,g9,g10) -a <A:A1,A2;B:B1,B2;C:C1,C2;O:O1,O2;T_1:T4g1,T3g1,T4g2,T3g2,T4g3,T3g3,T3g4,T4g4,T3g5,T4g5,T2g6,T1g6,T3g7,T4g7,T3g8,T4g8,T3g9,T4g9,T3g10,T4g10;T_2:T1g1,T2g1,T1g2,T2g2,T1g3,T2g3,T1g4,T2g4,T1g5,T2g5,T3g6,T4g6,T2g7,T1g7,T2g8,T1g8,T2g9,T1g9,T1g10,T2g10>;
+
+END;

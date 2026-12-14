@@ -1,0 +1,21 @@
+Package: PolyploidNet
+Type: Package
+Title: Assign Polyploid Alleles to Parental Subgenomes by Minimising Deep Coalescences
+Version: 0.1.0
+Authors@R: c(
+    person("Kamil", "Konowalik", role = c("aut", "cre"), email = "kamil.konowalik@gmail.com"),
+    person("Christoph", "Oberprieler", role = "ctb"),
+    person("Florian", "Wagner", role = "ctb", comment = "original MATLAB implementation"),
+    person("Salvatore", "Tomasello", role = "ctb"))
+Description: Reimplements in R the permutation and minimising-deep-coalescences
+    method of Oberprieler et al. (2017) for assigning the alleles of polyploids
+    to parental subgenomes. PhyloNet is called as an external Java program.
+License: GPL (>= 3)
+URL: https://github.com/kkonowalik/polyploid_species_networks
+Depends: R (>= 4.1)
+Imports: ape
+Suggests: testthat (>= 3.0.0), knitr, rmarkdown
+Config/testthat/edition: 3
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
