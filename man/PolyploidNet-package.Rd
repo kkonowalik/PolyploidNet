@@ -6,7 +6,7 @@
 \alias{PolyploidNet-package}
 \title{PolyploidNet: Assign Polyploid Alleles to Parental Subgenomes by Minimising Deep Coalescences}
 \description{
-Reimplements in R the permutation and minimising-deep-coalescences method of Oberprieler et al. (2017) for assigning the alleles of polyploids to parental subgenomes. PhyloNet is called as an external Java program.
+Reimplements in R the permutation and minimising-deep-coalescences method of Oberprieler, Wagner, Tomasello and Konowalik (2017) \doi{10.1111/2041-210X.12694} for assigning the alleles of polyploids to parental subgenomes. PhyloNet is called as an external Java program.
 }
 \seealso{
 Useful links:
@@ -17,13 +17,6 @@ Useful links:
 }
 \author{
 \strong{Maintainer}: Kamil Konowalik \email{kamil.konowalik@gmail.com}
-
-Other contributors:
-\itemize{
-  \item Christoph Oberprieler [contributor]
-  \item Florian Wagner (original MATLAB implementation) [contributor]
-  \item Salvatore Tomasello [contributor]
-}
 
 }
 \keyword{internal}
