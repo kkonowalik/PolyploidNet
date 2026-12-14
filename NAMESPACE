@@ -3,6 +3,7 @@
 S3method(print,allele_check)
 export(allele_table)
 export(allele_table_template)
+export(assign_homoeologs)
 export(check_alleles)
 export(phylonet_jar)
 export(phylonet_version)
