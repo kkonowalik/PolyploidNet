@@ -1,7 +1,7 @@
-# polyploidNetworks v1 — design
+# PolyploidNet v1 — design
 
 Date: 2026-12-14
-Status: draft for approval
+Status: approved 2026-12-14 (name and PhyloNet version updated after approval)
 
 ## Intent
 
@@ -64,11 +64,15 @@ tidy and documented enough for strangers to use from GitHub.
 - R ≥ 4.1. Hard dependency: `ape`. Suggests: `testthat` (≥ 3), `knitr`,
   `rmarkdown`.
 - Java ≥ 8 on the user's machine.
-- PhyloNet is not bundled. The user downloads it and points the package at
-  the jar. Only PhyloNet 3.5.0 is tested in v1. Other versions are accepted
-  but give a warning, and the output reader checks its assumptions and
-  stops if they fail. The README explains where to get the jar: the
-  Dryad data package (doi:10.5061/dryad.t8dm8) or the PhyloNet website.
+- PhyloNet is not bundled (its own licence is not stated in the jar). The
+  user downloads it from the PhyloNet website and points the package at the
+  jar. **Target version: PhyloNet 3.8.2** (current). On the example data,
+  3.8.2 gives scores identical to 3.5.0 for all 543 runs; it prints them as
+  `33.0` instead of `33`. The output reader accepts both formats, so the
+  shipped 3.5.0 outputs remain usable as test fixtures. Other versions run
+  with a warning, and the reader stops if its assumptions fail.
+- The README states that PolyploidNet is built on PhyloNet but is not part
+  of it.
 - The package lives at the root of the existing repository
   `kkonowalik/polyploid_species_networks`.
 
@@ -187,7 +191,7 @@ are grouped by the accession codes the user passes, with their ploidies.
   exceed `max_runs` (default 1e5), stop and say how many runs and why.
   Very large step-2 files are split into chunks.
 
-### Result object (`polyMDC` S3 class)
+### Result object (`polyploid_mdc` S3 class)
 
 - `pairings`: data frame (accession, locus, subgenome, alleles).
 - `step1`, `step2`: data frames of every combination tried with its
@@ -211,7 +215,10 @@ Methods: `print`, `plot`, `summary`, plus `write_mul_tree()` (Newick).
   `example.txt`:
   - the generated step-1 and step-2 NEXUS command sets match the shipped
     `T_step1.nex` and `T_step2.nex` (as sets, allowing for renaming);
-  - the chosen pairings match `final_run_step3.nex`;
+  - the chosen pairings match `final_run_step3.nex`. Note: step 2 of the
+    example has a two-way tie at 33 extra lineages (2 of 512
+    combinations); the first one is the published choice, and the tie must
+    be reported;
   - the final run gives 33 extra lineages.
 - **Real-data check** (`Input_Mainz.txt`, skipped on CRAN-like checks): it
   runs, and the MUL tree is compared with Fig. 4a of the paper. This
