@@ -1,0 +1,12 @@
+test_that("read_gene_trees names loci and reads NEXUS", {
+  tr <- read_gene_trees(c(nex = fixture("pn350", "T_step1.nex")))
+  expect_s3_class(tr, "multiPhylo")
+  expect_equal(names(tr), paste0("g", 1:10))
+  nt <- read_gene_trees(c(a = "(A,B);", b = "((A,B),C);"))
+  expect_equal(names(nt), c("a", "b"))
+  ut <- read_gene_trees(c("(A,B);", "((A,B),C);"))
+  expect_equal(names(ut), c("g1", "g2"))
+  expect_s3_class(read_gene_trees(ape::read.tree(text = "(A,B);")), "multiPhylo")
+  expect_error(read_gene_trees("nope.tre"), "file not found")
+  expect_error(read_gene_trees(c(a = "(A,B);", a = "(A,C);")), "duplicate")
+})

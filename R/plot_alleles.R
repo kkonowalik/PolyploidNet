@@ -1,0 +1,31 @@
+#' Plot one gene tree with tips coloured by accession
+#'
+#' Polyploid accessions get distinct colours; diploids are grey.
+#'
+#' @param trees Gene trees (see [read_gene_trees()]).
+#' @param alleles An [allele_table()].
+#' @param locus Locus name (or index) to draw.
+#' @return `invisible(NULL)`.
+#' @importFrom grDevices hcl.colors
+#' @importFrom graphics legend
+#' @export
+plot_alleles <- function(trees, alleles, locus) {
+  trees <- read_gene_trees(trees)
+  if (is.numeric(locus)) locus <- names(trees)[locus]
+  if (!locus %in% names(trees)) stop("unknown locus: ", locus, call. = FALSE)
+  tr <- trees[[locus]]
+  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
+  a <- a[a$locus == locus, , drop = FALSE]
+  acc <- a$accession[match(tr$tip.label, a$allele)]
+  pl <- a$ploidy[match(tr$tip.label, a$allele)]
+  poly <- unique(acc[!is.na(pl) & pl > 2L])
+  poly <- poly[!is.na(poly)]
+  pal <- stats::setNames(if (length(poly)) hcl.colors(length(poly), "Dark 3") else character(), poly)
+  col <- rep("black", length(acc))
+  col[!is.na(pl) & pl <= 2L] <- "grey40"
+  col[!is.na(acc) & acc %in% poly] <- pal[acc[!is.na(acc) & acc %in% poly]]
+  ape::plot.phylo(tr, tip.color = col, main = locus, cex = 0.7)
+  legend("topleft", legend = c(poly, "diploid"), text.col = c(unname(pal), "grey40"),
+         bty = "n", cex = 0.7)
+  invisible(NULL)
+}
