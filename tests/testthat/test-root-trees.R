@@ -61,3 +61,37 @@ test_that("DESCRIPTION has a single author and CITATION points to the paper", {
   expect_match(format(cit, style = "text"), "10.1111/2041-210X.12694", fixed = TRUE)
   expect_match(format(cit, style = "text"), "deep coalescences")
 })
+test_that("already-rooted trees are tested for an outgroup clade under any root", {
+  tr <- read_gene_trees(c(L1 = "(O1,(O2,(A1,B1)));"))
+  expect_true(ape::is.rooted(tr$L1))
+  tab <- allele_table("L1", c("O1", "O2", "A1", "B1"), c("O", "O", "A", "B"), ploidy = 2L)
+  r <- root_gene_trees(tr, tab, "O")
+  expect_equal(attr(r, "rooting")$method, "outgroup clade")
+  expect_true(ape::is.monophyletic(r$L1, c("O1", "O2")))
+  x <- read_matlab_input(system.file("extdata", "example.txt", package = "PolyploidNet"), c(T = 4L))
+  r3 <- suppressMessages(root_gene_trees(x$trees, x$alleles, "O"))
+  rt <- attr(r3, "rooting")
+  expect_equal(rt$method[rt$locus == "g3"], "first outgroup allele")
+})
+test_that("node labels (support) stay on the right split after rooting", {
+  # support 0.9 is on the split {O1,A1,B1} | {C1,D1,E1}
+  tr <- read_gene_trees(c(L1 = "((((O1,A1)0.2,B1)0.9,(C1,D1)0.4)0.8,E1);"))
+  tab <- allele_table("L1", c("O1", "A1", "B1", "C1", "D1", "E1"),
+                      c("O", "A", "B", "C", "D", "E"), ploidy = 2L)
+  r <- root_gene_trees(tr, tab, "O")$L1
+  expect_true(ape::is.rooted(r))
+  tips_of <- function(lab) {
+    nd <- ape::Ntip(r) + which(r$node.label == lab)
+    expect_length(nd, 1L)
+    r$tip.label[ape::prop.part(r)[[nd - ape::Ntip(r)]]]
+  }
+  expect_setequal(tips_of("0.4"), c("C1", "D1"))
+  expect_setequal(tips_of("0.9"), c("C1", "D1", "E1"))
+  expect_setequal(tips_of("0.2"), c("B1", "C1", "D1", "E1"))
+})
+test_that("a tree of outgroup alleles only is not rooted", {
+  tr <- read_gene_trees(c(L1 = "(O1,O2,O3);"))
+  tab <- allele_table("L1", c("O1", "O2", "O3"), c("O", "O", "O"), ploidy = 2L)
+  expect_message(r <- root_gene_trees(tr, tab, "O"), "not rooted")
+  expect_equal(attr(r, "rooting")$method, "not rooted")
+})

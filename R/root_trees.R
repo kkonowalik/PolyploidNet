@@ -9,7 +9,7 @@
 #' If they form a monophyletic group the tree is rooted on that clade
 #' (`"outgroup clade"`). If they are not monophyletic the tree is rooted on the
 #' first outgroup allele in table order (`"first outgroup allele"`), and if no
-#' outgroup allele is present the tree is left unchanged (`"not rooted"`). A
+#' outgroup allele is present, or all the tips are outgroup alleles, the tree is left unchanged (`"not rooted"`). A
 #' message lists the loci not rooted on the full outgroup clade. Branch lengths
 #' are kept.
 #'
@@ -36,12 +36,13 @@ root_gene_trees <- function(trees, alleles, outgroup) {
     tr <- trees[[i]]; l <- names(trees)[i]
     og <- unique(a$allele[a$locus == l & a$species == outgroup])
     og <- og[og %in% tr$tip.label]
-    if (!length(og)) {
+    if (!length(og) || length(og) == ape::Ntip(tr)) {
       out[[i]] <- tr; method[i] <- "not rooted"
     } else {
-      mono <- length(og) == 1L || ape::is.monophyletic(tr, og)
+      mono <- length(og) == 1L || ape::is.monophyletic(tr, og, reroot = TRUE)
       use <- if (mono) og else og[1L]
-      out[[i]] <- ape::root(tr, outgroup = use, resolve.root = TRUE)
+      out[[i]] <- ape::root(tr, outgroup = use, resolve.root = TRUE,
+                            edgelabel = TRUE)
       method[i] <- if (mono) "outgroup clade" else "first outgroup allele"
       tips[i] <- paste(use, collapse = ", ")
     }
