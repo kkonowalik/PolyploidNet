@@ -14,5 +14,8 @@ The normalised jar path.
 }
 \description{
 Order: the argument, then \code{getOption("PolyploidNet.phylonet")}, then the
-environment variable \code{PHYLONET_JAR}. Also checks that Java is on the PATH.
+environment variable \code{PHYLONET_JAR}. The first of these that is set is
+used: if the argument or the option points to a file that does not exist,
+that is an error (the later sources are not tried). Also checks that Java
+is on the PATH.
 }

@@ -4,7 +4,14 @@
 \alias{write_phylonet_nexus}
 \title{Write a PhyloNet NEXUS file}
 \usage{
-write_phylonet_nexus(trees, commands, file, branch_lengths = FALSE)
+write_phylonet_nexus(
+  trees,
+  commands,
+  file,
+  branch_lengths = FALSE,
+  comment = NULL,
+  extra_trees = NULL
+)
 }
 \arguments{
 \item{trees}{Named \code{multiPhylo}; names are the NEXUS tree names.}
@@ -14,6 +21,12 @@ write_phylonet_nexus(trees, commands, file, branch_lengths = FALSE)
 \item{file}{Output path.}
 
 \item{branch_lengths}{Keep branch lengths. Node labels are always removed.}
+
+\item{comment}{Optional text written as a NEXUS comment (\verb{[...]}) on the
+second line; square brackets in it become parentheses.}
+
+\item{extra_trees}{Optional named list of further trees (e.g. a species
+tree to score), written after \code{trees} as topology only.}
 }
 \value{
 \code{file}, invisibly.
