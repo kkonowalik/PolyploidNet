@@ -23,7 +23,7 @@ assign_homoeologs(
 \item{outgroup}{Diploid species name(s) to root the MUL tree on. If they
 are not monophyletic in the MUL tree, a warning is given and the tree is
 rooted on the first one instead; if that fails too, it keeps PhyloNet's
-rooting. \code{extra_lineages} is PhyloNet's score either way.}
+rooting. \code{extra_lineages} is the score of the returned tree either way.}
 
 \item{branch_lengths}{Use the gene-tree branch lengths
 (\code{Infer_ST_MDC_Time}); every tree must have them.}
@@ -31,7 +31,8 @@ rooting. \code{extra_lineages} is PhyloNet's score either way.}
 \item{jar}{PhyloNet jar (see \code{\link[=phylonet_jar]{phylonet_jar()}}).}
 
 \item{max_runs}{Stop before any Java call if steps 1 and 2 need more
-PhyloNet runs than this.}
+PhyloNet runs than this (step 2 counts distinct assignments; where the
+step-1 choice decides how many pairs are empty, the largest count).}
 
 \item{workdir}{Folder for the NEXUS files.}
 
@@ -40,7 +41,11 @@ PhyloNet runs than this.}
 \value{
 An object of class \code{polyploid_mdc}: \code{pairings}, \code{step1}, \code{step2},
 \code{ties}, \code{mul_tree} (rooted \code{phylo}; branch lengths are PhyloNet's
-per-branch extra-lineage counts), \code{extra_lineages} and \code{settings}.
+per-branch extra-lineage counts for this rooting), \code{extra_lineages} (the
+score of \code{mul_tree}), \code{phylonet_extra_lineages} (PhyloNet's score for its
+own rooting of the same tree), \code{notes} (character) and \code{settings}. With
+\code{branch_lengths = TRUE} the rooted tree cannot be rescored by the same
+criterion: both scores are PhyloNet's and a note says so.
 }
 \description{
 Reimplements the permutation / minimising-deep-coalescences method of
@@ -50,11 +55,18 @@ chooses, at every locus with at least two alleles, the split of the alleles
 into pairs with the fewest extra lineages (PhyloNet \code{Infer_ST_MDC} on that
 locus). Step 2 tries every assignment of those pairs to the pseudo-diploid
 subgenomes \verb{<accession>_1 ... <accession>_p} across loci (the first locus is
-fixed) and keeps the one with the fewest extra lineages over all loci. A
+fixed) and keeps the one with the fewest extra lineages over all loci.
+Assignments that differ only by where the empty pairs go (a locus with
+fewer alleles than the ploidy) are the same mapping and are run once. A
 final run on the unpruned trees with every polyploid's chosen assignment
-gives the MUL tree.
+gives the MUL tree, which is rooted on the outgroup and scored again
+(PhyloNet \code{DeepCoalCount_tree}), because the score depends on the root.
 }
 \details{
+A locus where pruning the other polyploids leaves fewer than two tips is
+left out of that polyploid's steps 1 and 2; a lone allele of the polyploid
+there goes to its first subgenome untested. Both are reported in \code{notes}.
+
 Ties are broken in the same order as the original MATLAB scripts (the
 first optimum is kept) and are recorded in \code{ties}. In step 1 the
 candidates of a locus are run in the sorted (C locale) order of their

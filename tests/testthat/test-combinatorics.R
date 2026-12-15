@@ -62,3 +62,22 @@ test_that("step-2 counts match N_tuples", {
   expect_equal(n_step2_combinations(3, 10), 6^9)
   expect_equal(n_step2_combinations(2, 1), 1)
 })
+
+test_that("distinct_assignments keeps the first row of each distinct mapping", {
+  # hexaploid-like locus with one allele: two empty pairs, 3 distinct of 6
+  part <- list("a", character(0), character(0))
+  expect_equal(distinct_assignments(part), c(1L, 3L, 4L))
+  # one empty pair among three: all 6 permutations are distinct
+  expect_equal(distinct_assignments(list(c("a", "b"), "c", character(0))), 1:6)
+  # tetraploid: never any duplicate
+  expect_equal(distinct_assignments(list(c("a", "b"), character(0))), 1:2)
+  expect_equal(distinct_assignments(list("a", "b")), 1:2)
+  # order within a pair does not matter
+  perms <- subgenome_permutations(3)
+  expect_equal(distinct_assignments(list(c("b", "a"), character(0), character(0)), perms),
+               c(1L, 3L, 4L))
+  expect_equal(n_distinct_assignments(part), 3)
+  expect_equal(n_distinct_assignments(list(c("a", "b"), "c", character(0))), 6)
+  expect_equal(n_distinct_assignments(list("a", character(0), character(0), character(0))), 4)
+  expect_equal(length(distinct_assignments(list("a", character(0), character(0), character(0)))), 4L)
+})

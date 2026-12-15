@@ -57,3 +57,29 @@ root_gene_trees <- function(trees, alleles, outgroup) {
   }
   structure(out, class = "multiPhylo", rooting = rooting)
 }
+
+# Root the MUL tree on the outgroup. If that fails (e.g. the outgroup is not
+# monophyletic in the MUL tree), warn and root on outgroup[1]; if that fails
+# too, warn and keep PhyloNet's rooting. Never throws the result away.
+root_mul_tree <- function(tree, outgroup) {
+  try_root <- function(og) {
+    tryCatch(ape::root(tree, og, resolve.root = TRUE), error = function(e) e)
+  }
+  out <- try_root(outgroup)
+  if (!inherits(out, "error")) return(out)
+  og <- paste(outgroup, collapse = ", ")
+  msg <- conditionMessage(out)
+  if (length(outgroup) > 1L) {
+    out1 <- try_root(outgroup[1L])
+    if (!inherits(out1, "error")) {
+      warning("The MUL tree could not be rooted on the outgroup (", og, "): ", msg,
+              ". It was rooted on ", outgroup[1L], " instead.", call. = FALSE)
+      return(out1)
+    }
+    og <- paste0(og, " or on ", outgroup[1L])
+    msg <- conditionMessage(out1)
+  }
+  warning("The MUL tree could not be rooted on the outgroup (", og, "): ", msg,
+          ". It keeps PhyloNet's rooting.", call. = FALSE)
+  tree
+}

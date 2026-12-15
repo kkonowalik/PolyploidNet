@@ -52,3 +52,36 @@ id_to_label <- function(x, ids) {
   out[is.na(out)] <- x[is.na(out)]
   out
 }
+
+# Gene trees with tips relabelled to allele IDs and names g1..gk.
+id_trees <- function(trees, ctx) {
+  out <- lapply(seq_along(trees), function(i) {
+    tr <- trees[[i]]
+    rows <- ctx$tab[ctx$tab$locus == ctx$loci[i], , drop = FALSE]
+    tr$tip.label <- rows$allele_id[match(tr$tip.label, rows$allele)]
+    tr
+  })
+  names(out) <- ctx$tnames
+  structure(out, class = "multiPhylo")
+}
+
+# Diploid species -> their allele IDs present in `trees` (species-ID order).
+diploid_mapping <- function(trees, tab) {
+  dip <- tab[tab$ploidy == 2L, , drop = FALSE]
+  tips <- unlist(lapply(trees, `[[`, "tip.label"), use.names = FALSE)
+  dip <- dip[dip$allele_id %in% tips, , drop = FALSE]
+  m <- split(dip$allele_id, factor(dip$species_id, levels = unique(dip$species_id)))
+  m[lengths(m) > 0L]
+}
+
+format_mapping <- function(map) {
+  map <- map[lengths(map) > 0L]
+  paste0(names(map), ":", vapply(map, paste, "", collapse = ","), collapse = ";")
+}
+
+# Pseudo-diploid part of a mapping, in user labels ("T_1:T4g1,T1g1;T_2:...").
+user_mapping <- function(sid, pairs, ids) {
+  names(pairs) <- id_to_label(ids$pseudo(sid, seq_along(pairs)), ids)
+  pairs <- lapply(pairs, id_to_label, ids = ids)
+  format_mapping(pairs)
+}
