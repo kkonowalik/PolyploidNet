@@ -120,8 +120,12 @@ g5 = plastid):
   only.
 - LPS150_1_1: B12, B20, C12, C16 and plastid; LPS150_1_2: B12 (1 allele)
   and C12 only.
-- LPS168_9 and LPS189: all three subgenomes have alleles at three or more
-  loci (full table: `res$pairings`).
+- LPS168_9_1: all five loci; LPS168_9_2: B12, C12 and C16; LPS168_9_3:
+  B12, B20, C12 and C16.
+- LPS189_1: all five loci; LPS189_2: B12, B20, C12 and C16; LPS189_3: B12,
+  B20 and C12.
+
+(Full table: `res$pairings`.)
 
 ## Ties
 
@@ -183,9 +187,13 @@ following were checked:
    LPS168 copy joins LPS189). The best variant scores **186** extra
    lineages, and 12 of the 45 score below **193**, the score of our MUL
    tree rooted on IA2170 (3 score exactly 193). These numbers were
-   rechecked for this version and are the same whether the gene trees are
-   used unrooted, as in this run, or rooted on IA2170 with
-   `root_gene_trees()`.
+   rechecked for this version with the allele mapping of this
+   (unrooted-tree) run, scoring the 45 variants once against the unrooted
+   gene trees of this run and once against the same gene trees rooted on
+   IA2170 with `root_gene_trees()`: both gave 186, 12 below 193 and 3 equal
+   (the MUL tree itself scored 193 both times). The rerun in the last
+   section uses rooted gene trees for the whole analysis, which changes the
+   allele mapping, and gives different numbers (185; 8 below 190).
 
    What this shows: for the same allele assignment, a tree resembling
    Fig. 4a fits the gene trees better than the tree `Infer_ST_MDC`
@@ -243,11 +251,12 @@ following were checked:
    as PolyploidNet returns it, the same topology scores 193 with
    `DeepCoalCount_tree`. PolyploidNet now reports 193 as `extra_lineages`
    and prints 195 in brackets as PhyloNet's own rooting.
-3. **Ties: not the cause, if the paper used these scripts.** There are 12
-   tie records (above). PolyploidNet breaks ties in the same order as the
-   MATLAB code (its step-1 and step-2 commands were checked one by one
-   against the MATLAB output for the example), so on the same scores it
-   carries forward the same tied candidate.
+3. **Ties: unlikely to be the cause, if the paper used these scripts.**
+   There are 12 tie records (above). PolyploidNet breaks ties in the same
+   order as the MATLAB code (its step-1 and step-2 commands were checked
+   one by one against the MATLAB output, but for the example data only, not
+   for this data set), so on the same scores it should carry forward the
+   same tied candidate.
 4. **Polytomies in the gene trees.** The MATLAB code rewrote every gene
    tree for steps 1 and 2 through MATLAB's `phytreeread`/`getnewickstr`,
    which turns polytomies into arbitrarily resolved binary trees with
