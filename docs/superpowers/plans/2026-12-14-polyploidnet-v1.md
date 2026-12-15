@@ -296,7 +296,7 @@ test_that("two polyploids are pruned from each other's runs and both appear", { 
 - [ ] **Step 1:** Write `inst/scripts/leucanthemopsis.R`. It runs `read_matlab_input()` on `Input_Mainz.txt` with `c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)` and `outgroup = "IA2170"`, then saves the result to `inst/extdata/leucanthemopsis_result.rds`. Run it with the 3.8.2 jar. Expected: it finishes, and printing the result shows the MUL tree. Write a short comparison with Fig. 4a in the commit message: where LPS119 and LPS150 sit, whether LPS189 has two different parents, and any ties.
 - [ ] **Step 2:** Write the vignette with a full walk-through on `example.txt`: reading, `check_alleles`, `plot_alleles`, `assign_homoeologs`, `plot`, ties, export, and `allele_table_template` on Mainz. Chunks that call PhyloNet use `eval = nzchar(Sys.getenv("PHYLONET_JAR"))`. Otherwise they load the precomputed `.rds`.
 - [ ] **Step 3:** Rewrite the README:
-  - install (`remotes::install_github("kkonowalik/polyploid_species_networks")`);
+  - install (`remotes::install_github("kkonowalik/PolyploidNet")`);
   - getting PhyloNet 3.8.2 and calling `set_phylonet()`;
   - a 10-line quick start;
   - "built on PhyloNet but not part of it";

@@ -11,7 +11,8 @@ Reimplements in R the permutation and minimising-deep-coalescences method of Obe
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://github.com/kkonowalik/polyploid_species_networks}
+  \item \url{https://github.com/kkonowalik/PolyploidNet}
+  \item Report bugs at \url{https://github.com/kkonowalik/PolyploidNet/issues}
 }
 
 }
