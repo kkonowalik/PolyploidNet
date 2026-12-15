@@ -8,8 +8,10 @@ trunc_line <- function(s, width = 100L) {
 
 #' Print a polyploid_mdc result
 #'
-#' Shows the extra-lineage score, the alleles assigned to each subgenome of
-#' every polyploid accession, any ties, and the MUL tree in Newick format.
+#' Shows the extra-lineage score of the MUL tree (and PhyloNet's score for
+#' its own rooting, if different), the alleles assigned to each subgenome of
+#' every polyploid accession, any ties, any notes, and the MUL tree in Newick
+#' format.
 #'
 #' @param x A `polyploid_mdc` object from [assign_homoeologs()].
 #' @param ... Ignored.
@@ -18,7 +20,11 @@ trunc_line <- function(s, width = 100L) {
 print.polyploid_mdc <- function(x, ...) {
   s <- x$settings
   cat(sprintf("PolyploidNet result (%s, PhyloNet %s)\n", s$command, s$phylonet_version))
-  cat("Extra lineages: ", fmt_num(x$extra_lineages), "\n", sep = "")
+  own <- x$phylonet_extra_lineages
+  own <- if (!is.null(own) && !isTRUE(all.equal(own, x$extra_lineages))) {
+    paste0(" (PhyloNet's own rooting: ", fmt_num(own), ")")
+  } else ""
+  cat("Extra lineages: ", fmt_num(x$extra_lineages), own, "\n", sep = "")
   pr <- x$pairings
   for (acc in unique(pr$accession)) {
     cat("\n", acc, "\n", sep = "")
@@ -42,6 +48,7 @@ print.polyploid_mdc <- function(x, ...) {
                   tt$accession[i], tt$step[i], as.integer(tt$n_tied[i]), where))
     }
   }
+  if (length(x$notes)) cat("\nNotes:\n", paste0("  ", x$notes, "\n"), sep = "")
   cat("\nMUL tree:\n", ape::write.tree(x$mul_tree), "\n", sep = "")
   invisible(x)
 }
@@ -84,22 +91,23 @@ summary.polyploid_mdc <- function(object, ...) {
 #' diploid tips are black.
 #'
 #' @param x A `polyploid_mdc` object.
-#' @param ... Passed to [ape::plot.phylo()]. If `main` is not given, a title
-#'   with the number of extra lineages is added.
+#' @param main Title. By default it gives the number of extra lineages;
+#'   `main = NULL` draws no title.
+#' @param ... Passed to [ape::plot.phylo()].
 #' @return `x`, invisibly.
 #' @export
-plot.polyploid_mdc <- function(x, ...) {
+plot.polyploid_mdc <- function(x, main = sprintf("MUL tree (%s extra lineages)",
+                                                 fmt_num(x$extra_lineages)), ...) {
   args <- list(...)
   if (!"tip.color" %in% names(args)) args$tip.color <- mul_tip_colors(x)
   do.call(ape::plot.phylo, c(list(x$mul_tree), args))
-  if (!"main" %in% names(args)) {
-    graphics::title(main = sprintf("MUL tree (%s extra lineages)", fmt_num(x$extra_lineages)))
-  }
+  if (!is.null(main)) graphics::title(main = main)
   invisible(x)
 }
 
 # Colour per tip: pseudo-diploid tips of each accession get one colour
-# (exact name matching, no regex); everything else is black.
+# (exact name matching, no regex); everything else is black. NA subgenome
+# values are ignored.
 mul_tip_colors <- function(x) {
   tips <- x$mul_tree$tip.label
   cols <- rep("black", length(tips))
@@ -108,8 +116,8 @@ mul_tip_colors <- function(x) {
   if (length(accs)) {
     pal <- grDevices::hcl.colors(length(accs), "Dark 3")
     for (i in seq_along(accs)) {
-      n <- max(pr$subgenome[pr$accession == accs[i]])
-      cols[tips %in% paste0(accs[i], "_", seq_len(n))] <- pal[i]
+      g <- pr$subgenome[pr$accession == accs[i] & !is.na(pr$subgenome)]
+      if (length(g)) cols[tips %in% paste0(accs[i], "_", seq_len(max(g)))] <- pal[i]
     }
   }
   cols

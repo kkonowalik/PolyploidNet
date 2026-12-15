@@ -15,6 +15,8 @@
 \code{x}, invisibly.
 }
 \description{
-Shows the extra-lineage score, the alleles assigned to each subgenome of
-every polyploid accession, any ties, and the MUL tree in Newick format.
+Shows the extra-lineage score of the MUL tree (and PhyloNet's score for
+its own rooting, if different), the alleles assigned to each subgenome of
+every polyploid accession, any ties, any notes, and the MUL tree in Newick
+format.
 }

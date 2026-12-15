@@ -4,13 +4,19 @@
 \alias{plot.polyploid_mdc}
 \title{Plot the MUL tree of a polyploid_mdc result}
 \usage{
-\method{plot}{polyploid_mdc}(x, ...)
+\method{plot}{polyploid_mdc}(
+  x,
+  main = sprintf("MUL tree (\%s extra lineages)", fmt_num(x$extra_lineages)),
+  ...
+)
 }
 \arguments{
 \item{x}{A \code{polyploid_mdc} object.}
 
-\item{...}{Passed to \code{\link[ape:plot.phylo]{ape::plot.phylo()}}. If \code{main} is not given, a title
-with the number of extra lineages is added.}
+\item{main}{Title. By default it gives the number of extra lineages;
+\code{main = NULL} draws no title.}
+
+\item{...}{Passed to \code{\link[ape:plot.phylo]{ape::plot.phylo()}}.}
 }
 \value{
 \code{x}, invisibly.

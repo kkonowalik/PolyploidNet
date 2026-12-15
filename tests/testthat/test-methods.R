@@ -118,3 +118,58 @@ test_that("print shows every accession block", {
   expect_true(any(grepl("^L. alpina$", out)))
   expect_true(any(grepl("^X\\(1\\)$", out)))
 })
+
+test_that("print shows PhyloNet's own score only when it differs", {
+  x <- make_result()
+  x$phylonet_extra_lineages <- 33
+  out <- capture.output(print(x))
+  expect_true("Extra lineages: 33" %in% out)
+  expect_false(any(grepl("own rooting", out)))
+  x$extra_lineages <- 193; x$phylonet_extra_lineages <- 195
+  expect_output(print(x), "Extra lineages: 193 \\(PhyloNet's own rooting: 195\\)")
+  x$phylonet_extra_lineages <- NULL
+  expect_true("Extra lineages: 193" %in% capture.output(print(x)))
+})
+
+test_that("print lists notes, and nothing when there are none", {
+  x <- make_result()
+  expect_false(any(grepl("Notes", capture.output(print(x)))))
+  x$notes <- character(0)
+  expect_false(any(grepl("Notes", capture.output(print(x)))))
+  x$notes <- c("T: locus L3 was dropped", "another note")
+  out <- capture.output(print(x))
+  i <- which(out == "Notes:")
+  expect_length(i, 1L)
+  expect_equal(out[i + 1:2], c("  T: locus L3 was dropped", "  another note"))
+})
+
+# Titles (main) drawn on the current device.
+plot_titles <- function() {
+  p <- grDevices::recordPlot()
+  unlist(lapply(p[[1]], function(e) {
+    if (identical(e[[2]][[1]]$name, "C_title")) e[[2]][[2]]
+  }))
+}
+
+test_that("plot(main = NULL) draws no title; the default title gives the score", {
+  x <- make_result()
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+  grDevices::dev.control("enable")
+  plot(x)
+  expect_equal(plot_titles(), "MUL tree (33 extra lineages)")
+  plot(x, main = NULL)
+  expect_null(plot_titles())
+  plot(x, main = "custom")
+  expect_equal(plot_titles(), "custom")
+})
+
+test_that("tip colours ignore NA subgenomes", {
+  x <- make_result()
+  x$pairings$subgenome[2] <- NA
+  expect_no_error(cols <- mul_tip_colors(x))
+  names(cols) <- x$mul_tree$tip.label
+  expect_true(all(cols[c("T_1", "T_2")] != "black"))
+  x$pairings$subgenome <- NA_integer_
+  expect_equal(unname(mul_tip_colors(x)), rep("black", 6))
+})
