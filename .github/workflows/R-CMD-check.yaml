@@ -1,8 +1,10 @@
 # R CMD check on Linux, Windows and macOS, with Java and PhyloNet 3.8.2 so
 # that the PhyloNet-dependent tests run. If the PhyloNet download fails, the
-# job goes on and those tests are skipped (skip_if_no_phylonet()).
+# job goes on and those tests are skipped (skip_if_no_phylonet()); the last
+# step reports whether they ran and warns if they were skipped.
 on:
   push:
+    branches: [main]
   pull_request:
 
 name: R-CMD-check
@@ -49,7 +51,8 @@ jobs:
 
       - name: Download PhyloNet 3.8.2
         shell: bash
-        continue-on-error: true
+        # Only a failed download is tolerated (the `if` below); any other
+        # failure in this step fails the job.
         run: |
           jar="$RUNNER_TEMP/PhyloNet.jar"
           url="https://phylogenomics.rice.edu/media/PhyloNet.jar"
@@ -75,3 +78,14 @@ jobs:
       - uses: r-lib/actions/check-r-package@v2
         with:
           error-on: '"warning"'
+
+      - name: Report whether the PhyloNet tests ran
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "${PHYLONET_JAR:-}" ] && [ -f "$PHYLONET_JAR" ]; then
+            echo "PhyloNet tests: ran (PHYLONET_JAR=$PHYLONET_JAR)"
+          else
+            echo "PhyloNet tests: SKIPPED (no jar)"
+            echo "::warning::PhyloNet tests were SKIPPED on $RUNNER_OS: PHYLONET_JAR not set or the jar is missing."
+          fi
