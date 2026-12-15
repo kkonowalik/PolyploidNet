@@ -18,14 +18,14 @@ such as PADRE or Dendroscope.
 
 ```r
 # install.packages("remotes")
-remotes::install_github("kkonowalik/polyploid_species_networks")
+remotes::install_github("kkonowalik/PolyploidNet")
 ```
 
 To also build the getting-started vignette (needs the `knitr` and
 `rmarkdown` packages), use
 
 ```r
-remotes::install_github("kkonowalik/polyploid_species_networks",
+remotes::install_github("kkonowalik/PolyploidNet",
                         build_vignettes = TRUE)
 vignette("getting-started", package = "PolyploidNet")
 ```

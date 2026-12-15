@@ -35,7 +35,7 @@ from the paper, then shows how to prepare your own data.
 
 ```{r install, eval = FALSE}
 # install.packages("remotes")
-remotes::install_github("kkonowalik/polyploid_species_networks",
+remotes::install_github("kkonowalik/PolyploidNet",
                         build_vignettes = TRUE)
 ```
 

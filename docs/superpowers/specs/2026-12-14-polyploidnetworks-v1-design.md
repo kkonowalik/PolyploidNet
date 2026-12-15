@@ -74,7 +74,7 @@ tidy and documented enough for strangers to use from GitHub.
 - The README states that PolyploidNet is built on PhyloNet but is not part
   of it.
 - The package lives at the root of the existing repository
-  `kkonowalik/polyploid_species_networks`.
+  `kkonowalik/PolyploidNet`.
 
 ## Approaches considered
 
