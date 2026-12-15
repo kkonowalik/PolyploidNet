@@ -50,12 +50,14 @@ test_that("rooting the Mainz trees reduces notes about unrooted trees", {
   expect_equal(nrow(attr(r, "rooting")), 5L)
 })
 test_that("DESCRIPTION has a single author and CITATION points to the paper", {
-  d <- read.dcf(test_path("..", "..", "DESCRIPTION"), "Authors@R")
+  # system.file() finds both in the source tree (load_all) and when installed
+  d <- read.dcf(system.file("DESCRIPTION", package = "PolyploidNet"), "Authors@R")
   p <- eval(parse(text = d[1, 1]))
   expect_length(p, 1L)
   expect_equal(p$family, "Konowalik")
   expect_setequal(p$role, c("aut", "cre"))
-  cit <- utils::readCitationFile(test_path("..", "..", "inst", "CITATION"), list(Encoding = "UTF-8"))
+  cit <- utils::readCitationFile(system.file("CITATION", package = "PolyploidNet"),
+                                 list(Encoding = "UTF-8"))
   expect_match(format(cit, style = "text"), "10.1111/2041-210X.12694", fixed = TRUE)
   expect_match(format(cit, style = "text"), "deep coalescences")
 })
