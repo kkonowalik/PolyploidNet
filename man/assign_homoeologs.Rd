@@ -45,7 +45,9 @@ per-branch extra-lineage counts for this rooting), \code{extra_lineages} (the
 score of \code{mul_tree}), \code{phylonet_extra_lineages} (PhyloNet's score for its
 own rooting of the same tree), \code{notes} (character) and \code{settings}. With
 \code{branch_lengths = TRUE} the rooted tree cannot be rescored by the same
-criterion: both scores are PhyloNet's and a note says so.
+criterion: both scores are PhyloNet's and a note says so. If the rescore
+fails, or with \code{branch_lengths = TRUE}, the branch lengths are PhyloNet's
+own-rooting counts carried over to the returned rooting.
 }
 \description{
 Reimplements the permutation / minimising-deep-coalescences method of

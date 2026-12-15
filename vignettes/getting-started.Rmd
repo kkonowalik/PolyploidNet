@@ -350,7 +350,7 @@ rooted <- root_gene_trees(trees, tab, outgroup = "IA2170")
 attr(rooted, "rooting")[, c("locus", "method")]
 ```
 
-Here the two outgroup alleles at `g2` are not monophyletic, so `g2` is
+Here the three outgroup alleles at `g2` are not monophyletic, so `g2` is
 rooted on one of them. Branch lengths are kept.
 
 **They have polytomies.** PolyploidNet never resolves polytomies; they are

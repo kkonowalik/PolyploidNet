@@ -49,7 +49,9 @@
 #'   score of `mul_tree`), `phylonet_extra_lineages` (PhyloNet's score for its
 #'   own rooting of the same tree), `notes` (character) and `settings`. With
 #'   `branch_lengths = TRUE` the rooted tree cannot be rescored by the same
-#'   criterion: both scores are PhyloNet's and a note says so.
+#'   criterion: both scores are PhyloNet's and a note says so. If the rescore
+#'   fails, or with `branch_lengths = TRUE`, the branch lengths are PhyloNet's
+#'   own-rooting counts carried over to the returned rooting.
 #' @export
 assign_homoeologs <- function(trees, alleles, outgroup, branch_lengths = FALSE,
                               jar = NULL, max_runs = 1e5,

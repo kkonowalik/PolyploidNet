@@ -30,7 +30,7 @@ For each locus the outgroup alleles present in that tree are found.
 If they form a monophyletic group the tree is rooted on that clade
 (\code{"outgroup clade"}). If they are not monophyletic the tree is rooted on the
 first outgroup allele in table order (\code{"first outgroup allele"}), and if no
-outgroup allele is present the tree is left unchanged (\code{"not rooted"}). A
+outgroup allele is present, or all the tips are outgroup alleles, the tree is left unchanged (\code{"not rooted"}). A
 message lists the loci not rooted on the full outgroup clade. Branch lengths
 are kept.
 }
