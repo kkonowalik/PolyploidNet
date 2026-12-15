@@ -1,0 +1,4 @@
+
+Infer_ST_MDC (g1, g2, g3, g4, g5, g6, g7, g8, g9, g10) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g1,T3g1,T4g2,T3g2,T4g3,T3g3,T3g4,T4g4,T3g5,T4g5,T2g6,T1g6,T3g7,T4g7,T3g8,T4g8,T3g9,T4g9,T3g10,T4g10; T_2:T1g1,T2g1,T1g2,T2g2,T1g3,T2g3,T1g4,T2g4,T1g5,T2g5,T3g6,T4g6,T2g7,T1g7,T2g8,T1g8,T2g9,T1g9,T1g10,T2g10>
+(O:1,(C:3,((T_1:2,B:2):5,(A:4,T_2:3):5):6):2):0;
+ Total number of extra lineages:33

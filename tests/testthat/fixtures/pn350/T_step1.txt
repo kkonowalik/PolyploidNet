@@ -1,0 +1,120 @@
+
+Infer_ST_MDC (g1) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g1,T1g1; T_2:T3g1,T2g1>
+(O:0,(C:0,(A:0,(B:1,(T_1:1,T_2:1):2):1):0):0):0;
+ Total number of extra lineages:6
+
+Infer_ST_MDC (g1) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g1,T2g1; T_2:T3g1,T1g1>
+(O:0,(C:0,(A:0,(B:1,(T_2:1,T_1:1):2):1):0):0):0;
+ Total number of extra lineages:6
+
+Infer_ST_MDC (g1) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g1,T3g1; T_2:T1g1,T2g1>
+(O:0,(C:0,((B:1,T_1:1):0,(A:0,T_2:0):0):0):0):0;
+ Total number of extra lineages:2
+
+Infer_ST_MDC (g2) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T1g2,T2g2; T_2:T4g2,T3g2>
+(O:0,(C:0,((A:0,T_1:0):0,(B:0,T_2:0):0):0):0):0;
+ Total number of extra lineages:0
+
+Infer_ST_MDC (g2) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T1g2,T3g2; T_2:T2g2,T4g2>
+(O:0,(C:0,(A:0,(B:0,(T_1:1,T_2:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g2) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T1g2,T4g2; T_2:T2g2,T3g2>
+(O:0,(C:0,(A:0,(B:0,(T_2:1,T_1:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g3) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g3,T1g3; T_2:T3g3,T2g3>
+((O:1,C:1):1,(B:0,(A:1,(T_1:1,T_2:1):2):1):0):0;
+ Total number of extra lineages:9
+
+Infer_ST_MDC (g3) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g3,T2g3; T_2:T3g3,T1g3>
+((O:1,C:1):1,(B:0,(A:1,(T_1:1,T_2:1):2):1):0):0;
+ Total number of extra lineages:9
+
+Infer_ST_MDC (g3) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T4g3,T3g3; T_2:T1g3,T2g3>
+((O:1,C:1):1,((B:0,T_1:0):0,(A:1,T_2:1):0):0):0;
+ Total number of extra lineages:5
+
+Infer_ST_MDC (g4) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g4,T1g4; T_2:T4g4,T2g4>
+(O:0,(C:0,(A:0,(B:0,(T_1:1,T_2:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g4) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g4,T2g4; T_2:T4g4,T1g4>
+(O:0,(C:0,(A:0,(B:0,(T_1:1,T_2:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g4) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g4,T4g4; T_2:T1g4,T2g4>
+(O:0,(C:0,((B:0,T_1:0):0,(A:0,T_2:0):0):0):0):0;
+ Total number of extra lineages:0
+
+Infer_ST_MDC (g5) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g5,T1g5; T_2:T4g5,T2g5>
+(O:0,(C:0,(B:0,(T_2:1,(A:0,T_1:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g5) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g5,T2g5; T_2:T4g5,T1g5>
+(O:0,(C:0,(B:0,(T_1:1,(A:0,T_2:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g5) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g5,T4g5; T_2:T1g5,T2g5>
+(O:0,(C:0,((B:0,T_1:0):0,(A:0,T_2:1):0):0):0):0;
+ Total number of extra lineages:1
+
+Infer_ST_MDC (g6) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g6,T1g6; T_2:T2g6,T4g6>
+(O:0,(C:0,(B:0,(A:1,(T_1:1,T_2:1):2):1):0):0):0;
+ Total number of extra lineages:6
+
+Infer_ST_MDC (g6) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g6,T2g6; T_2:T1g6,T4g6>
+(O:0,(C:0,(B:0,(A:1,(T_1:1,T_2:1):2):1):0):0):0;
+ Total number of extra lineages:6
+
+Infer_ST_MDC (g6) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g6,T4g6; T_2:T2g6,T1g6>
+(O:0,(C:0,(B:0,(T_2:0,(A:1,T_1:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g7) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g7,T1g7; T_2:T4g7,T2g7>
+(O:0,(C:0,((A:1,B:1):1,(T_2:1,T_1:1):1):0):0):0;
+ Total number of extra lineages:6
+
+Infer_ST_MDC (g7) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g7,T2g7; T_2:T4g7,T1g7>
+(O:0,(C:0,((A:1,B:1):1,(T_2:1,T_1:1):1):0):0):0;
+ Total number of extra lineages:6
+
+Infer_ST_MDC (g7) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g7,T4g7; T_2:T2g7,T1g7>
+(O:0,(C:0,(T_1:0,(T_2:0,(A:1,B:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g8) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g8,T1g8; T_2:T4g8,T2g8>
+(O:0,((B:0,(T_2:1,C:1):2):2,(T_1:1,A:0):2):0):0;
+ Total number of extra lineages:9
+
+Infer_ST_MDC (g8) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g8,T2g8; T_2:T4g8,T1g8>
+(O:0,((B:0,(T_2:1,C:1):2):2,(T_1:1,A:0):2):0):0;
+ Total number of extra lineages:9
+
+Infer_ST_MDC (g8) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T3g8,T4g8; T_2:T2g8,T1g8>
+(O:0,((A:0,T_2:0):0,(B:0,(T_1:1,C:1):1):1):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g9) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T2g9,T1g9; T_2:T3g9,T4g9>
+(O:0,(C:0,((A:0,T_1:0):0,(B:0,T_2:0):0):0):0):0;
+ Total number of extra lineages:0
+
+Infer_ST_MDC (g9) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T2g9,T3g9; T_2:T1g9,T4g9>
+(O:0,(C:0,(A:0,(B:0,(T_2:1,T_1:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g9) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T2g9,T4g9; T_2:T1g9,T3g9>
+(O:0,(C:0,(A:0,(B:0,(T_1:1,T_2:1):1):1):0):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g10) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T1g10,T2g10; T_2:T3g10,T4g10>
+(O:0,((B:0,T_2:0):0,(T_1:0,(A:1,C:1):1):1):0):0;
+ Total number of extra lineages:4
+
+Infer_ST_MDC (g10) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T1g10,T3g10; T_2:T2g10,T4g10>
+(O:0,((A:1,C:1):1,(B:0,(T_1:1,T_2:1):1):1):0):0;
+ Total number of extra lineages:7
+
+Infer_ST_MDC (g10) -a <A:A1,A2; B:B1,B2; C:C1,C2; O:O1,O2; T_1:T1g10,T4g10; T_2:T2g10,T3g10>
+(O:0,((A:1,C:1):1,(B:0,(T_1:1,T_2:1):1):1):0):0;
+ Total number of extra lineages:7

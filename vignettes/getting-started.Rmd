@@ -1,0 +1,465 @@
+---
+title: "Getting started with PolyploidNet"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with PolyploidNet}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+library(PolyploidNet)
+# PhyloNet chunks run only when the jar is available; otherwise the
+# precomputed result shipped with the package is loaded instead.
+has_pn <- nzchar(Sys.getenv("PHYLONET_JAR")) &&
+  file.exists(Sys.getenv("PHYLONET_JAR"))
+```
+
+PolyploidNet assigns the alleles of polyploid individuals to their parental
+subgenomes and builds a *multilabelled* (MUL) species tree, in which each
+subgenome of a polyploid appears as its own tip. It is an R version of the
+permutation method published by Oberprieler, Wagner, Tomasello & Konowalik
+(2017, *Methods in Ecology and Evolution* 8: 835--849), which is the source
+of the method and the reference to cite when you use the package
+(`citation("PolyploidNet")`). The assignment chosen is the one that gives
+the fewest *extra lineages* (deep coalescences) when the species tree is
+inferred from the gene trees. The species-tree inference
+itself is done by [PhyloNet](https://phylogenomics.rice.edu/html/phylonet.html),
+which PolyploidNet calls as an external Java program.
+
+This vignette walks through a complete analysis of the small example data set
+from the paper, then shows how to prepare your own data.
+
+## 1. Installation
+
+```{r install, eval = FALSE}
+# install.packages("remotes")
+remotes::install_github("kkonowalik/polyploid_species_networks",
+                        build_vignettes = TRUE)
+```
+
+## 2. Getting PhyloNet
+
+PolyploidNet needs Java (version 8 or later) and the PhyloNet jar file.
+
+1. Check that Java works: typing `java -version` in a terminal should print
+   a version number.
+2. Download **PhyloNet 3.8.2** (`PhyloNet.jar`) from
+   <https://phylogenomics.rice.edu/html/phylonet.html> and save it anywhere,
+   for example `~/bin/PhyloNet.jar`.
+3. Tell PolyploidNet where the jar is, either for the current session:
+
+```{r set-phylonet, eval = FALSE}
+set_phylonet("~/bin/PhyloNet.jar")
+```
+
+or permanently, by adding a line such as
+`PHYLONET_JAR=~/bin/PhyloNet.jar` to your `~/.Renviron` file (restart R
+afterwards). You can also pass `jar = ` directly to `assign_homoeologs()`.
+`phylonet_jar()` shows which jar will be used and checks that Java is on the
+PATH; `phylonet_version()` identifies the jar. PhyloNet 3.8.2 and 3.5.0 (the
+version used in the paper) are known; other versions run with a warning.
+
+```{r jar-check, eval = has_pn}
+phylonet_version(phylonet_jar())
+```
+
+PolyploidNet is built on PhyloNet but is not part of it. Please cite PhyloNet
+too when you publish results.
+
+## 3. The example data
+
+The example from the paper has ten gene trees with four diploid species
+(`A`, `B`, `C` and the outgroup `O`, two alleles each) and one tetraploid,
+`T`, with four alleles per locus. It is stored in the input format of the
+original MATLAB scripts: one Newick tree per line, then a line mapping each
+diploid species to its alleles. `read_matlab_input()` reads it; you only
+have to say which accessions are polyploid and their ploidy.
+
+```{r read}
+ex <- read_matlab_input(
+  system.file("extdata", "example.txt", package = "PolyploidNet"),
+  polyploids = c(T = 4L)
+)
+ex$trees          # a multiPhylo; loci are named g1 ... g10
+head(ex$alleles)  # the allele table: one row per tip of every tree
+```
+
+The **allele table** is the heart of the input. It has one row per tip label
+per locus, with the columns
+
+* `locus`: the gene tree the tip is in;
+* `allele`: the tip label exactly as in the tree;
+* `accession`: the individual (sample) the allele comes from;
+* `species`: the taxon used in the species tree (several diploid accessions
+  can share one species; for polyploids it is the accession itself);
+* `ploidy`: 2 for diploids, 4, 6, 8, ... for polyploids.
+
+Always check the table against the trees before running the analysis:
+
+```{r check}
+check_alleles(ex$trees, ex$alleles, outgroup = "O")
+```
+
+`check_alleles()` reports *errors* (the analysis cannot run: a tip missing
+from the table, an odd ploidy, more alleles than the ploidy allows, ...),
+*warnings* (for example a diploid with more than two alleles at a locus) and
+*notes* (for example a polyploid with only one allele at a locus, which is
+then skipped in step 1, an unrooted gene tree, or polytomies in a gene
+tree; see "Preparing the gene trees" below). It also shows how many alleles
+each accession has at each locus.
+
+To look at one gene tree with the polyploid alleles highlighted:
+
+```{r plot-alleles, fig.width = 6, fig.height = 4}
+plot_alleles(ex$trees, ex$alleles, locus = "g1")
+```
+
+## 4. Running the analysis
+
+`assign_homoeologs()` runs the whole method. On the example it makes 544
+PhyloNet runs (30 in step 1, 512 in step 2, the final run and one run to
+score the final tree rooted on the outgroup) and takes about ten seconds.
+The example trees are already rooted and are used as they are, as in the
+paper.
+
+```{r run, eval = has_pn}
+res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
+```
+
+```{r run-fallback, eval = !has_pn, echo = FALSE}
+# PhyloNet is not available while building this vignette: load the same
+# result, computed with PhyloNet 3.8.2 and shipped with the package.
+res <- readRDS(system.file("extdata", "example_result.rds",
+                           package = "PolyploidNet"))
+```
+
+```{r print}
+res
+```
+
+How to read this:
+
+* **Extra lineages** is the score of the final species tree: the number of
+  deep coalescences needed to fit all gene trees into it. Lower is better.
+  It is the score of the MUL tree that is printed, plotted and exported,
+  which is rooted on your outgroup. PhyloNet roots the tree it infers in
+  its own way, and the score depends on the root, so the rooted tree is
+  scored again with PhyloNet's `DeepCoalCount_tree`. When PhyloNet's score
+  for its own rooting differs, it is printed in brackets and kept in
+  `res$phylonet_extra_lineages` (in the example both are 33).
+* For each polyploid accession, the alleles assigned to each subgenome are
+  listed per locus. The subgenomes are named `T_1`, `T_2`, ... and appear as
+  separate tips in the MUL tree. Long lines are cut in the printout; the full
+  table is `res$pairings`.
+* **Ties** lists every step where several candidates had the same best
+  score. The first one is kept, with ties broken in the same order as the
+  original MATLAB code, so the same candidate is chosen; you are told about
+  it, and every tied candidate can be found in the step tables. Here, two
+  of the 512 step-2 combinations reach 33 extra lineages; the first one is
+  the assignment published in the paper. When a polyploid has fewer alleles
+  than its ploidy at some locus (for example a hexaploid with a single
+  plastid allele), step-2 candidates that differ only by where the empty
+  places go are the same allele mapping and are run only once, so the
+  step-2 run counts and tie counts refer to distinct mappings. (One
+  exception: if the fixed first step-2 locus itself has two or more empty
+  pairs, candidates that differ only by swapping the labels of those empty
+  subgenomes are both kept and show up as ties.)
+* **MUL tree** is the final species tree in Newick format, rooted on the
+  outgroup. Its branch lengths are PhyloNet's per-branch extra-lineage
+  counts for this rooting, not times or substitutions. If the outgroup is
+  not monophyletic in the MUL tree, the tree is rooted on the first
+  outgroup species instead, with a warning, and the result is still
+  returned.
+* **Notes** (only printed when there are any, also in `res$notes`) report
+  anything else you should know, for example a locus that was left out of a
+  polyploid's steps 1 and 2 because too few tips were left once the other
+  polyploids were pruned.
+
+`summary()` gives one row per polyploid accession: the number of loci, the
+number of PhyloNet runs in each step, the best step-2 score and the number of
+ties.
+
+```{r summary}
+summary(res)
+```
+
+The parts of the result are plain R objects:
+
+```{r parts}
+head(res$pairings)   # chosen alleles per accession, locus and subgenome
+head(res$step1)      # every pairing tried in step 1, with its score
+head(res$step2)      # every combination tried in step 2, with its score
+res$ties             # where ties occurred and how many candidates were tied
+```
+
+For example, to see all tied step-2 candidates:
+
+```{r tied}
+s2 <- res$step2
+s2[s2$extra_lineages == min(s2$extra_lineages), ]
+```
+
+### Plotting and exporting the MUL tree
+
+`plot()` draws the MUL tree, with the subgenome tips of each polyploid in
+colour. Extra arguments go to `ape::plot.phylo()`.
+
+```{r plot, fig.width = 6, fig.height = 4}
+plot(res)
+```
+
+`write_mul_tree()` saves it as Newick, for example to build a network from it
+with PADRE or Dendroscope:
+
+```{r export}
+f <- tempfile(fileext = ".tre")
+write_mul_tree(res, f)
+readLines(f)
+```
+
+### Options
+
+* `branch_lengths = TRUE` uses PhyloNet's `Infer_ST_MDC_Time`, which also
+  takes gene-tree branch lengths into account. Every gene tree must then
+  have branch lengths. The rooted MUL tree cannot be scored again by the
+  same criterion, so `extra_lineages` is then PhyloNet's score for its own
+  rooting, and a note says so. With the default `FALSE`, branch lengths and
+  node labels (such as support values from MrBayes) are removed before the
+  trees are passed to PhyloNet.
+* `max_runs` (default `1e5`) is a safety limit. Before starting Java, the
+  function counts the PhyloNet runs that steps 1 and 2 need and stops, saying
+  how many, if there are more than `max_runs`. Raise it if you really want a
+  very long run.
+* `keep_files = TRUE` (with `workdir = "some/folder"`) keeps the NEXUS
+  files sent to PhyloNet, so you can inspect or rerun them:
+  `step1_<i>.nex` and `step2_<i>_<chunk>.nex` for polyploid *i*,
+  `final.nex` for the final run and `final_score.nex` for the score of the
+  rooted MUL tree.
+
+## 5. Your own data
+
+### Reading gene trees
+
+`read_gene_trees()` reads Newick or NEXUS files (or Newick text, or `ape`
+trees). Name each tree by its locus:
+
+```{r read-own, eval = FALSE}
+trees <- read_gene_trees(c(B12 = "B12.tre", B20 = "B20.tre",
+                           C12 = "C12.tre", C16 = "C16.tre"))
+```
+
+Tip labels may contain dots, hyphens and so on, and the same label may
+occur in several trees: PolyploidNet renames everything internally before
+calling PhyloNet and translates the results back. Labels with spaces work
+when the trees are built in R (by setting `tip.label`). When reading files,
+`ape` drops unquoted spaces and keeps the quotes of quoted labels (`'A 1'`
+stays `'A 1'`, quotes included; the NEXUS reader also drops the space), so
+look at the tip labels you get (`trees[[1]]$tip.label`) and use them exactly
+in the allele table; `allele_table_template()` below copies them for you.
+
+
+### Building the allele table
+
+`allele_table_template()` drafts the table for you. If you give it your
+accession codes, each tip is assigned to the longest code that its label
+starts with; without them it guesses (and marks every row as guessed). Here
+we use the *Leucanthemopsis* gene trees from the paper:
+
+```{r template}
+mainz <- read_matlab_input(
+  system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet"),
+  polyploids = c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)
+)
+trees <- mainz$trees
+
+accessions <- c("IA2170", "LPS064", "LPS074", "LPS119_7", "LPS131",
+                "LPS134", "LPS135", "LPS137", "LPS138", "LPS142",
+                "LPS150_1", "LPS159", "LPS163", "LPS166", "LPS167",
+                "LPS168_9", "LPS181", "LPS182", "LPS185", "LPS189")
+csv <- tempfile(fileext = ".csv")   # in practice: "alleles.csv"
+tab <- allele_table_template(trees, accessions = accessions, file = csv)
+head(tab)
+```
+
+(The message comes from `read_matlab_input()`: the mapping line of the
+original input file names some alleles that occur in none of the trees, and
+these are ignored.)
+
+Now open the CSV file in a spreadsheet and fill in the `species` and
+`ploidy` columns: several diploid accessions of one species get the same
+species name, and every accession gets its ploidy. Check the `note` column for
+tips that matched no accession. Then save it as CSV and read it back:
+
+```{r read-table, eval = FALSE}
+tab <- read_allele_table("alleles.csv")
+```
+
+`read_allele_table()` accepts comma- or semicolon-separated files (the
+separator is detected) and expects UTF-8; in Excel choose "Save as" >
+"CSV UTF-8 (comma delimited)". A file saved as plain "CSV" by Excel uses
+the Windows code page of your system. If it contains non-ASCII characters
+(say "ł" or "é" in a species name or a note), `read_allele_table()` stops
+with a message rather than guess; tell it the encoding instead:
+
+```{r read-table-cp1250, eval = FALSE}
+tab <- read_allele_table("alleles.csv", encoding = "cp1250")  # Central European
+tab <- read_allele_table("alleles.csv", encoding = "windows-1252")  # Western
+```
+
+The same edits can be made in R. Here several diploid accessions are lumped
+into one species each, as in the paper, and the ploidies are set:
+
+```{r edit-table}
+tab <- read_allele_table(csv)
+lump <- c(LPS074 = "LPS064", LPS137 = "LPS134", LPS142 = "LPS134",
+          LPS159 = "LPS134", LPS185 = "LPS163", LPS167 = "LPS166",
+          LPS182 = "LPS181")
+i <- tab$accession %in% names(lump)
+tab$species[i] <- lump[tab$accession[i]]
+ploidy <- c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)
+tab$ploidy <- ifelse(tab$accession %in% names(ploidy),
+                     ploidy[tab$accession], 2L)
+```
+
+Then check it, and fix whatever is reported as an error:
+
+```{r check-own}
+chk <- check_alleles(trees, tab, outgroup = "IA2170")
+chk$ok
+chk$problems
+```
+
+### Preparing the gene trees
+
+The notes above show two things about these trees, which come unchanged
+from the original data.
+
+**They are unrooted.** Trees from MrBayes and many other programs are
+written with a basal trichotomy. PhyloNet treats every gene tree as rooted
+(an unrooted tree becomes one with a polytomy at the root), which changes
+the scores. `root_gene_trees()` roots every gene tree on the alleles of the
+outgroup species. If those alleles are not monophyletic in a tree, it is
+rooted on the first outgroup allele (in table order), and a tree without
+any outgroup allele is left as it is; a message names such loci and the
+`"rooting"` attribute records what was done for each locus:
+
+```{r root}
+rooted <- root_gene_trees(trees, tab, outgroup = "IA2170")
+attr(rooted, "rooting")[, c("locus", "method")]
+```
+
+Here the three outgroup alleles at `g2` are not monophyletic, so `g2` is
+rooted on one of them. Branch lengths are kept.
+
+**They have polytomies.** PolyploidNet never resolves polytomies; they are
+passed to PhyloNet as they are, and `check_alleles()` notes how many each
+gene tree has (the basal trichotomy of an unrooted tree is not counted).
+`root_gene_trees()` makes only the new root bifurcating.
+
+```{r check-rooted}
+chk_rooted <- check_alleles(rooted, tab, outgroup = "IA2170")
+with(chk_rooted$problems, message[level == "note"])   # no "unrooted" notes
+```
+
+```{r plot-own, fig.width = 7, fig.height = 9}
+plot_alleles(trees, tab, locus = "g1")
+```
+
+The analysis is then run exactly as before; for your own data, use the
+rooted trees:
+
+```{r run-own, eval = FALSE}
+res_leuc <- assign_homoeologs(rooted, tab, outgroup = "IA2170")
+```
+
+This takes well under a minute. The result shipped with the package was
+computed with PhyloNet 3.8.2 by the script `inst/scripts/leucanthemopsis.R`
+(1446 PhyloNet runs), from the allele table and the *unrooted* trees of the
+original input file (`mainz$alleles` and `mainz$trees`); the run with
+rooted trees is summarised in the comparison document mentioned below:
+
+```{r leuc-result}
+res_leuc <- readRDS(system.file("extdata", "leucanthemopsis_result.rds",
+                                package = "PolyploidNet"))
+summary(res_leuc)
+```
+
+```{r leuc-plot, fig.width = 7, fig.height = 6}
+plot(res_leuc)
+```
+
+Several polyploids can be analysed in one run, as here. Each polyploid
+accession is analysed on its own (the others are removed from the gene trees
+for its steps 1 and 2), and all of them appear together in the final MUL
+tree. A comparison of this result, and of the run with rooted gene trees,
+with Fig. 4a of the paper is in the package repository, in
+`docs/leucanthemopsis-comparison.md`.
+
+## 6. How the method works
+
+For each polyploid accession of ploidy *2p* (so with *p* subgenomes; *p* = 2
+for a tetraploid, 3 for a hexaploid):
+
+1. **Prune.** All other polyploid accessions are removed from the gene
+   trees.
+2. **Step 1: pairs within each locus.** At each locus, the polyploid's
+   alleles are split into *p* pairs in every possible way. Each pair is
+   treated as one pseudo-diploid "species" (`T_1`, `T_2`, ...), and PhyloNet
+   infers the species tree that minimises deep coalescences for that locus
+   alone. The split with the fewest extra lineages is kept. A complete set
+   of alleles gives 3 possible splits for a tetraploid, 15 for a hexaploid
+   and 105 for an octoploid. Missing alleles are treated as empty places, so
+   a locus with fewer alleles than the ploidy still works. A locus where the
+   polyploid has only one allele has nothing to split: it skips step 1, and
+   its allele is placed in step 2.
+3. **Step 2: matching pairs across loci.** Pair 1 at locus 1 is not
+   necessarily from the same parent as pair 1 at locus 2. The first locus
+   with at least two alleles is fixed, and every way of assigning the pairs
+   of each other locus to the subgenomes is tried, with all loci analysed
+   together: this is *(p!)^(k-1)* combinations for *k* loci (512 for the
+   tetraploid with ten loci in the example; 1296 for a hexaploid with five
+   complete loci). Combinations that differ only in where empty places go
+   are the same mapping and are run once (648 instead of 1296 for the
+   *Leucanthemopsis* hexaploids, which have one plastid allele). The
+   combination with the fewest extra lineages is kept.
+4. **Final run.** One PhyloNet run on all gene trees, with every polyploid's
+   chosen assignment, gives the MUL tree. It is rooted on the outgroup and
+   scored again for that rooting, which gives the reported score.
+
+The number of runs in step 2 grows very fast with the ploidy and the number
+of loci (an octoploid with ten loci would need (4!)^9, about 2.6 x 10^12, runs),
+which is why `max_runs` exists.
+
+## 7. Limitations of this version
+
+* Only even ploidy levels (4x, 6x, 8x, ...) are supported.
+* In step 2 the first locus with at least two alleles is fixed.
+* When several candidates tie, the first one is kept, with ties broken in
+  the same order as the original MATLAB code. Ties are reported, but the
+  alternatives are not followed further.
+* Polytomies in the gene trees are passed to PhyloNet unchanged. This is a
+  deliberate difference from the MATLAB code: its steps 1 and 2 rewrote
+  every gene tree through MATLAB's `phytreeread`/`getnewickstr`, which turns
+  polytomies into arbitrarily resolved binary trees with zero-length
+  branches (its final run used the original trees). On trees with
+  polytomies, step-1 and step-2 scores and so the chosen pairings can differ
+  from MATLAB's.
+* Each polyploid accession is analysed separately; subgenomes are not matched
+  across several accessions of the same species.
+* PhyloNet's MDC species-tree search (`Infer_ST_MDC`, default settings) is
+  not guaranteed to find the best tree on large data sets: on the
+  *Leucanthemopsis* data a better-scoring tree exists (see
+  `docs/leucanthemopsis-comparison.md` in the package repository). Scores
+  near the optimum should be treated with some caution.
+
+## Reference
+
+The method was published in the paper below, which is the reference to cite
+(`citation("PolyploidNet")`); please cite PhyloNet as well.
+
+Oberprieler C, Wagner F, Tomasello S, Konowalik K (2017). A permutation
+approach for inferring species networks from gene trees in polyploid
+complexes by minimising deep coalescences. *Methods in Ecology and
+Evolution* 8: 835--849. <https://doi.org/10.1111/2041-210X.12694>

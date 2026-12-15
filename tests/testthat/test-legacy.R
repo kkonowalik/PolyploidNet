@@ -1,0 +1,20 @@
+ex <- system.file("extdata", "example.txt", package = "PolyploidNet")
+test_that("legacy example is read", {
+  x <- read_matlab_input(ex, polyploids = c(T = 4L))
+  expect_s3_class(x$trees, "multiPhylo"); expect_length(x$trees, 10)
+  expect_equal(nrow(x$alleles), 10 * 12)
+  expect_setequal(unique(x$alleles$species), c("A","B","C","O","T"))
+  expect_true(all(x$alleles$ploidy[x$alleles$species == "T"] == 4L))
+  expect_true(check_alleles(x$trees, x$alleles, outgroup = "O")$ok)
+})
+test_that("Mainz input: 5 loci, 4 polyploids, typo entries dropped with a message", {
+  mz <- system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet")
+  expect_message(x <- read_matlab_input(mz, c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)), "not found in any tree")
+  expect_length(x$trees, 5)
+  expect_setequal(x$alleles$accession[x$alleles$ploidy > 2], c("LPS119_7","LPS150_1","LPS168_9","LPS189"))
+  chk <- check_alleles(x$trees, x$alleles, outgroup = "IA2170")
+  expect_true(chk$ok)
+})
+test_that("unmapped tips matching no code error", {
+  expect_error(read_matlab_input(ex, polyploids = c(Q = 4L)), "T1g1")
+})
