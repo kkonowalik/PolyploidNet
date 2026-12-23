@@ -4,7 +4,8 @@
 #' with missing ploidy are dark grey and listed in the legend as
 #' `"<accession> (ploidy unknown)"`.
 #'
-#' @param trees Gene trees (see [read_gene_trees()]).
+#' @param trees Gene trees (see [read_gene_trees()]); of [tree_sets()] the first
+#'   tree is drawn.
 #' @param alleles An [allele_table()].
 #' @param locus Locus name (or index) to draw.
 #' @return `invisible(NULL)`.
@@ -12,7 +13,7 @@
 #' @importFrom graphics legend
 #' @export
 plot_alleles <- function(trees, alleles, locus) {
-  trees <- read_gene_trees(trees)
+  trees <- first_trees(trees)
   if (is.numeric(locus)) locus <- names(trees)[locus]
   if (!locus %in% names(trees)) stop("unknown locus: ", locus, call. = FALSE)
   tr <- trees[[locus]]
@@ -20,7 +21,8 @@ plot_alleles <- function(trees, alleles, locus) {
   a <- a[a$locus == locus, , drop = FALSE]
   lg <- plot_alleles_legend(tr, a)
   ape::plot.phylo(tr, tip.color = lg$tip_color, main = locus, cex = 0.7)
-  legend("topleft", legend = lg$legend, text.col = lg$col, bty = "n", cex = 0.7)
+  graphics::legend("bottomleft", legend = lg$legend, text.col = lg$col, bty = "n", cex = 0.7,
+                   horiz = TRUE, inset = c(0, -0.08), xpd = NA)
   invisible(NULL)
 }
 

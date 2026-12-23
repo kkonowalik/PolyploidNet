@@ -53,3 +53,11 @@ alleles to subgenomes, so it is an independent check of
 (\code{install_phylonet("3.8.5")}), and the number of hybridisations has to be
 limited in advance.
 }
+\details{
+Two differences from \code{\link[=assign_homoeologs]{assign_homoeologs()}}: a parental copy may get any
+number of the polyploid's alleles, not two, so that its scores can be lower
+for the same tree; and the outgroup is not kept at the root. The search is
+quick for one or two hybridisations (seconds), but did not finish within
+seven minutes for the four polyploids of the \emph{Leucanthemopsis} data
+together: analyse one polyploid at a time, or set a \code{timeout}.
+}

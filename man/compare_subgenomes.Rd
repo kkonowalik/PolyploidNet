@@ -43,18 +43,21 @@ saves many extra lineages, the polyploid needs a second parent
 This is a useful check of every result, because the best assignment into a
 fixed number of subgenomes also tends to pull the genomes of an
 autopolyploid apart when its relatives diverged recently. In simulations
-with 10 loci (autotetraploids, see the vignette), the MUL tree alone
-suggested two parents for 75\% of the autopolyploids when the diploids had
-diverged 0.25 coalescent units before, for 23\% at 0.5 and 1\% at 1 unit.
-Asking for a saving of more than 2 extra lineages reduced this to 18\%, 6\%
-and 3\%, and still recognised 85\%, 97\% and 100\% of the allotetraploids. This
+with 10 loci, the MUL tree alone suggested two parents for 79\% of the
+autotetraploids when the two closest diploids had split 0.25 coalescent
+units ago, for 28\% at 0.5 and 2\% at 1 unit. Asking for a saving of more than
+2 extra lineages reduced this to 22\%, 8\% and 1\%, and still recognised 82\%,
+95\% and 100\% of the allotetraploids (\code{inst/scripts/simulations.R}). This
 limit is a rule of thumb, not a test: it depends on the number of loci and
 alleles. \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} can be used to examine it for a data set
 like yours.
 
 For high polyploids, the number of subgenomes after which there is little
-further saving is an estimate of the number of different parents, and can be
-given to \code{\link[=assign_homoeologs]{assign_homoeologs()}} as \code{subgenomes}.
+further saving, or after which a further subgenome only goes to a parent
+that is already there (see the column \code{parents}), is an estimate of the
+number of different parents. It can be given to \code{\link[=assign_homoeologs]{assign_homoeologs()}} as
+\code{subgenomes}. More subgenomes can also need more extra lineages, because each
+of them is one more tip that the gene trees have to fit.
 }
 \examples{
 ex <- read_matlab_input(

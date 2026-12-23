@@ -1,6 +1,12 @@
 # Plan: comparing PolyploidNet with newer polyploid phylogenetics tools
 
-Date: 2026-12-15. Status: proposal for discussion.
+Date: 2026-12-15. Status: proposal; not carried out.
+
+Corrections of 2026-12-23: PhyloNet 3.8.5 with `InferNetwork_MP_Allopp` is
+available at <https://github.com/NakhlehLab/PhyloNet/releases>. It does not need
+an assignment of the alleles, and `infer_network_phylonet()` runs it. PhyNetPy
+is under the MIT licence (PyPI). PolyploidNet no longer needs PhyloNet, and
+simulated gene trees can be made with `simulate_gene_trees()`.
 
 ## Why
 

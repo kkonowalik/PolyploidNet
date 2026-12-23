@@ -1,0 +1,153 @@
+# Simulations that show what PolyploidNet can and cannot resolve. Results and
+# discussion: docs/validation.md in the package repository.
+#
+#   Rscript simulations.R paper 25     the simulation design of Oberprieler et
+#                                      al. (2017), 25 replicates per setting
+#   Rscript simulations.R ploidy 10    4x to 22x, 10 replicates each
+#   Rscript simulations.R auto 150     auto- against allotetraploids
+#
+# An optional third argument is the number of processor cores.
+
+library(PolyploidNet)
+args <- commandArgs(trailingOnly = TRUE)
+part <- if (length(args) >= 1) args[1] else "auto"
+reps <- if (length(args) >= 2) as.integer(args[2]) else 20L
+cores <- if (length(args) >= 3) as.integer(args[3]) else 1L
+if (.Platform$OS.type == "windows") cores <- 1L
+
+# Allele table for simulated gene trees: tips T_1, T_2, ... belong to polyploid T.
+table_for <- function(g, ploidy) {
+  tips <- lapply(g, function(t) t$tip.label)
+  allele <- unlist(tips, use.names = FALSE)
+  sp <- sub("^T_.*", "T", sub("_a[0-9]+$", "", allele))
+  allele_table(rep(names(g), lengths(tips)), allele, sp, sp, ifelse(sp == "T", ploidy, 2L))
+}
+run <- function(jobs, fun) do.call(rbind, parallel::mclapply(jobs, fun, mc.cores = cores))
+num <- function(x) format(x, digits = 12, trim = TRUE, scientific = FALSE)
+
+## The design of the 2017 paper (Table 2) ---------------------------------
+# Diploids A, B, C and the outgroup O split 100,000, 200,000 and 300,000
+# generations ago; the tetraploid T formed t2 generations after its parents
+# split from the diploids (three scenarios), two alleles per species.
+paper_tree <- function(scenario, t2, Ne) {
+  t3 <- if (scenario < 3) 1e5 - t2 else 2e5 - t2
+  s <- switch(scenario,
+    "((((A:@t3,T_1:@t3):@t2,(B:@t3,T_2:@t3):@t2):@1,C:@2):@1,O:@3);",
+    "((((A:@t3,T_1:@t3):@t2,B:@1):@1,(C:@t3,T_2:@t3):@r2):@1,O:@3);",
+    "((((A:@1,B:@1):@r1,T_1:@t3):@t2,(C:@t3,T_2:@t3):@t2):@1,O:@3);")
+  v <- c("@t3" = t3, "@t2" = t2, "@r2" = 2e5 - t3, "@r1" = t3 - 1e5, "@1" = 1e5, "@2" = 2e5, "@3" = 3e5)
+  for (k in names(v)) s <- gsub(k, num(v[[k]] / (2 * Ne)), s, fixed = TRUE)
+  ape::read.tree(text = s)
+}
+# topology without the arbitrary subgenome numbers
+topology <- function(t) {
+  lab <- sub("^T_[0-9]+$", "T", t$tip.label)
+  f <- function(v) if (v <= length(lab)) lab[v] else
+    paste0("(", paste(sort(vapply(t$edge[t$edge[, 1] == v, 2], f, "")), collapse = ","), ")")
+  f(length(lab) + 1L)
+}
+table2 <- c(.73,.98,.99,.32,.61,.61,.15,.21,.23,.94,1,1,.36,.81,.80,.15,.26,.30,1,1,1,.50,.88,.92,.16,.25,.34,
+            1,1,1,.72,.93,.92,.17,.41,.39,.89,.99,1,.36,.61,.81,.15,.20,.18,.98,1,1,.54,.87,.90,.20,.20,.23,
+            1,1,1,.66,.97,.99,.16,.34,.37,1,1,1,.85,.99,.99,.15,.32,.39,.74,1,1,.23,.44,.61,.05,.08,.03,
+            .93,1,1,.27,.72,.83,.05,.07,.07,.98,1,1,.25,.67,.84,.03,.03,.07,.87,1,1,.29,.65,.70,.04,.03,.05)
+
+if (part == "paper") {
+  d <- expand.grid(loci = c(2, 6, 10), Ne = c(1e4, 1e5, 1e6), t2 = c(2e4, 4e4, 6e4, 8e4), scenario = 1:3)
+  jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
+  m <- run(seq_len(nrow(jobs)), function(j) {
+    x <- d[jobs$i[j], ]
+    set.seed(j)
+    st <- paper_tree(x$scenario, x$t2, x$Ne)
+    g <- simulate_gene_trees(st, x$loci)
+    tab <- table_for(g, 4L)
+    a <- assign_homoeologs(g, tab, "O", method = "permutation")
+    b <- assign_homoeologs(g, tab, "O", method = "search", starts = 3, iterations = 5)
+    c(permutation = topology(a$mul_tree) == topology(st), search = topology(b$mul_tree) == topology(st),
+      search_lower = b$extra_lineages < a$extra_lineages, search_higher = b$extra_lineages > a$extra_lineages)
+  })
+  a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
+  d <- cbind(d, paper = table2, a[-1])
+  mean2 <- function(f) print(stats::aggregate(f, d, function(x) round(mean(x), 2)))
+  cat("Proportion of data sets with the correct MUL tree\n")
+  mean2(cbind(paper, permutation, search) ~ loci + Ne)
+  mean2(cbind(paper, permutation, search) ~ scenario)
+  cat("All settings:", paste(names(d)[5:7], round(colMeans(d[5:7]), 3)), "\n")
+  cat("Correlation of the 108 settings with the paper:", round(stats::cor(d$paper, d$permutation), 3), "\n")
+  cat("The search method found a lower score than the permutation method in ",
+      round(100 * mean(d$search_lower), 1), "% of the data sets, a higher one in ",
+      round(100 * mean(d$search_higher), 1), "%\n", sep = "")
+}
+
+## High ploidies -----------------------------------------------------------
+# Ten diploids in five sister pairs plus an outgroup. The polyploid's genomes
+# come from up to six of them; `gap` is the time (in coalescent units) between
+# the formation of the polyploid and the split of its parent from the sister
+# species. A share of the alleles can be missing.
+if (part == "ploidy") {
+  parents <- list("4x" = c(A = 1, C = 1), "6x" = c(A = 2, C = 1), "8x" = c(A = 2, C = 1, E = 1),
+                  "12x" = c(A = 2, C = 2, E = 1, G = 1), "16x" = c(A = 3, C = 2, E = 2, G = 1),
+                  "22x" = c(A = 3, C = 3, E = 2, G = 1, H = 1, I = 1))
+  sim_tree <- function(p, gap) {
+    s <- "(O:9,((((A:@,B:@):1,(C:@,D:@):1):1,((E:@,F:@):1,(G:@,H:@):1):1):1,(I:@,J:@):3):1);"
+    j <- 0
+    for (d in LETTERS[1:10]) {
+      n <- if (d %in% names(p)) p[[d]] else 0
+      new <- if (n) sprintf("(%s):%s", paste0(c(d, paste0("T_", j + seq_len(n))), ":0.2", collapse = ","), num(gap)) else
+        paste0(d, ":", num(gap + 0.2))
+      j <- j + n
+      s <- sub(paste0(d, ":@"), new, s, fixed = TRUE)
+    }
+    ape::multi2di(ape::read.tree(text = s))
+  }
+  d <- expand.grid(ploidy = names(parents), gap = c(1, 0.25), missing = c(0, 0.4), stringsAsFactors = FALSE)
+  jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
+  m <- run(seq_len(nrow(jobs)), function(j) {
+    x <- d[jobs$i[j], ]
+    set.seed(j)
+    p <- parents[[x$ploidy]]
+    g <- simulate_gene_trees(sim_tree(p, x$gap), 8)
+    for (i in seq_along(g)) {
+      t <- g[[i]]$tip.label
+      drop <- t[startsWith(t, "T_") & stats::runif(length(t)) < x$missing]
+      if (length(drop)) g[[i]] <- ape::drop.tip(g[[i]], drop)
+    }
+    time <- system.time(
+      r <- assign_homoeologs(g, table_for(g, as.integer(sub("x", "", x$ploidy))), "O",
+                             method = "search", starts = 4, iterations = 5))[["elapsed"]]
+    # closest diploid of the subgenome of every allele against the true parent
+    o <- polyploid_origins(r)
+    near <- stats::setNames(rep(o$closest_diploids, o$n_subgenomes), unlist(strsplit(o$subgenomes, ", ")))
+    al <- strsplit(r$pairings$alleles, ",")
+    truth <- stats::setNames(rep(names(p), p), paste0("T_", seq_len(sum(p))))
+    c(right_parent = mean(near[paste0("T_", rep(r$pairings$subgenome, lengths(al)))] ==
+                            truth[sub("_a[0-9]+$", "", unlist(al))]), seconds = time)
+  })
+  a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
+  cat("Proportion of alleles assigned to a subgenome with the right parent, and run time\n")
+  print(cbind(d, right_parent = round(a$right_parent, 2), seconds = round(a$seconds, 2)))
+}
+
+## Autopolyploid or allopolyploid? ----------------------------------------
+# A and B split x coalescent units ago; T formed at 0.3 x from A alone (auto)
+# or from A and B (allo). Compared: the MUL tree alone, and the extra lineages
+# saved by a second subgenome (compare_subgenomes()).
+if (part == "auto") {
+  d <- expand.grid(origin = c("auto", "allo"), split = c(0.25, 0.5, 1), loci = c(5, 10), stringsAsFactors = FALSE)
+  jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
+  m <- run(seq_len(nrow(jobs)), function(j) {
+    x <- d[jobs$i[j], ]
+    set.seed(j)
+    s <- if (x$origin == "auto") "((((A:0.3,(T_1:0.15,T_2:0.15):0.15):0.7,B:1):1,C:2):2,O:4);" else
+      "((((A:0.3,T_1:0.3):0.7,(B:0.3,T_2:0.3):0.7):1,C:2):2,O:4);"
+    st <- ape::read.tree(text = s)
+    st$edge.length <- st$edge.length * x$split
+    g <- simulate_gene_trees(st, x$loci)
+    tab <- table_for(g, 4L)
+    r <- assign_homoeologs(g, tab, "O")
+    k <- compare_subgenomes(g, tab, "O", starts = 4, iterations = 5)
+    c(tree_says_allo = polyploid_origins(r)$origin[1] == "allo", saved_over_2 = k$saved[2] > 2)
+  })
+  a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
+  cat("Proportion of data sets called allopolyploid\n")
+  print(cbind(d, round(a[-1], 2)))
+}

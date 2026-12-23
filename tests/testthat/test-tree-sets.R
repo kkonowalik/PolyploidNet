@@ -89,3 +89,14 @@ test_that("best: each locus uses its best tree", {
   expect_error(assign_homoeologs(s, tab, "O", sets = "best", method = "permutation"), "best")
   expect_error(assign_homoeologs(s, tab, "O", engine = "phylonet"), "several trees per locus")
 })
+
+test_that("plot_alleles draws the first tree of a set", {
+  grDevices::pdf(NULL); on.exit(grDevices::dev.off())
+  expect_no_error(plot_alleles(tree_sets(list(g1 = copies(ex$trees[[1]], 2))), ex$alleles, "g1"))
+})
+
+test_that("a table template can be made from tree sets", {
+  s <- tree_sets(list(g1 = copies(ex$trees[[1]], 2), g2 = copies(ex$trees[[2]], 2)))
+  acc <- c("A", "B", "C", "O", "T")
+  expect_equal(allele_table_template(s, accessions = acc), allele_table_template(ex$trees[1:2], accessions = acc))
+})

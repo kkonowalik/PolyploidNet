@@ -67,6 +67,12 @@ as_tree_sets <- function(x) {
   structure(lapply(unclass(t), function(y) structure(list(y), class = "multiPhylo")), class = "tree_sets")
 }
 
+# One tree per locus: of tree sets the first (all have the same tips).
+first_trees <- function(x) {
+  if (!inherits(x, "tree_sets")) return(read_gene_trees(x))
+  structure(lapply(unclass(x), `[[`, 1L), class = "multiPhylo")
+}
+
 #' Read several trees per locus
 #'
 #' Reads tree files with many trees, such as the `.t` files of MrBayes, the

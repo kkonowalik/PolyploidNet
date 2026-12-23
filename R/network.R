@@ -217,6 +217,13 @@ write_network <- function(x, file) {
 #' (`install_phylonet("3.8.5")`), and the number of hybridisations has to be
 #' limited in advance.
 #'
+#' Two differences from [assign_homoeologs()]: a parental copy may get any
+#' number of the polyploid's alleles, not two, so that its scores can be lower
+#' for the same tree; and the outgroup is not kept at the root. The search is
+#' quick for one or two hybridisations (seconds), but did not finish within
+#' seven minutes for the four polyploids of the *Leucanthemopsis* data
+#' together: analyse one polyploid at a time, or set a `timeout`.
+#'
 #' @param trees,alleles As in [assign_homoeologs()]; several gene trees per
 #'   locus ([tree_sets()]) are allowed and share the weight of the locus.
 #' @param max_reticulations Largest number of hybridisations. An allotetraploid

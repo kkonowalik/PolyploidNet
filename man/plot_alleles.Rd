@@ -7,7 +7,8 @@
 plot_alleles(trees, alleles, locus)
 }
 \arguments{
-\item{trees}{Gene trees (see \code{\link[=read_gene_trees]{read_gene_trees()}}).}
+\item{trees}{Gene trees (see \code{\link[=read_gene_trees]{read_gene_trees()}}); of \code{\link[=tree_sets]{tree_sets()}} the first
+tree is drawn.}
 
 \item{alleles}{An \code{\link[=allele_table]{allele_table()}}.}
 

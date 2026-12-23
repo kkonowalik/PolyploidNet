@@ -1,3 +1,61 @@
+# PolyploidNet 0.3.0
+
+## Built-in engine
+
+* The MDC search is now part of the package (C++), so neither Java nor
+  PhyloNet is needed. It counts extra lineages exactly as PhyloNet does, is
+  about 20 times faster, and finds better trees where PhyloNet's default
+  search misses them (*Leucanthemopsis*: 133 extra lineages with the published
+  method instead of 190). **Results can therefore differ from those of version
+  0.2.0**; use `engine = "phylonet"` to get the old ones. The published example
+  gives the same result with both.
+* `gene_trees = "unrooted"` ignores the roots of the gene trees and uses the
+  best root of each.
+
+## Assignment
+
+* `method = "search"` looks for the best assignment and the best tree
+  together. It works for high ploidies (22x takes seconds) and is used
+  automatically when the permutation method would need more than `max_runs`
+  candidates. Previously such analyses stopped with an error.
+* Odd ploidies are allowed (a triploid has two subgenomes, one with a single
+  allele per locus).
+* `subgenomes`: fewer subgenomes than ploidy / 2, for polyploids that got
+  several genomes from one parent. `compare_subgenomes()` helps to choose the
+  number and to tell auto- from allopolyploids.
+* `pool_accessions = TRUE`: accessions of one polyploid species share their
+  subgenomes.
+* `ties = "all"` follows every equally good assignment; all equally good MUL
+  trees and their consensus are returned.
+* `cores` and `seed`; results do not depend on the number of cores.
+
+## Several gene trees per locus, and support
+
+* `tree_sets()` and `read_tree_sets()` take samples of trees per locus:
+  posterior samples (MrBayes, BEAST) or equally parsimonious trees (PAUP*,
+  TNT, MPBoot). `sets = "average"` or `"best"` says how they are used.
+* `homoeolog_support()`: support for every allele, clade and origin from the
+  tree sets, by bootstrapping the loci, or by leaving out one locus at a time.
+
+## Interpretation and networks
+
+* `polyploid_origins()`, `mul_to_network()` (extended Newick for Dendroscope),
+  `write_network()`.
+* `infer_network_phylonet()` runs PhyloNet's network method for
+  allopolyploids (`InferNetwork_MP_Allopp`, needs PhyloNet 3.8.5).
+* `install_phylonet()` downloads PhyloNet 3.8.5 or 3.8.2. `engine =
+  "phylonet"` needs 3.8.2, because `Infer_ST_MDC` of 3.8.5 stops with an error
+  on some data sets.
+* `simulate_gene_trees()` simulates gene trees under the coalescent.
+
+## Changes to existing functions
+
+* `assign_homoeologs()`: new arguments come before `max_runs`, `jar`,
+  `workdir` and `keep_files`, so name these arguments. `pairings` has a new
+  column `polyploid`, `summary()` uses it instead of `accession`.
+* Installing from source needs a C++ compiler (Rtools on Windows, the Xcode
+  command line tools on macOS).
+
 # PolyploidNet 0.2.0
 
 * Input files are read with an explicit encoding, so results no longer depend

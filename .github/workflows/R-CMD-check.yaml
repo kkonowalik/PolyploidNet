@@ -1,7 +1,7 @@
-# R CMD check on Linux, Windows and macOS, with Java and PhyloNet 3.8.2 so
-# that the PhyloNet-dependent tests run. If the PhyloNet download fails, the
-# job goes on and those tests are skipped (skip_if_no_phylonet()); the last
-# step reports whether they ran and warns if they were skipped.
+# R CMD check on Linux, Windows and macOS. The package needs no other programs;
+# Java and two versions of PhyloNet are installed so that the tests of the
+# optional PhyloNet functions run too. If a download fails, the job goes on and
+# those tests are skipped; the last step reports whether they ran.
 on:
   push:
     branches: [main]
@@ -50,31 +50,34 @@ jobs:
           extra-packages: any::rcmdcheck
           needs: check
 
-      - name: Download PhyloNet 3.8.2
+      - name: Download PhyloNet 3.8.2 and 3.8.5
         shell: bash
         # Only a failed download is tolerated (the `if` below); any other
         # failure in this step fails the job.
         run: |
-          jar="$RUNNER_TEMP/PhyloNet.jar"
-          url="https://phylogenomics.rice.edu/media/PhyloNet.jar"
-          if curl -fsSL --retry 3 --max-time 600 -o "$jar" "$url"; then
-            if [ "$RUNNER_OS" = "macOS" ]; then
-              md5=$(md5 -q "$jar")
+          get() {   # variable, url, md5
+            jar="$RUNNER_TEMP/$1.jar"
+            if curl -fsSL --retry 3 --max-time 600 -o "$jar" "$2"; then
+              if [ "$RUNNER_OS" = "macOS" ]; then
+                md5=$(md5 -q "$jar")
+              else
+                md5=$(md5sum "$jar" | cut -d ' ' -f 1)
+              fi
+              if [ "$md5" != "$3" ]; then
+                echo "::warning::$2 has MD5 $md5, expected $3."
+              fi
+              # On Windows, give R a path like D:/a/_temp/PHYLONET_JAR.jar
+              if command -v cygpath > /dev/null 2>&1; then
+                jar=$(cygpath -m "$jar")
+              fi
+              echo "$1=$jar" >> "$GITHUB_ENV"
             else
-              md5=$(md5sum "$jar" | cut -d ' ' -f 1)
+              echo "::warning::Could not download $2; the tests that need it will be skipped."
             fi
-            if [ "$md5" != "24548ecd3ebeb9a51824a5176010fb16" ]; then
-              echo "::warning::PhyloNet.jar MD5 is $md5, not that of PhyloNet 3.8.2 (24548ecd3ebeb9a51824a5176010fb16)."
-            fi
-            # On Windows, give R a path like D:/a/_temp/PhyloNet.jar
-            if command -v cygpath > /dev/null 2>&1; then
-              jar=$(cygpath -m "$jar")
-            fi
-            echo "PHYLONET_JAR=$jar" >> "$GITHUB_ENV"
-            java -version
-          else
-            echo "::warning::Could not download PhyloNet from $url; the PhyloNet tests will be skipped."
-          fi
+          }
+          get PHYLONET_JAR https://phylogenomics.rice.edu/media/PhyloNet.jar 24548ecd3ebeb9a51824a5176010fb16
+          get PHYLONET_NETWORK_JAR https://github.com/NakhlehLab/PhyloNet/releases/download/3.8.5/PhyloNet.jar e7238ffc7f760fa6296f7636c68622a6
+          java -version
 
       - uses: r-lib/actions/check-r-package@v2
         with:
@@ -84,9 +87,11 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [ -n "${PHYLONET_JAR:-}" ] && [ -f "$PHYLONET_JAR" ]; then
-            echo "PhyloNet tests: ran (PHYLONET_JAR=$PHYLONET_JAR)"
-          else
-            echo "PhyloNet tests: SKIPPED (no jar)"
-            echo "::warning::PhyloNet tests were SKIPPED on $RUNNER_OS: PHYLONET_JAR not set or the jar is missing."
-          fi
+          for v in PHYLONET_JAR PHYLONET_NETWORK_JAR; do
+            if [ -n "${!v:-}" ] && [ -f "${!v}" ]; then
+              echo "PhyloNet tests with $v: ran"
+            else
+              echo "::warning::PhyloNet tests with $v were SKIPPED on $RUNNER_OS: no jar."
+            fi
+          done
+          find check -name 'testthat.Rout*' -exec grep -h "SKIP" {} + | tail -n 1 || true

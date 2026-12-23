@@ -20,7 +20,8 @@ allele_table <- function(locus, allele, accession, species = accession,
 
 #' Draft an allele table from gene trees
 #'
-#' @param trees Gene trees (anything accepted by [read_gene_trees()]).
+#' @param trees Gene trees (anything accepted by [read_gene_trees()], or
+#'   [tree_sets()]).
 #' @param accessions Optional character vector of accession codes. The longest
 #'   code that prefixes a tip label wins; no match gives `NA` and the note
 #'   "no matching accession". Without codes the accession is guessed from the
@@ -30,7 +31,7 @@ allele_table <- function(locus, allele, accession, species = accession,
 #' @return The draft table (invisibly). Ploidy is left `NA` to be filled in.
 #' @export
 allele_table_template <- function(trees, accessions = NULL, file = NULL) {
-  trees <- read_gene_trees(trees)
+  trees <- first_trees(trees)
   loc <- rep(names(trees), vapply(trees, function(t) length(t$tip.label), 1L))
   all <- unlist(lapply(trees, function(t) t$tip.label), use.names = FALSE)
   if (is.null(accessions)) {

@@ -7,7 +7,8 @@
 allele_table_template(trees, accessions = NULL, file = NULL)
 }
 \arguments{
-\item{trees}{Gene trees (anything accepted by \code{\link[=read_gene_trees]{read_gene_trees()}}).}
+\item{trees}{Gene trees (anything accepted by \code{\link[=read_gene_trees]{read_gene_trees()}}, or
+\code{\link[=tree_sets]{tree_sets()}}).}
 
 \item{accessions}{Optional character vector of accession codes. The longest
 code that prefixes a tip label wins; no match gives \code{NA} and the note

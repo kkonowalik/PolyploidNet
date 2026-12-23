@@ -13,7 +13,7 @@ test_that("a jar that cannot do the job is replaced by an installed one, or expl
   d <- tempfile("jars_"); dir.create(d); store <- file.path(d, "store"); dir.create(store)
   fv <- fake_versions(d)
   local_mocked_bindings(.pn_versions = fv, phylonet_dir = function() store)
-  old <- options(PolyploidNet.phylonet = NULL); on.exit(options(old))
+  old <- options(PolyploidNet.phylonet = NULL); on.exit(options(old), add = TRUE)
   expect_equal(phylonet_jar(fv$src[2], need = "mdc"), normalizePath(fv$src[2]))
   expect_equal(phylonet_jar(fv$src[1], need = "network"), normalizePath(fv$src[1]))
   expect_error(phylonet_jar(fv$src[1], need = "mdc"), "install_phylonet\\(\"3.8.2\"\\)")
