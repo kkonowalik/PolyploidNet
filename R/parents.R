@@ -80,7 +80,9 @@ parents_table <- function(tree, n, ploidy) {
     })
     most <- vapply(fits, function(m) min(colSums(m)), 0)
     from <- best_cover(fits[most > 0], most[most > 0], length(tp))
-    rows <- lapply(unique(from$parent[!is.na(from$parent)]), function(q) {
+    # in a fixed order: the subgenome numbers have no meaning
+    q <- unique(from$parent[!is.na(from$parent)])
+    rows <- lapply(q[order(-ploidy[q], q)], function(q) {
       k <- which(from$parent %in% q)
       data.frame(polyploid = p, parent = q, type = "polyploid", copies = length(k) %/% length(tips[[q]]),
                  subgenomes = paste(lab[tp[k]], collapse = ", "), stringsAsFactors = FALSE)
@@ -91,7 +93,7 @@ parents_table <- function(tree, n, ploidy) {
         while (tl$parent[v] > 0L && !any(tl$below[[v]] %in% dip)) v <- tl$parent[v]
         paste(sort(lab[intersect(tl$below[[v]], dip)]), collapse = " + ")
       }, "")
-      rows <- c(rows, lapply(unique(txt), function(d) {
+      rows <- c(rows, lapply(sort(unique(txt), method = "radix"), function(d) {
         k <- left[txt == d]
         data.frame(polyploid = p, parent = d, type = "diploid lineage", copies = length(k),
                    subgenomes = paste(lab[tp[k]], collapse = ", "), stringsAsFactors = FALSE)

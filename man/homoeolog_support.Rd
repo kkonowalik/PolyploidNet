@@ -29,7 +29,8 @@ replicate.}
 
 \item{reference}{Optional result of \code{\link[=assign_homoeologs]{assign_homoeologs()}} for the same
 data, whose MUL tree gets the support values; the replicates then use its
-settings. By default the analysis of the full data (all trees of every
+settings. Only \code{starts}, \code{iterations} and \code{max_ties} can be given anew, to
+search less in the replicates. By default the analysis of the full data (all trees of every
 locus together).}
 
 \item{cores}{Number of processor cores for the replicates.}
@@ -48,6 +49,8 @@ the subgenome of the reference (\code{reference});
 to each subgenome;
 \item \code{parents}: how often each combination of parents was found, polyploid
 parents included (see \code{\link[=polyploid_parents]{polyploid_parents()}});
+\item \code{polyploid_parents}: how often each \code{parent} of lower ploidy was a parent
+of each \code{polyploid}, whatever the other parents were;
 \item \code{mul_tree}: the MUL tree of the reference with the proportion of
 replicates in which each clade was found as node labels;
 \item \code{consensus}: majority-rule consensus of the MUL trees of the replicates,

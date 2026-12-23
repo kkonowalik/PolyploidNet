@@ -163,6 +163,12 @@ test_that("polyploid parents need the whole set of subgenomes", {
   expect_equal(p$parent[p$polyploid == "Y"], c("E", "T"))
   expect_equal(p$parent[p$polyploid == "E"], c("T", "U"))
   expect_equal(unname(parents_text(p)[c("Y", "T")]), c("E; T", "near A; near B"))
+  # the order does not depend on the numbers of the subgenomes
+  swap <- function(t, x) { i <- match(names(x), t$tip.label); t$tip.label[i] <- x; t }
+  t <- rt("(O,(((A,(T_1,X_1)),(B,(T_2,X_2))),((C,X_3),(D,X_4))));")
+  u <- swap(t, c(X_1 = "X_4", X_4 = "X_1", X_2 = "X_3", X_3 = "X_2"))
+  expect_equal(polyploid_parents(u, c(T = 4, X = 8))[, 1:4], polyploid_parents(t, c(T = 4, X = 8))[, 1:4])
+  expect_equal(polyploid_parents(u, c(T = 4, X = 8))$parent, c("A", "B", "T", "C", "D"))
   expect_error(polyploid_parents(rt("(O,(A,T_1));"), c(X = 4)), "no subgenomes")
   expect_error(polyploid_parents(rt("(O,(A,T_1));")), "ploidy")
 })
@@ -181,7 +187,11 @@ test_that("polyploid parents are found from gene trees and get support", {
   expect_output(print(r), "X (6x): T; near C", fixed = TRUE)
   s <- homoeolog_support(tr, tab, "O", reference = r, replicates = 4)
   expect_gt(s$parents$frequency[s$parents$polyploid == "X" & s$parents$parents == "T; near C"], 0.5)
-  expect_output(print(s), "Polyploids with polyploid parents")
+  pp <- s$polyploid_parents
+  expect_equal(pp[1, c("polyploid", "parent")], data.frame(polyploid = "X", parent = "T"))
+  expect_gte(pp$frequency[1], s$parents$frequency[s$parents$polyploid == "X"][1])
+  expect_lte(pp$frequency[1], 1)
+  expect_output(print(s), "T of X: [0-9]+% \\*")
 })
 
 test_that("a triploid can have three different genomes", {

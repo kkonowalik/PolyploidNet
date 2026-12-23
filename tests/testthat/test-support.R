@@ -130,7 +130,11 @@ test_that("the settings of the reference are used and checked", {
   expect_error(f(gene_trees = "unrooted"), "different `gene_trees`")
   expect_error(homoeolog_support(ex$trees[1:5], ex$alleles, "O", reference = r), "other loci")
   expect_error(homoeolog_support(ex$trees, ex$alleles, "C", reference = r), "outgroup")
-  expect_error(f(starts = 3), "different `starts`")
+  # the replicates may search less than the reference did
+  r <- assign_homoeologs(ex$trees, ex$alleles, "O", method = "search", starts = 6, iterations = 6)
+  s <- f(starts = 2, iterations = 1)
+  expect_equal(s$replicates, 4)
+  expect_equal(s$reference$settings$options$starts, 6)
 })
 
 test_that("pooled accessions get support values", {

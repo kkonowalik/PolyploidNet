@@ -18,7 +18,7 @@
 #'   of every subgenome in the tree, and repeats this from several starting
 #'   points and after random changes. It considers pairs and their matching
 #'   across loci together, so it can find better solutions than the two
-#'   separate steps, and it works for high ploidies (22x takes seconds). The
+#'   separate steps, and it works for high ploidies (a 22x with ten loci takes less than a minute). The
 #'   polyploids are first analysed one by one and then improved together
 #'   (`refine`).
 #' * `"auto"` (default) uses `"permutation"` if it needs at most `max_runs`
