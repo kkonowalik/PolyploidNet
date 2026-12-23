@@ -107,3 +107,9 @@ test_that("several outgroup species are used, polyploids never", {
   expect_equal(attr(r, "rooting")$tips, "O_1, P_1")
   expect_equal(attr(root_gene_trees(tr, tab, "O"), "rooting")$tips, "O_1")
 })
+
+test_that("a label at the old root does not move to a branch", {
+  t <- read_gene_trees(c(g1 = "(A:1,(B:1,C:1)60:1,((O1:1,O2:1)100:2,D:1)90:0.5)77;"))
+  a <- allele_table("g1", c("A", "B", "C", "D", "O1", "O2"), c("A", "B", "C", "D", "O", "O"), ploidy = 2L)
+  expect_setequal(root_gene_trees(t, a, "O")$g1$node.label, c("Root", "60", "90", "100", ""))
+})

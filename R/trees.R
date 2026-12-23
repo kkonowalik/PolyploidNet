@@ -4,7 +4,8 @@
 #' of TNT that were saved with taxon names. Quotes around labels are removed;
 #' in labels without quotes, spaces are not allowed and are dropped. Trees that
 #' the file marks as unrooted (`[&U]`, `utree`) are read as unrooted, and those
-#' marked as rooted (`[&R]`) as rooted.
+#' marked as rooted (`[&R]`) as rooted. Support values become node labels, also
+#' those that consensus trees of MrBayes and TreeAnnotator keep in comments.
 #'
 #' @param x A named character vector of file paths or Newick strings (an
 #'   element starting with `(` is taken as Newick text), a `phylo`, or a
@@ -156,9 +157,23 @@ translate_table <- function(x) {
   stats::setNames(vapply(e, function(w) paste(w[-1L], collapse = " "), ""), vapply(e, `[`, "", 1L))
 }
 
+# Clade probabilities that consensus trees of MrBayes and TreeAnnotator have in
+# comments, ")[&prob=0.98,...]:0.1", as node labels: ")0.98:0.1".
+clade_values <- function(x) {
+  re <- "\\)\\s*\\[&(?:[^\\]]*[,&])?(?:prob|posterior)=([0-9.eE+-]+)[^\\]]*\\]"
+  w <- grepl(re, x, perl = TRUE)
+  if (any(w)) x[w] <- vapply(x[w], function(y) {
+    m <- gregexpr(re, y, perl = TRUE)
+    v <- sub(re, "\\1", regmatches(y, m)[[1L]], perl = TRUE)
+    regmatches(y, m) <- list(paste0(")", format(as.numeric(v), digits = 4, trim = TRUE, drop0trailing = TRUE, scientific = FALSE)))
+    y
+  }, "", USE.NAMES = FALSE)
+  x
+}
+
 # Parse the trees number `which` of a scanned file.
 parse_trees <- function(idx, which = seq_along(idx$newick)) {
-  x <- idx$newick[which]
+  x <- clade_values(idx$newick[which])
   quoted <- character()
   q <- grepl("'", x, fixed = TRUE)
   x[!q] <- gsub(COMMENT, "", x[!q], perl = TRUE)

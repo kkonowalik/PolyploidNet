@@ -19,5 +19,6 @@ Reads Newick and NEXUS files (MrBayes, BEAST, PAUP*, ...) and the tree files
 of TNT that were saved with taxon names. Quotes around labels are removed;
 in labels without quotes, spaces are not allowed and are dropped. Trees that
 the file marks as unrooted (\verb{[&U]}, \code{utree}) are read as unrooted, and those
-marked as rooted (\verb{[&R]}) as rooted.
+marked as rooted (\verb{[&R]}) as rooted. Support values become node labels, also
+those that consensus trees of MrBayes and TreeAnnotator keep in comments.
 }

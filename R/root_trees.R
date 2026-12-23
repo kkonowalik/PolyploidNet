@@ -63,6 +63,8 @@ root_one <- function(tr, og) {
   }
   mono <- length(og) == 1L || ape::is.monophyletic(tr, og, reroot = TRUE)
   use <- if (mono) og else og[1L]
+  # the label of the old root belongs to no branch and must not move to one
+  if (!is.null(tr$node.label)) tr$node.label[1L] <- ""
   list(tree = ape::root(tr, outgroup = use, resolve.root = TRUE, edgelabel = TRUE),
        method = if (mono) "outgroup clade" else "first outgroup allele",
        tips = paste(use, collapse = ", "))
