@@ -108,12 +108,14 @@ from the posterior distribution of a Bayesian analysis, or all equally
 parsimonious trees.
 
 ```{r sets, eval = FALSE}
+# MrBayes or BEAST: 100 trees per locus after the burn-in
 sets <- read_tree_sets(list(B12 = c("B12.run1.t", "B12.run2.t"),
                             B20 = c("B20.run1.t", "B20.run2.t")),
-                       burnin = 0.25, n = 100)            # MrBayes, BEAST
-pars <- read_tree_sets(c(B12 = "B12_mp.tre", B20 = "B20_mp.tre"),
-                       burnin = 0)                        # parsimony
-sets <- root_gene_trees(sets, tab, outgroup = "Acc1")     # roots every tree
+                       burnin = 0.25, n = 100)
+# or parsimony: all trees
+sets <- read_tree_sets(c(B12 = "B12_mp.tre", B20 = "B20_mp.tre"), burnin = 0)
+# `tab` is the allele table; this roots every tree
+sets <- root_gene_trees(sets, tab, outgroup = "Species1")
 ```
 
 Trees that are already in R are combined with `tree_sets()`. There are three
@@ -179,6 +181,65 @@ triploid has two subgenomes, and one of them has a single allele per locus.
 Several accessions of one polyploid species are analysed separately, or
 together with `pool_accessions = TRUE`.
 
+For high ploidies the time is no obstacle: a 22x polyploid with ten loci takes
+about 16 seconds on one core. Use `cores` for more speed, and fewer `starts`
+and `iterations` for a first look and for the replicates of
+`homoeolog_support()`.
+
+### Polyploids as parents of polyploids
+
+A polyploid can come from another polyploid: a tetraploid doubles, or crosses
+with a diploid or an octoploid. The descendant then has the whole set of
+subgenomes of its polyploid parent. Here `T` is a tetraploid from `A` and `B`,
+and `X` a hexaploid from `T` and the diploid `C`:
+
+```{r parents}
+truth <- ape::read.tree(text = paste0(
+  "(O:9,(((A:2,(T_1:1,X_1:1):1):2,(B:2,(T_2:1,X_2:1):1):2):2,",
+  "((C:1,X_3:1):3,D:4):2):3);"))
+set.seed(2)
+trees <- simulate_gene_trees(truth, n_loci = 8)
+tips <- lapply(trees, function(t) t$tip.label)
+species <- sub("_.*", "", unlist(tips))
+tab <- allele_table(rep(names(trees), lengths(tips)), unlist(tips), species,
+                    species, ifelse(species == "X", 6L,
+                                    ifelse(species == "T", 4L, 2L)))
+both <- assign_homoeologs(trees, tab, outgroup = "O", method = "search",
+                          starts = 4, iterations = 5)
+polyploid_parents(both)
+homoeolog_support(trees, tab, outgroup = "O", reference = both,
+                  replicates = 20)$polyploid_parents
+```
+
+Use `method = "search"`, which assigns the alleles of all polyploids together.
+Keep in mind what gene trees cannot show:
+
+* The parent can also be a relative with the same genomes, for example its
+  extinct ancestor. The direction (4x to 6x, not 6x to 4x) is taken from the
+  ploidy.
+* Two polyploids that arose independently from the same diploids are only
+  recognised as independent if these diploids or close relatives of them are
+  in the data. Otherwise their subgenomes are each other's closest relatives.
+
+### Known subgenomes
+
+Subgenomes often have characters of their own: specific repeats or k-mers,
+chromosomes that can be told apart by in-situ hybridisation, or linkage in a
+phased genome. If you know from such data where some alleles belong, add a
+column `subgenome` to the allele table. The names are free, and empty cells are
+alleles that the analysis has to assign:
+
+```{r known}
+known <- ex$alleles
+known$subgenome <- NA
+known$subgenome[known$locus == "g1" & known$allele %in% c("T1g1", "T2g1")] <- "south"
+known$subgenome[known$locus == "g2" & known$allele %in% c("T1g2", "T2g2")] <- "south"
+assign_homoeologs(ex$trees, known, outgroup = "O")$extra_lineages
+```
+
+The known alleles stay together at all loci. If this needs many more extra
+lineages than the free analysis (33 here), the gene trees contradict it.
+
 ## 6. Networks
 
 `mul_to_network()` turns the MUL tree into a species network:
@@ -211,12 +272,11 @@ trees <- read_gene_trees(c(B12 = "B12.tre", B20 = "B20.tre",
                            C12 = "C12.tre", C16 = "C16.tre"))
 ```
 
-Look at the tip labels you get (`trees[[1]]$tip.label`): `ape` drops unquoted
-spaces and keeps the quotes of quoted labels. The allele table has to use the
-labels as they are in R; `allele_table_template()` copies them for you. If you
-give it your accession codes, each tip is assigned to the longest code that
-its label starts with; without them it guesses and marks every row as guessed.
-Here we use the *Leucanthemopsis* data of the paper:
+The allele table has to use the tip labels as they are in R
+(`trees[[1]]$tip.label`), without quotes. `allele_table_template()` copies them
+for you. If you give it your accession codes, each tip is assigned to the
+longest code that its label starts with; without them it guesses and marks
+every row as guessed. Here we use the *Leucanthemopsis* data of the paper:
 
 ```{r template}
 leuc <- read_matlab_input(

@@ -11,8 +11,8 @@ Tomasello & Konowalik (2017, *Methods in Ecology and Evolution* 8: 835-849,
 [doi:10.1111/2041-210X.12694](https://doi.org/10.1111/2041-210X.12694)): the
 best assignment is the one that needs the fewest deep coalescences ("extra
 lineages") in all gene trees together. The package adds a fast built-in
-search, any ploidy level up to 22x and more, several gene trees per locus, and
-support values.
+search, any ploidy level up to 22x and more, several gene trees per locus,
+support values, and polyploids that are parents of other polyploids.
 
 ## Installation
 
@@ -59,14 +59,18 @@ allele_table_template(trees, accessions = c("Acc1", "Acc2", "Poly1"),
 # Open alleles.csv in a spreadsheet, fill in `species` and `ploidy`, and save
 # it as "CSV UTF-8".
 tab <- read_allele_table("alleles.csv")
-trees <- root_gene_trees(trees, tab, outgroup = "Acc1")
-check_alleles(trees, tab, outgroup = "Acc1")   # fix any errors reported
-res <- assign_homoeologs(trees, tab, outgroup = "Acc1")
+# `outgroup` is the name in the column `species`
+trees <- root_gene_trees(trees, tab, outgroup = "Species1")
+check_alleles(trees, tab, outgroup = "Species1")   # fix any errors reported
+res <- assign_homoeologs(trees, tab, outgroup = "Species1")
 ```
 
-- **Tip labels**: the allele table has to use them exactly as R reads them
-  (`trees[[1]]$tip.label`). `ape` drops unquoted spaces and keeps the quotes
-  of quoted labels. The same label may be used in several gene trees.
+- **Tree files**: Newick or NEXUS (MrBayes, BEAST, PAUP\*, IQ-TREE, ...) and
+  TNT (saved with taxon names, `taxname=;`).
+- **Tip labels**: the allele table has to use them exactly as they are in R
+  (`trees[[1]]$tip.label`): without quotes around a label.
+  `allele_table_template()` copies them for you. The same label may be used in
+  several gene trees.
 - **Encoding**: a plain "CSV" from Excel may not be UTF-8. If it has letters
   such as "ł" or "é", say which encoding it is, for example
   `read_allele_table("alleles.csv", encoding = "cp1250")` (Central European
@@ -80,18 +84,23 @@ res <- assign_homoeologs(trees, tab, outgroup = "Acc1")
 ## Several gene trees per locus
 
 Gene trees are estimates. Instead of one tree per locus you can use a sample
-from a Bayesian analysis or all equally parsimonious trees:
+from a Bayesian analysis or all equally parsimonious trees, with the same
+allele table:
 
 ```r
+# MrBayes or BEAST: the trees after the burn-in, 100 per locus
 sets <- read_tree_sets(list(B12 = c("B12.run1.t", "B12.run2.t"),
-                            B20 = c("B20.run1.t", "B20.run2.t")),
-                       burnin = 0.25, n = 100)          # MrBayes, BEAST
-pars <- read_tree_sets(c(B12 = "B12_mp.tre", B20 = "B20_mp.tre"), burnin = 0)
-sets <- root_gene_trees(sets, tab, outgroup = "Acc1")
+                            B20 = c("B20.run1.t", "B20.run2.t"),
+                            C12 = c("C12.run1.t", "C12.run2.t")),
+                       burnin = 0.25, n = 100)
+# or parsimony (PAUP*, TNT, MPBoot): all trees
+sets <- read_tree_sets(c(B12 = "B12_mp.tre", B20 = "B20_mp.tre",
+                         C12 = "C12_mp.tre"), burnin = 0)
 
-res <- assign_homoeologs(sets, tab, outgroup = "Acc1")  # all trees together
-homoeolog_support(sets, tab, outgroup = "Acc1")         # one random tree per
-                                                        # locus and replicate
+sets <- root_gene_trees(sets, tab, outgroup = "Species1")
+res <- assign_homoeologs(sets, tab, outgroup = "Species1")  # all trees together
+homoeolog_support(sets, tab, outgroup = "Species1")         # one random tree per
+                                                            # locus and replicate
 ```
 
 With `sets = "best"`, every locus uses whichever of its trees fits best, which
@@ -103,15 +112,46 @@ the support values.
 The published method tries every combination, which is possible up to
 hexaploids, or octoploids with few loci. Above that, `assign_homoeologs()`
 switches to a search that finds the assignment and the tree together
-(`method = "search"`). A 22x polyploid with ten loci takes seconds. For high
-polyploids:
+(`method = "search"`). A 22x polyploid with ten loci takes about 16 seconds on
+one processor core, or 8 on two (`cores = 2`). With less effort (`starts = 4,
+iterations = 5`) it takes 2 seconds, which is enough for a first look and for
+the replicates of `homoeolog_support()`. For high polyploids:
 
-- `compare_subgenomes(..., k = 1:11)` shows how many *different* parents the
-  data support. Genomes from the same parent cannot be told apart.
+- `compare_subgenomes(..., k = 1:6)` shows how many *different* parents the
+  data support. Genomes from the same parent cannot be told apart. This
+  repeats the analysis for every number, so use `cores` and lower `starts`.
 - `subgenomes = c(MyAccession = 4)` then uses that number.
 - Missing alleles are fine. The closeness of the parents to each other and to
   their relatives matters much more than the ploidy: see
   [`docs/validation.md`](docs/validation.md).
+
+## Polyploids as parents of polyploids
+
+A tetraploid can double to an octoploid, or cross with an octoploid to give a
+12x. The new polyploid then has the whole set of subgenomes of its polyploid
+parent. Analyse all of them together with `method = "search"`:
+
+```r
+res <- assign_homoeologs(trees, tab, outgroup = "Species1", method = "search")
+polyploid_parents(res)      # e.g. "E; T" for a 12x that came from E (8x) and T (4x)
+homoeolog_support(trees, tab, outgroup = "Species1",
+                  reference = res)$polyploid_parents
+```
+
+In simulations this worked well, also for a 12x from an 8x that itself came
+from two tetraploids. The gene trees cannot tell the parent from a close
+relative with the same genomes, for example its extinct ancestor. Two
+polyploids that arose independently from the same diploids are told apart only
+if these diploids, or close relatives, are in the data. See
+[`docs/validation.md`](docs/validation.md), section 5.
+
+## Known subgenomes
+
+If you already know which subgenome some alleles belong to, from a phased
+genome, subgenome-specific repeats or k-mers, in-situ hybridisation or
+linkage, add a column `subgenome` to the allele table with any names (`"A"`,
+`"B"`, ...) and leave the others empty. These alleles are then kept together
+across the loci, and the search only assigns the rest.
 
 ## What to keep in mind
 

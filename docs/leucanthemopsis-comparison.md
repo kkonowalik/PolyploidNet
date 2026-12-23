@@ -35,8 +35,11 @@ All values are for the same rooted gene trees, so they can be compared.
    | LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 1 | | 1 parent |
    | LPS119_7 (*L. alpina*, 4x) | 2 | | 1 parent |
 
-4. **With these numbers, the origins are those of Fig. 4a for three of the four
-   polyploids**, although the trees differ:
+4. **Compared with Fig. 4a**, three of the four polyploids are of the same type
+   (auto- or allopolyploid), but the closest relatives differ in part. For the
+   two tetraploids "auto" is not a result of this analysis: it follows from
+   giving them one subgenome, because a second one saves only 1 or 2 extra
+   lineages.
 
    | Polyploid | Fig. 4a | Version 0.3.0 |
    |---|---|---|
@@ -45,10 +48,18 @@ All values are for the same rooted gene trees, so they can be compared.
    | LPS168_9 | allopolyploid: *pulverulenta* + *bilbilitanum*, and the LPS189 lineage | allopolyploid: near var. *bilbilitanum*, and near var. *virescens* + *L. pectinata* |
    | LPS189 | one parent, an early branch of *Leucanthemopsis* | allopolyploid: an early branch of *Leucanthemopsis*, and near subsp. *tomentosa* |
 
-5. **The support is low.** In a bootstrap of the five loci the auto- and
-   allopolyploid origins are stable (98-100%, given the numbers of subgenomes
-   above), but most clades among the *Leucanthemopsis* diploids have 30-60%.
-   Five loci are too few to settle the parents.
+5. **The support for the parents is low.** In a bootstrap of the five loci the
+   two hexaploids have two parents in 96% and 100% of the replicates, but
+   which ones they are is uncertain: the closest diploid of a subgenome is the
+   same in 28-61% of the replicates, and most clades within *Leucanthemopsis*
+   have 26-55%. Five loci are too few to settle the parents.
+6. **A polyploid as a parent?** In the best tree the hexaploid subsp. *cuneata*
+   (LPS168_9) has the tetraploid subsp. *spathulifolia* (LPS150_1) as one
+   parent, and a lineage near var. *bilbilitanum* as the other
+   (`polyploid_parents()`). The ploidies would fit (4x + 2x = 6x), and Fig. 4a
+   does not show it. The bootstrap support is only 54%, and
+   *spathulifolia* was given a single subgenome here, which is easier to match
+   than two. It is a hypothesis for more loci, not a result.
 
 Fig. 4a was transcribed by eye for this comparison (see below), so please check
 it against the paper before you rely on the table. The value 161 is the best of
@@ -83,7 +94,9 @@ mainz <- read_matlab_input(
   system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet"),
   polyploids = c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)
 )
-res <- assign_homoeologs(mainz$trees, mainz$alleles, outgroup = "IA2170")
+# with version 0.3.0 add engine = "phylonet", which was the only one then
+res <- assign_homoeologs(mainz$trees, mainz$alleles, outgroup = "IA2170",
+                         engine = "phylonet")
 ```
 
 Input: five gene trees, read as `g1`..`g5` (nuclear B12, B20, C12, C16 and

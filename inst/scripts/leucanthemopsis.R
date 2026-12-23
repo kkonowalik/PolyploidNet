@@ -3,7 +3,7 @@
 # hexaploids. Results and discussion: docs/leucanthemopsis-comparison.md in the
 # package repository.
 #
-#   Rscript leucanthemopsis.R            built-in engine (about 1 minute)
+#   Rscript leucanthemopsis.R            built-in engine (less than 1 minute)
 #   Rscript leucanthemopsis.R phylonet   also the original pipeline with
 #                                        PhyloNet 3.8.2 (needs Java and
 #                                        install_phylonet("3.8.2"))

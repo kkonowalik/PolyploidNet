@@ -5,7 +5,7 @@
 #                                      al. (2017), 25 replicates per setting
 #   Rscript simulations.R ploidy 10    4x to 22x, 10 replicates each
 #   Rscript simulations.R auto 100     auto- against allotetraploids
-#   Rscript simulations.R parents 20   polyploids as parents of polyploids
+#   Rscript simulations.R parents 50   polyploids as parents of polyploids
 #
 # An optional third argument is the number of processor cores.
 
@@ -184,8 +184,9 @@ if (part == "parents") {
     # bootstrap with a quick search; too slow to repeat often for the 12x
     f <- NA
     if (max(case$ploidy) < 12) {
-      s <- homoeolog_support(g, tab, "O", replicates = 20, method = "search", starts = 2, iterations = 2)$parents
-      f <- sum(s$frequency[s$polyploid == "X" & grepl("(^|; )T( |;|$)", s$parents)])
+      s <- homoeolog_support(g, tab, "O", replicates = 20, method = "search", starts = 2, iterations = 2)
+      s <- s$polyploid_parents
+      f <- sum(s$frequency[s$polyploid == "X" & s$parent == "T"])
     }
     p <- polyploid_parents(r)
     p <- p[p$polyploid == "X", ]
