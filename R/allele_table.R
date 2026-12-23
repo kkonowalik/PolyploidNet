@@ -88,7 +88,8 @@ allele_table_template <- function(trees, accessions = NULL, file = NULL) {
 #' with `encoding`.
 #'
 #' @param file CSV with columns `locus`, `allele`, `accession`, `species`,
-#'   `ploidy` (and optionally `note`). `ploidy` must be a whole number (or
+#'   `ploidy` (and optionally `subgenome`, see [assign_homoeologs()], and
+#'   `note`). `ploidy` must be a whole number (or
 #'   empty).
 #' @param encoding Only used when the file is not valid UTF-8: the encoding it
 #'   was saved in, e.g. `"cp1250"` (Central European Windows/Excel),
@@ -141,6 +142,6 @@ read_allele_table <- function(file, encoding = NULL) {
          paste(unique(pv[bad]), collapse = ", "), call. = FALSE)
   }
   tab <- allele_table(d$locus, d$allele, d$accession, d$species, as.integer(num))
-  if ("note" %in% names(d)) tab$note <- d$note
+  for (x in intersect(c("subgenome", "note"), names(d))) tab[[x]] <- d[[x]]
   tab
 }

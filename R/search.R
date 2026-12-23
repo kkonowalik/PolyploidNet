@@ -10,7 +10,8 @@ assign_by_search <- function(ctx) {
     al <- unname(ctx$row[g$alleles])
     # which of several equally good assignments is found depends on the order
     if (o$ties == "random") al <- al[sample.int(length(al))]
-    list(locus = g$locus, unit = 1L, alleles = al)
+    list(locus = g$locus, unit = 1L, alleles = al,
+         known = match(ctx$ids$pseudo(ctx$plans[[q]]$sid, ctx$tab$known[al]), ctx$leaves))
   }))
   n_joint <- max(1L, min(4L, as.integer(o$starts) %/% 2L))
   n_starts <- as.integer(o$starts)
@@ -58,25 +59,30 @@ assign_by_search <- function(ctx) {
   notes <- unlist(lapply(ctx$plans, `[[`, "notes"))
 
   used <- NULL
-  if ((o$refine && length(ctx$plans) > 1L) || best_tree) {
+  if (best_tree && length(ctx$plans) == 1L) {
+    keep <- choose(ncol(one[[1L]]$assignments))
+    fin <- finish_joint(lapply(keep, function(k) {
+      structure(list(sets_of(1L, one[[1L]]$assignments[, k])), trees = one[[1L]]$trees[, k])
+    }), ctx)
+    used <- fin$trees
+  } else if ((o$refine && length(ctx$plans) > 1L) || best_tree) {
     # all polyploids together, starting from the separate solutions
     all_groups <- unlist(lapply(seq_along(groups), function(q) {
       lapply(groups[[q]], function(g) { g$unit <- q; g })
     }), recursive = FALSE)
     sp0 <- ctx$species_of(lapply(assigned, `[[`, 1L))
-    joint <- par_lapply(utils::tail(seeds, n_joint), function(sd) {
-      set.seed(sd)
+    joint <- par_lapply(seq_len(n_joint), function(j) {
+      set.seed(utils::tail(seeds, n_joint)[j])
       engine_search(ctx$enc, sp0, nsp, all_groups, units, ctx$og, ctx$unrooted, starts = 1L,
                     iterations = o$iterations, use_start = TRUE, best_tree = best_tree,
-                    max_ties = o$max_ties)
+                    max_ties = o$max_ties,
+                    trees = if (best_tree) one[[(j - 1L) %% length(one) + 1L]]$trees[, 1L] else integer())
     }, o$cores)
     score <- vapply(joint, `[[`, 0, "score")
     j <- merge_joint(joint[score <= min(score) + EPS], o$max_ties)
-    if (length(ctx$plans) > 1L) {
-      info <- rbind(info, data.frame(accession = "(all together)", best_score = min(score),
-                                     starts = n_joint, starts_at_best = sum(score <= min(score) + EPS),
-                                     n_assignments = ncol(j$assignments), stringsAsFactors = FALSE))
-    }
+    info <- rbind(info, data.frame(accession = "(all together)", best_score = min(score),
+                                   starts = n_joint, starts_at_best = sum(score <= min(score) + EPS),
+                                   n_assignments = ncol(j$assignments), stringsAsFactors = FALSE))
     m <- j$assignments
     keep <- choose(ncol(m))
     # tied solutions of all polyploids together: treat them as one unit
@@ -86,12 +92,13 @@ assign_by_search <- function(ctx) {
     })
     ties <- rbind_all(list(ties, tie_row("(all together)", "refine", NA_character_, ncol(m))))
     fin <- finish_joint(sols, ctx)
-    if (best_tree) {
-      first <- match(seq_along(ctx$loci), ctx$tree_locus)
-      used <- data.frame(locus = ctx$loci, tree = fin$trees - first + 1L, stringsAsFactors = FALSE)
-    }
+    used <- fin$trees
   } else {
     fin <- finish(assigned, ctx)
+  }
+  if (!is.null(used)) {
+    first <- match(seq_along(ctx$loci), ctx$tree_locus)
+    used <- data.frame(locus = ctx$loci, tree = used - first + 1L, stringsAsFactors = FALSE)
   }
   list(pairings = fin$pairings, step1 = empty_step1(), step2 = empty_step2(), search = info,
        ties = if (is.null(ties)) no_ties() else ties,

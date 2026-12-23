@@ -27,7 +27,7 @@ test_that("the number of subgenomes covers odd ploidies and `subgenomes`", {
   u <- make_ids(tab, subgenomes = c(Hex = 2))$units
   expect_equal(u[[2]]$p, 2L)
   expect_equal(u[[2]]$cap, 4L)                       # the other one holds at least 2
-  expect_error(make_ids(tab, subgenomes = c(Hex = 4)), "more than 3")
+  expect_error(make_ids(tab, subgenomes = c(Hex = 7)), "more than 6")
   expect_error(make_ids(tab, subgenomes = c(Nope = 1)), "Nope")
 })
 

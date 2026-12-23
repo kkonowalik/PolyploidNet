@@ -46,6 +46,8 @@ the subgenome of the reference (\code{reference});
 ... parents (1: autopolyploid; see \code{\link[=polyploid_origins]{polyploid_origins()}});
 \item \code{closest}: how often each diploid species (or group) is the closest one
 to each subgenome;
+\item \code{parents}: how often each combination of parents was found, polyploid
+parents included (see \code{\link[=polyploid_parents]{polyploid_parents()}});
 \item \code{mul_tree}: the MUL tree of the reference with the proportion of
 replicates in which each clade was found as node labels;
 \item \code{consensus}: majority-rule consensus of the MUL trees of the replicates,

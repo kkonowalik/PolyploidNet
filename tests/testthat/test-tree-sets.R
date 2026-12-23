@@ -100,3 +100,20 @@ test_that("a table template can be made from tree sets", {
   acc <- c("A", "B", "C", "O", "T")
   expect_equal(allele_table_template(s, accessions = acc), allele_table_template(ex$trees[1:2], accessions = acc))
 })
+
+test_that("sets = \"best\": the result is as good as what the search found", {
+  tips <- c("O", "A", "B", "C", "D", "T_1", "T_2")
+  a <- sub("_.*", "", tips)
+  for (seed in c(140, 141)) {
+    set.seed(seed)
+    g <- lapply(1:4, function(l) structure(lapply(1:10, function(k) {
+      t <- ape::rtree(7, br = NULL); t$tip.label <- sample(tips); t
+    }), class = "multiPhylo"))
+    names(g) <- paste0("L", 1:4)
+    d <- do.call(rbind, lapply(names(g), function(l) allele_table(l, tips, a, a, ifelse(a == "T", 4L, 2L))))
+    r <- assign_homoeologs(tree_sets(g), d, "O", sets = "best", starts = 4)
+    expect_lte(r$extra_lineages, r$search$best_score[1])
+    expect_equal(r$trees_used$locus, names(g))
+    expect_true(all(r$trees_used$tree %in% 1:10))
+  }
+})

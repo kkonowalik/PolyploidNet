@@ -94,5 +94,5 @@ count_candidates <- function(ctx) {
 # Number of splits of n alleles into at most p unordered pairs or singles.
 n_partitions <- function(n, p) {
   two <- max(0, n - p):(n %/% 2L)            # number of full pairs
-  sum(exp(lfactorial(n) - lfactorial(n - 2 * two) - lfactorial(two) - two * log(2)))
+  sum(round(exp(lfactorial(n) - lfactorial(n - 2 * two) - lfactorial(two) - two * log(2))))
 }

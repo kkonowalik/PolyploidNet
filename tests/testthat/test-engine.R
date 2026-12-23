@@ -155,3 +155,9 @@ test_that("alleles can be left out", {
   expect_equal(full$score, cut$score)
   expect_equal(tree_key(full$tree), tree_key(cut$tree))
 })
+
+test_that("an interrupt inside the engine is an interrupt for R", {
+  local_mocked_bindings(.Call = function(...) stop("interrupted by the user"), .package = "base")
+  x <- tryCatch(call_engine(1), interrupt = function(e) "stopped", error = function(e) "error")
+  expect_equal(x, "stopped")
+})

@@ -43,6 +43,13 @@ print.polyploid_mdc <- function(x, ...) {
     cat("\nOrigins (from the MUL tree):\n")
     cat(paste0("  ", origin_text(or), "\n"), sep = "")
   }
+  pt <- if (!is.null(s$ploidy)) parents_table(x$mul_tree, s$n_subgenomes, s$ploidy)
+  pt <- pt[pt$polyploid %in% pt$polyploid[pt$type == "polyploid"], , drop = FALSE]
+  if (!is.null(pt) && nrow(pt)) {
+    tx <- parents_text(pt)
+    cat("\nPolyploids with polyploid parents (see ?polyploid_parents):\n")
+    cat(paste0("  ", names(tx), " (", s$ploidy[names(tx)], "x): ", tx, "\n"), sep = "")
+  }
   se <- x$search
   if (!is.null(se) && nrow(se)) {
     cat("\nSearch:\n")

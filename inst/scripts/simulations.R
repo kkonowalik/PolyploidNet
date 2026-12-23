@@ -4,7 +4,8 @@
 #   Rscript simulations.R paper 25     the simulation design of Oberprieler et
 #                                      al. (2017), 25 replicates per setting
 #   Rscript simulations.R ploidy 10    4x to 22x, 10 replicates each
-#   Rscript simulations.R auto 150     auto- against allotetraploids
+#   Rscript simulations.R auto 100     auto- against allotetraploids
+#   Rscript simulations.R parents 20   polyploids as parents of polyploids
 #
 # An optional third argument is the number of processor cores.
 
@@ -149,5 +150,50 @@ if (part == "auto") {
   })
   a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
   cat("Proportion of data sets called allopolyploid\n")
+  print(cbind(d, round(a[-1], 2)))
+}
+
+## Polyploids as parents of polyploids ------------------------------------
+# T is a tetraploid from A and B. The other polyploids come from it, except in
+# "independent", where the octoploid X comes from A and B as well, at the same
+# time as T but on its own. All times are multiplied by `scale`.
+if (part == "parents") {
+  cases <- list(
+    "8x = 4x doubled" = list(ploidy = c(T = 4L, X = 8L), true = "T (2x)", tree =
+      "(O:9,(((A:2,(T_1:1,X_1:1,X_2:1):1):2,(B:2,(T_2:1,X_3:1,X_4:1):1):2):2,(C:4,D:4):2):3);"),
+    "6x = 4x + 2x" = list(ploidy = c(T = 4L, X = 6L), true = "T; near C", tree =
+      "(O:9,(((A:2,(T_1:1,X_1:1):1):2,(B:2,(T_2:1,X_2:1):1):2):2,((C:1,X_3:1):3,D:4):2):3);"),
+    "12x = 8x + 4x, 8x = 4x + 4x" = list(ploidy = c(T = 4L, U = 4L, E = 8L, X = 12L), true = "E; T", tree = paste0(
+      "(O:12,(((A:3,((T_1:1,X_5:1):1,(E_1:1,X_1:1):1):1):2,(B:3,((T_2:1,X_6:1):1,(E_2:1,X_2:1):1):1):2):2,",
+      "((C:3,(U_1:2,(E_3:1,X_3:1):1):1):2,(D:3,(U_2:2,(E_4:1,X_4:1):1):1):2):2):5);")),
+    "8x and 4x independent" = list(ploidy = c(T = 4L, X = 8L), true = NA, tree =
+      "(O:9,(((A:2,T_1:2,(X_1:1,X_2:1):1):2,(B:2,T_2:2,(X_3:1,X_4:1):1):2):2,(C:4,D:4):2):3);"))
+  d <- expand.grid(case = names(cases), scale = c(0.5, 1), loci = c(5, 10), stringsAsFactors = FALSE)
+  jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
+  m <- run(seq_len(nrow(jobs)), function(j) {
+    x <- d[jobs$i[j], ]; case <- cases[[x$case]]
+    set.seed(j)
+    st <- ape::multi2di(ape::read.tree(text = case$tree))
+    st$edge.length <- st$edge.length * x$scale
+    g <- simulate_gene_trees(st, x$loci)
+    tips <- lapply(g, function(t) t$tip.label)
+    sp <- sub("_.*", "", unlist(tips))
+    tab <- allele_table(rep(names(g), lengths(tips)), unlist(tips), sp, sp,
+                        ifelse(sp %in% names(case$ploidy), case$ploidy[sp], 2L))
+    r <- assign_homoeologs(g, tab, "O", method = "search", starts = 4, iterations = 5)
+    # bootstrap with a quick search; too slow to repeat often for the 12x
+    f <- NA
+    if (max(case$ploidy) < 12) {
+      s <- homoeolog_support(g, tab, "O", replicates = 20, method = "search", starts = 2, iterations = 2)$parents
+      f <- sum(s$frequency[s$polyploid == "X" & grepl("(^|; )T( |;|$)", s$parents)])
+    }
+    p <- polyploid_parents(r)
+    p <- p[p$polyploid == "X", ]
+    c(correct = !is.na(case$true) && identical(paste0(ifelse(p$type == "polyploid", "", "near "), p$parent,
+                                                      ifelse(p$copies > 1, paste0(" (", p$copies, "x)"), ""), collapse = "; "), case$true),
+      T_is_parent = "T" %in% p$parent[p$type == "polyploid"], support_for_T = f, T_with_support_70 = f >= 0.7)
+  })
+  a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
+  cat("Highest polyploid: all parents right; T named as a parent; mean support for T as a parent; support of at least 70%\n")
   print(cbind(d, round(a[-1], 2)))
 }

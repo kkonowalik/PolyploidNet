@@ -27,8 +27,8 @@
 #'
 #' @param trees,alleles,outgroup As in [assign_homoeologs()].
 #' @param polyploids Names of the polyploids to analyse (default: all).
-#' @param k Numbers of subgenomes to try. Numbers above ploidy / 2 are left
-#'   out. Default: 1 to 6.
+#' @param k Numbers of subgenomes to try, up to the ploidy. Default: 1 to 6,
+#'   but at most ploidy / 2.
 #' @param ... Further arguments for [assign_homoeologs()], such as `starts`,
 #'   `iterations`, `gene_trees` or `cores`.
 #' @param seed Random seed; the state of R's generator is not changed.
@@ -42,6 +42,7 @@
 #' compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")
 #' @export
 compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 1:6, ..., seed = 1L) {
+  default_k <- missing(k)
   if (!is.numeric(k) || !length(k) || anyNA(k) || any(k < 1 | k %% 1 != 0)) {
     stop("`k` must be whole numbers of at least 1.", call. = FALSE)
   }
@@ -63,8 +64,13 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
   out <- rbind_all(lapply(polyploids, function(p) {
     q <- match(p, all_names)
     most <- n_subgenomes(ctx$plans[[q]]$ploidy)
-    ks <- sort(unique(as.integer(k[k <= most])))
-    if (!length(ks)) stop("`k`: ", p, " has at most ", most, " subgenomes.", call. = FALSE)
+    # more than ploidy / 2 only on request
+    known <- ctx$tab$known[ctx$tab$species_id == ctx$plans[[q]]$sid]
+    k <- k[k >= max(1L, known, na.rm = TRUE)]              # room for the known ones
+    ks <- sort(unique(as.integer(k[k <= if (default_k) most else ctx$plans[[q]]$ploidy])))
+    if (!length(ks)) {
+      stop("`k`: ", p, " has ", max(1L, known, na.rm = TRUE), " to ", ctx$plans[[q]]$ploidy, " subgenomes.", call. = FALSE)
+    }
     rbind_all(lapply(ks, function(i) {
       o <- opt
       o$subgenomes <- stats::setNames(i, p)

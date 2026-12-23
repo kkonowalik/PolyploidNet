@@ -28,16 +28,31 @@ native_setup <- function(ctx, weights = NULL) {
     sp
   }
   nsp <- length(ctx$leaves)
+  # Scores of candidates (columns). Above the size for which the best tree is
+  # certain, the best candidates are examined again, more thoroughly.
   batch <- function(enc, spm) engine_batch(enc, spm, nsp, ctx$og, ctx$unrooted)
+  recheck <- function(enc, spm_of, score) {
+    if (nsp <= 12L) return(score)
+    w <- which(score <= min(score) + 3)
+    w <- utils::head(w[order(score[w])], 40L)
+    chunks <- split(w, (seq_along(w) - 1L) %/% 5L)
+    better <- par_lapply(chunks, function(k) {
+      engine_batch(enc, spm_of(k), nsp, ctx$og, ctx$unrooted, engine_control(12L, restarts = 40L))
+    }, ctx$opt$cores)
+    score[w] <- pmin(score[w], unlist(better, use.names = FALSE))
+    score
+  }
 
   ctx$score_step1 <- function(pl, li, parts) {
     out <- numeric(length(li))
     todo <- split(seq_along(li), li)
-    r <- par_lapply(todo, function(w) {
-      spm <- vapply(w, function(r) with_sets(ctx$base, pl$sid, parts[[r]]), ctx$base)
-      batch(ctx$enc[ctx$tree_locus == li[w[1L]]], spm)
-    }, ctx$opt$cores)
-    out[unlist(todo, use.names = FALSE)] <- unlist(r, use.names = FALSE)
+    spm_of <- function(w) vapply(w, function(r) with_sets(ctx$base, pl$sid, parts[[r]]), ctx$base)
+    enc_of <- function(w) ctx$enc[ctx$tree_locus == li[w[1L]]]
+    r <- par_lapply(todo, function(w) batch(enc_of(w), spm_of(w)), ctx$opt$cores)
+    for (k in seq_along(todo)) {
+      w <- todo[[k]]
+      out[w] <- recheck(enc_of(w), function(j) spm_of(w[j]), r[[k]])
+    }
     out
   }
 
@@ -51,11 +66,14 @@ native_setup <- function(ctx, weights = NULL) {
       }, integer(length(al))), length(al)))
     })
     chunks <- split(seq_len(nrow(combo)), (seq_len(nrow(combo)) - 1L) %/% 2000L)
-    unlist(par_lapply(chunks, function(w) {
+    spm_of <- function(w) {
       spm <- matrix(ctx$base, length(ctx$base), length(w))
       for (li in seq_along(opts)) spm[tabs[[li]]$rows, ] <- tabs[[li]]$m[, combo[w, li], drop = FALSE]
-      batch(ctx$enc, spm)      # also the loci without alleles of this polyploid
-    }, ctx$opt$cores), use.names = FALSE)
+      spm
+    }
+    # all loci, also those without alleles of this polyploid
+    score <- unlist(par_lapply(chunks, function(w) batch(ctx$enc, spm_of(w)), ctx$opt$cores), use.names = FALSE)
+    recheck(ctx$enc, spm_of, score)
   }
 
   # assigned: per polyploid a list per locus of p allele sets
@@ -73,7 +91,7 @@ native_setup <- function(ctx, weights = NULL) {
     enc <- if (is.null(used)) ctx$enc else ctx$enc[used]
     r <- final_mdc(enc, sp, ctx)
     notes <- character()
-    free <- engine_mdc(enc, sp, ctx$leaves, integer(), ctx$unrooted, final_control(), 1L)$score
+    free <- engine_mdc(enc, sp, ctx$leaves, integer(), ctx$unrooted, final_control(length(ctx$leaves), length(enc)), 1L)$score
     if (r$score > free + EPS) {
       notes <- paste0("Placing the root on the outgroup (", paste(ctx$outgroup, collapse = ", "),
                       ") costs ", fmt_num(r$score - free), " extra lineage(s) compared with the ",
@@ -87,8 +105,12 @@ native_setup <- function(ctx, weights = NULL) {
   ctx
 }
 
-final_control <- function() engine_control(16L, 6000L, 200L)
+# Fewer restarts for large data sets, where each of them takes long (the time
+# grows about with the square of the number of taxa and with the loci).
+final_control <- function(taxa, trees) {
+  engine_control(16L, 6000L, as.integer(max(5, min(200, 200 * (40 / taxa)^2 * sqrt(50 / trees)))))
+}
 
 final_mdc <- function(enc, sp, ctx) {
-  engine_mdc(enc, sp, ctx$leaves, ctx$og, ctx$unrooted, final_control(), max_trees = 100L)
+  engine_mdc(enc, sp, ctx$leaves, ctx$og, ctx$unrooted, final_control(length(ctx$leaves), length(enc)), max_trees = 100L)
 }

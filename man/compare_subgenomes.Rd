@@ -19,8 +19,8 @@ compare_subgenomes(
 
 \item{polyploids}{Names of the polyploids to analyse (default: all).}
 
-\item{k}{Numbers of subgenomes to try. Numbers above ploidy / 2 are left
-out. Default: 1 to 6.}
+\item{k}{Numbers of subgenomes to try, up to the ploidy. Default: 1 to 6,
+but at most ploidy / 2.}
 
 \item{...}{Further arguments for \code{\link[=assign_homoeologs]{assign_homoeologs()}}, such as \code{starts},
 \code{iterations}, \code{gene_trees} or \code{cores}.}

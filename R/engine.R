@@ -23,6 +23,16 @@ encode_trees <- function(trees, alleles, weights = rep(1, length(trees)),
   })
 }
 
+# .Call() that turns an interrupt inside the engine into an interrupt of R: the
+# C++ code has to clean up first and reports it as an error.
+call_engine <- function(...) {
+  tryCatch(.Call(...), error = function(e) {
+    if (!identical(conditionMessage(e), "interrupted by the user")) stop(e)
+    signalCondition(structure(list(message = "", call = NULL), class = c("interrupt", "condition")))
+    invokeRestart("abort")
+  })
+}
+
 # Search settings: solve exactly up to `exact_max` leaves (the time grows as
 # 3^leaves: about 0.5 ms for 12, 1 s for 18); above that, a heuristic with
 # `restarts` perturbed restarts and at most `max_clusters` gene-tree clusters.
@@ -35,7 +45,7 @@ engine_control <- function(exact_max, max_clusters = 4000L, restarts = 0L) {
 engine_mdc <- function(enc, sp, labels, outgroup = integer(), unrooted = FALSE,
                        control = engine_control(16L, restarts = 100L), max_trees = 100L) {
   sp[is.na(sp)] <- 0L
-  r <- .Call(C_mdc, enc, as.integer(sp - 1L), length(labels), as.integer(outgroup - 1L),
+  r <- call_engine(C_mdc, enc, as.integer(sp - 1L), length(labels), as.integer(outgroup - 1L),
              unrooted, control, as.integer(max_trees))
   names(r) <- c("score", "newick", "exact", "n_opt", "alternatives")
   relabel <- function(nwk) {
@@ -56,7 +66,7 @@ engine_batch <- function(enc, spm, nsp, outgroup = integer(), unrooted = FALSE,
                          control = engine_control(12L, restarts = 3L)) {
   spm[is.na(spm)] <- 0L
   storage.mode(spm) <- "integer"
-  .Call(C_mdc_batch, enc, spm - 1L, as.integer(nsp), as.integer(outgroup - 1L), unrooted,
+  call_engine(C_mdc_batch, enc, spm - 1L, as.integer(nsp), as.integer(outgroup - 1L), unrooted,
         control)
 }
 
@@ -73,28 +83,33 @@ engine_score_tree <- function(enc, sp, labels, tree, unrooted = FALSE) {
     below[[p]] <- c(below[[p]], below[[tr$edge[i, 2L]]])
   }
   sets <- lapply(below[tr$edge[, 2L]], function(x) as.integer(x - 1L))
-  x <- .Call(C_cluster_cost, enc, as.integer(sp - 1L), length(labels), sets, unrooted)
+  x <- call_engine(C_cluster_cost, enc, as.integer(sp - 1L), length(labels), sets, unrooted)
   tr$edge.length <- x
   list(tree = tr, extra_lineages = sum(x))
 }
 
 # Search for the best assignment (src/search.cpp). `groups`: the allele indices
-# of every accession and locus; `units`: labels (species indices) and the
+# of every accession and locus, and the species index they are `known` to belong
+# to, if any; `units`: labels (species indices) and the
 # capacity of each polyploid. `best_tree`: every locus uses the one of its
 # trees that fits best; `trees` then gives them for every assignment. `first`:
 # number of the first start (start 1 begins with the loci with most alleles).
+# `trees`: with `use_start` and `best_tree`, the gene trees to begin with.
 engine_search <- function(enc, sp, nsp, groups, units, outgroup = integer(), unrooted = FALSE,
                           starts = 5L, iterations = 20L, use_start = FALSE,
                           exact_max = 10L, max_clusters = 2000L, max_ties = 100L,
-                          best_tree = FALSE, first = 1L) {
+                          best_tree = FALSE, first = 1L, trees = integer()) {
   sp[is.na(sp)] <- 0L
-  g <- lapply(groups, function(x) list(as.integer(x$locus - 1L), as.integer(x$unit - 1L),
-                                       as.integer(x$alleles - 1L)))
+  g <- lapply(groups, function(x) {
+    known <- if (is.null(x$known)) rep(0L, length(x$alleles)) else x$known
+    known[is.na(known)] <- 0L
+    list(as.integer(x$locus - 1L), as.integer(x$unit - 1L), as.integer(x$alleles - 1L), as.integer(known - 1L))
+  })
   u <- lapply(units, function(x) list(as.integer(x$labels - 1L), as.integer(x$cap)))
-  r <- .Call(C_search, enc, as.integer(sp - 1L), as.integer(nsp), g, u,
+  r <- call_engine(C_search, enc, as.integer(sp - 1L), as.integer(nsp), g, u,
              as.integer(outgroup - 1L), unrooted,
              as.integer(c(starts, iterations, use_start, exact_max, max_clusters, max_ties,
-                          best_tree, first)))
+                          best_tree, first)), as.integer(trees - 1L))
   list(score = r[[1L]], assignments = r[[2L]] + 1L, start_scores = r[[3L]], trees = r[[4L]] + 1L)
 }
 

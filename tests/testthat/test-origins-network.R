@@ -136,3 +136,66 @@ test_that("every hybrid finds a place in the plot if there is one", {
   n <- mul_to_network(t, c("X", "Y", "Z"))
   expect_true(all(nzchar(n$evonet$tip.label)))
 })
+
+test_that("polyploid parents need the whole set of subgenomes", {
+  f <- function(nwk, ...) polyploid_parents(rt(nwk), ploidy = c(...))
+  # X = T + C
+  p <- f("(O,(((A,(T_1,X_1)),(B,(T_2,X_2))),(C,X_3)));", T = 4, X = 6)
+  x <- p[p$polyploid == "X", ]
+  expect_equal(x$parent, c("T", "C"))
+  expect_equal(x$type, c("polyploid", "diploid lineage"))
+  expect_equal(x$subgenomes, c("X_1, X_2", "X_3"))
+  expect_equal(p$parent[p$polyploid == "T"], c("A", "B"))
+  # X = T doubled, whatever the order of the nodes
+  p <- f("(O,((A,((T_1,X_1),X_2)),(B,((X_3,X_4),T_2))));", T = 4, X = 8)
+  expect_equal(p$copies[p$parent == "T"], 2L)
+  expect_equal(sum(p$polyploid == "X"), 1L)
+  # only one genome shared: not a parent
+  p <- f("(O,(((A,(T_1,X_1)),(B,T_2)),(C,(X_2,X_3))));", T = 4, X = 6)
+  expect_equal(p$parent[p$polyploid == "X"], c("A", "C"))
+  expect_equal(p$copies[p$polyploid == "X"], 1:2)
+  # a diploid in between: not a parent
+  p <- f("(O,(((A,X_1),T_1),((B,X_2),(T_2,X_3))));", T = 4, X = 6)
+  expect_false("polyploid" %in% p$type)
+  # 12x = 8x + 4x, and the 8x = 4x + 4x
+  p <- f(paste0("(O,(((A,((T_1,Y_5),(E_1,Y_1))),(B,((T_2,Y_6),(E_2,Y_2)))),",
+                "((C,(U_1,(E_3,Y_3))),(D,(U_2,(E_4,Y_4))))));"), T = 4, U = 4, E = 8, Y = 12)
+  expect_equal(p$parent[p$polyploid == "Y"], c("E", "T"))
+  expect_equal(p$parent[p$polyploid == "E"], c("T", "U"))
+  expect_equal(unname(parents_text(p)[c("Y", "T")]), c("E; T", "near A; near B"))
+  expect_error(polyploid_parents(rt("(O,(A,T_1));"), c(X = 4)), "no subgenomes")
+  expect_error(polyploid_parents(rt("(O,(A,T_1));")), "ploidy")
+})
+
+test_that("polyploid parents are found from gene trees and get support", {
+  st <- ape::multi2di(rt("(O:9,(((A:2,(T_1:1,X_1:1):1):2,(B:2,(T_2:1,X_2:1):1):2):2,(C:1,X_3:1):5):3);"))
+  set.seed(3)
+  tr <- simulate_gene_trees(st, n_loci = 8)
+  tips <- lapply(tr, `[[`, "tip.label")
+  sp <- sub("_.*", "", unlist(tips))
+  pl <- c(T = 4L, X = 6L)
+  tab <- allele_table(rep(names(tr), lengths(tips)), unlist(tips), sp, sp, ifelse(sp %in% names(pl), pl[sp], 2L))
+  r <- assign_homoeologs(tr, tab, "O", method = "search", starts = 4, iterations = 5)
+  p <- polyploid_parents(r)
+  expect_equal(p$parent[p$polyploid == "X"], c("T", "C"))
+  expect_output(print(r), "X (6x): T; near C", fixed = TRUE)
+  s <- homoeolog_support(tr, tab, "O", reference = r, replicates = 4)
+  expect_gt(s$parents$frequency[s$parents$polyploid == "X" & s$parents$parents == "T; near C"], 0.5)
+  expect_output(print(s), "Polyploids with polyploid parents")
+})
+
+test_that("a triploid can have three different genomes", {
+  st <- rt("(O:9,((A:1,T_1:1):4,((B:1,T_2:1):2,(C:1,T_3:1):2):2):4);")
+  set.seed(2)
+  tr <- simulate_gene_trees(st, n_loci = 6)
+  # one allele per subgenome
+  tr[] <- lapply(tr, function(t) ape::drop.tip(t, grep("^T_[123]_a2$", t$tip.label)))
+  tips <- lapply(tr, `[[`, "tip.label")
+  sp <- sub("_.*", "", unlist(tips))
+  tab <- allele_table(rep(names(tr), lengths(tips)), unlist(tips), sp, sp, ifelse(sp == "T", 3L, 2L))
+  k <- compare_subgenomes(tr, tab, "O", k = 1:3)
+  expect_true(all(k$saved[2:3] > 2))
+  r <- assign_homoeologs(tr, tab, "O", subgenomes = c(T = 3))
+  expect_setequal(polyploid_origins(r)$closest_diploids, c("A", "B", "C"))
+  expect_error(assign_homoeologs(tr, tab, "O", subgenomes = c(T = 4)), "cannot have more than 3")
+})

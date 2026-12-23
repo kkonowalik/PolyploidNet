@@ -14,6 +14,7 @@
 struct Group {               // the alleles of one accession at one locus
   int locus, unit;
   std::vector<int> al;       // allele indices
+  std::vector<int> known;    // for each: the leaf it is known to belong to, or -1
 };
 
 struct Unit {                // one polyploid
@@ -110,6 +111,9 @@ class Search {
   TreeEval ev;
   std::map<std::vector<int>, std::vector<std::vector<int> > > enum_cache;
   static const int ENUM_MAX = 100;
+  static constexpr double WRONG = 1e6;         // cost of ignoring a known subgenome
+  std::vector<std::vector<std::pair<int, int> > > known;  // per locus: allele, leaf
+  std::vector<char> is_known;                  // leaves with known alleles
 
  public:
   bool best_tree;            // every locus uses the tree that fits best
@@ -130,6 +134,12 @@ class Search {
       by_locus[gt[i].locus].push_back((int)i);
       ver.push_back(opt.unrooted ? rerootings(gt[i]) : std::vector<GeneTree>(1, gt[i]));
     }
+    known.resize(nl); is_known.assign(nsp, 0);
+    for (size_t i = 0; i < groups.size(); i++)
+      for (size_t k = 0; k < groups[i].al.size(); k++) if (groups[i].known[k] >= 0) {
+        known[groups[i].locus].push_back(std::make_pair(groups[i].al[k], groups[i].known[k]));
+        is_known[groups[i].known[k]] = 1;
+      }
   }
 
   static std::vector<GeneTree> rerootings(const GeneTree &g) {
@@ -178,15 +188,25 @@ class Search {
       double e = eval_tree(by_locus[l][i]);
       if (best_tree) x = std::min(x, e); else x += e;
     }
-    return by_locus[l].empty() ? 0 : x;
+    if (by_locus[l].empty()) x = 0;
+    for (size_t k = 0; k < known[l].size(); k++) {
+      const int s = sp[known[l][k].first];
+      if (s >= 0 && s != known[l][k].second) x += WRONG;
+    }
+    return x;
   }
 
   // With best_tree: the gene trees to use for the next species tree.
   std::vector<GeneTree> chosen_trees() {
     std::vector<GeneTree> out;
+    const std::vector<int> given = tree.size() ? std::vector<int>() : used_tree;
     used_tree.assign(by_locus.size(), -1);
     for (size_t l = 0; l < by_locus.size(); l++) {
       if (by_locus[l].empty()) continue;
+      if (l < given.size() && given[l] >= 0) {           // where to start from
+        used_tree[l] = given[l]; out.push_back(gt[given[l]]);
+        continue;
+      }
       int b = by_locus[l][rnd((int)by_locus[l].size())];
       if (tree.size()) {
         double e = eval_tree(b);
@@ -419,6 +439,9 @@ class Search {
       check_interrupt();
       const int u = todo[q].first, lab = todo[q].second;
       const std::vector<int> sp_ok = sp;
+      const double before = score;
+      const std::vector<int> used_ok = used_tree;
+      const SpTree tree_ok = tree;
       double rest = 0;                             // loci without this polyploid
       std::vector<char> mine(by_locus.size(), 0);
       for (size_t g = 0; g < groups.size(); g++) if (groups[g].unit == u) mine[groups[g].locus] = 1;
@@ -451,7 +474,10 @@ class Search {
       for (size_t g = 0; g < groups.size(); g++) assign_group(groups[g], false, -1);
       solve_tree(restarts);
       settle(restarts);
-      improved = true;
+      // the full reassignment can end in another local optimum: only accept
+      // what is really better, or this would never end
+      if (score < before - EPS) improved = true;
+      else { sp = sp_ok; tree = tree_ok; used_tree = used_ok; score = before; use_tree(); }
     }
     return improved;
   }
@@ -507,18 +533,31 @@ class Search {
     }
     use_tree();
     for (size_t g = 0; g < groups.size(); g++) assign_group(groups[g], rnd(3) == 0, -1);
+    if (best_tree && rnd(2) == 0) {
+      // start again from other gene trees at one or two loci
+      for (int i = 1 + rnd(2); i > 0; i--) {
+        const int l = rnd((int)by_locus.size());
+        if (l < (int)used_tree.size() && !by_locus[l].empty()) used_tree[l] = by_locus[l][rnd((int)by_locus[l].size())];
+      }
+      tree = SpTree();
+    }
     score = INFINITY;
   }
 
-  // labels of each unit renumbered by first appearance: same solution, same key
+  // labels of each unit renumbered by first appearance: same solution, same
+  // key; those with known alleles keep their number
   std::vector<int> canonical() const {
     std::vector<int> out = sp, map(nsp, -1), next(units.size(), 0), unit_of(nsp, -1);
     for (size_t u = 0; u < units.size(); u++)
       for (size_t j = 0; j < units[u].labels.size(); j++) unit_of[units[u].labels[j]] = (int)u;
+    for (int s = 0; s < nsp; s++) if (is_known[s]) map[s] = s;
     for (size_t a = 0; a < out.size(); a++) {
       if (out[a] < 0 || unit_of[out[a]] < 0) continue;
       const int u = unit_of[out[a]];
-      if (map[out[a]] < 0) map[out[a]] = units[u].labels[next[u]++];
+      if (map[out[a]] < 0) {
+        while (is_known[units[u].labels[next[u]]]) next[u]++;
+        map[out[a]] = units[u].labels[next[u]++];
+      }
       out[a] = map[out[a]];
     }
     return out;
@@ -527,12 +566,13 @@ class Search {
 
 extern "C" {
 
-// Search. groups: list(locus, unit, alleles); units: list(labels, cap);
+// Search. groups: list(locus, unit, alleles, known leaves); units: list(labels, cap);
 // control: starts, iterations, use_start, exact_max, max_clusters, max_ties,
-// best_tree, number of the first start. Returns list(score, assignments (matrix), start scores, trees
+// best_tree, number of the first start; trees0: with
+// use_start and best_tree, the tree of every locus to begin with. Returns list(score, assignments (matrix), start scores, trees
 // used by every assignment (matrix loci x assignments, 0-based)).
 SEXP C_search(SEXP enc, SEXP sp0, SEXP nsp_, SEXP groups_, SEXP units_, SEXP outgroup,
-              SEXP unrooted, SEXP control) {
+              SEXP unrooted, SEXP control, SEXP trees0) {
   SEXP ans = PROTECT(Rf_allocVector(VECSXP, 4));
   char errmsg[512]; errmsg[0] = 0;
   GetRNGstate();
@@ -549,6 +589,8 @@ SEXP C_search(SEXP enc, SEXP sp0, SEXP nsp_, SEXP groups_, SEXP units_, SEXP out
       gr[i].locus = INTEGER(VECTOR_ELT(g, 0))[0]; gr[i].unit = INTEGER(VECTOR_ELT(g, 1))[0];
       SEXP a = VECTOR_ELT(g, 2);
       gr[i].al.assign(INTEGER(a), INTEGER(a) + Rf_length(a));
+      SEXP f = VECTOR_ELT(g, 3);
+      gr[i].known.assign(INTEGER(f), INTEGER(f) + Rf_length(f));
     }
     std::vector<Unit> un(Rf_length(units_));
     for (size_t i = 0; i < un.size(); i++) {
@@ -564,6 +606,7 @@ SEXP C_search(SEXP enc, SEXP sp0, SEXP nsp_, SEXP groups_, SEXP units_, SEXP out
     const size_t max_ties = (size_t)ctl[5];
     for (int s = 0; s < ctl[0]; s++) {
       Search S(gt, gr, un, nsp, o, start, ctl[6] != 0);
+      if (s == 0 && ctl[2]) S.used_tree.assign(INTEGER(trees0), INTEGER(trees0) + Rf_length(trees0));
       if (s == 0 && ctl[2]) { S.solve_tree(10); S.settle(3); }
       else S.init(s + ctl[7] == 1);
       while (S.relocate(3)) {}

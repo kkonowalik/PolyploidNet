@@ -8,7 +8,8 @@ read_allele_table(file, encoding = NULL)
 }
 \arguments{
 \item{file}{CSV with columns \code{locus}, \code{allele}, \code{accession}, \code{species},
-\code{ploidy} (and optionally \code{note}). \code{ploidy} must be a whole number (or
+\code{ploidy} (and optionally \code{subgenome}, see \code{\link[=assign_homoeologs]{assign_homoeologs()}}, and
+\code{note}). \code{ploidy} must be a whole number (or
 empty).}
 
 \item{encoding}{Only used when the file is not valid UTF-8: the encoding it

@@ -57,10 +57,13 @@ method). For support values see \code{\link[=homoeolog_support]{homoeolog_suppor
 and reports the number; \code{"all"} follows all of them (up to \code{max_ties}) to
 the final MUL tree and keeps the best.}
 
-\item{subgenomes}{Optional named integer vector: a smaller number of
-subgenomes than ploidy / 2 for some polyploids, e.g. \code{c(Lac22x = 4)}, for
-high polyploids in which several genomes come from the same parent. A
-subgenome may then hold more than two alleles per locus. Uses the search
+\item{subgenomes}{Optional named integer vector: another number of
+subgenomes than ploidy / 2 for some polyploids. A smaller one, e.g.
+\code{c(Lac22x = 4)}, is for high polyploids in which several genomes come from
+the same parent; a subgenome may then hold more than two alleles per
+locus. A larger one (at most the ploidy) is for crosses between ploidies,
+in which some genomes are present only once: a triploid with the genomes
+ABC needs three subgenomes, a hexaploid AABBCD four. Uses the search
 method.}
 
 \item{pool_accessions}{If \code{TRUE}, polyploid accessions with the same
@@ -140,6 +143,18 @@ polyploids are first analysed one by one and then improved together
 candidates and none of the search-only options is set, otherwise
 \code{"search"}.
 }
+}
+
+\section{Known subgenomes}{
+
+Sometimes other data already show which alleles belong to the same
+subgenome: a phased genome assembly, subgenome-specific repeats or k-mers,
+in-situ hybridisation, or linkage. Add a column \code{subgenome} to the allele
+table with any name (e.g. \code{"A"}, \code{"B"}) for these alleles and leave the others
+empty (\code{NA}). Alleles of a polyploid with the same name are then kept in the
+same subgenome at all loci, and alleles with different names in different
+ones; the first name in the table becomes subgenome 1. This uses the search
+method.
 }
 
 \section{Engines}{

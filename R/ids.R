@@ -41,16 +41,17 @@ make_ids <- function(alleles, subgenomes = NULL, pool = FALSE) {
     full <- n_subgenomes(pl)
     p <- full
     if (name[r] %in% names(subgenomes)) p <- as.integer(subgenomes[[name[r]]])
-    if (p > full) {
-      stop("`subgenomes`: ", name[r], " (", pl, "x) cannot have more than ", full,
+    if (p > pl) {
+      stop("`subgenomes`: ", name[r], " (", pl, "x) cannot have more than ", pl,
            " subgenomes.", call. = FALSE)
     }
     # with fewer subgenomes than pairs, one may hold what the others leave
-    cap <- if (p == full) 2L else as.integer(2L * full - 2L * (p - 1L))
+    cap <- if (p >= full) 2L else as.integer(2L * full - 2L * (p - 1L))
     sid <- tab$species_id[r]
     lab <- c(lab, stats::setNames(paste0(name[r], "_", seq_len(p)), pseudo(sid, seq_len(p))))
     units[[length(units) + 1L]] <- list(name = name[r], sid = sid, ploidy = pl, p = p, cap = cap)
   }
+  tab$known <- known_subgenomes(tab, units)
   unknown <- setdiff(names(subgenomes), vapply(units, `[[`, "", "name"))
   if (length(unknown)) {
     stop("`subgenomes` names no polyploid of the allele table: ", paste(unknown, collapse = ", "),
@@ -62,6 +63,29 @@ make_ids <- function(alleles, subgenomes = NULL, pool = FALSE) {
          paste(unique(sp[duplicated(sp)]), collapse = ", "), call. = FALSE)
   }
   list(table = tab, pseudo = pseudo, labels = lab, units = units)
+}
+
+# Number of the subgenome of every allele whose subgenome is known (column
+# `subgenome`): the names used for a polyploid are numbered as they appear.
+known_subgenomes <- function(tab, units) {
+  out <- rep(NA_integer_, nrow(tab))
+  if (is.null(tab$subgenome)) return(out)
+  s <- trimws(as.character(tab$subgenome)); s[!nzchar(s)] <- NA
+  for (u in units) {
+    w <- which(tab$species_id == u$sid & !is.na(s))
+    if (!length(w)) next
+    out[w] <- match(s[w], unique(s[w]))
+    if (max(out[w]) > u$p) {
+      stop(u$name, " has ", max(out[w]), " different values in the column `subgenome`, but only ", u$p,
+           " subgenomes.", call. = FALSE)
+    }
+    n <- table(paste0(tab$accession[w], ", locus ", tab$locus[w], ", subgenome ", s[w]))
+    if (any(n > u$cap)) {
+      stop("too many alleles in one subgenome (column `subgenome`; at most ", u$cap, "): ",
+           names(n)[n > u$cap][1L], call. = FALSE)
+    }
+  }
+  out
 }
 
 # Number of subgenomes: one per two chromosome sets; an odd one counts as one.

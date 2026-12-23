@@ -240,3 +240,114 @@ test_that("run counts are formatted without Inf", {
   expect_match(format_run_count(6^30), "e\\+23$")
   expect_equal(format_run_count(Inf), "far too many")
 })
+
+test_that("known subgenomes are respected", {
+  ref <- assign_homoeologs(ex$trees, ex$alleles, "O", method = "search")
+  side <- function(r) {                       # subgenome of every allele of T
+    x <- long_pairings(r$pairings)
+    stats::setNames(x$subgenome, paste(x$locus, x$allele))
+  }
+  s <- side(ref)
+  a <- ex$alleles
+  key <- paste(a$locus, a$allele)
+  # part of the true subgenomes, under other names: nothing changes
+  a$subgenome <- NA
+  w <- which(a$accession == "T" & a$locus %in% c("g1", "g2"))
+  a$subgenome[w] <- c("south", "north")[s[key[w]]]
+  r <- assign_homoeologs(ex$trees, a, "O")
+  expect_equal(r$settings$method, "search")
+  expect_equal(r$extra_lineages, 33)
+  expect_equal(side(r)[key[w]] == side(r)[key[w[1]]], s[key[w]] == s[key[w[1]]])
+  # a wrong claim is respected too, and costs extra lineages
+  b <- a; g1 <- which(a$accession == "T" & a$locus == "g1")
+  b$subgenome <- NA
+  b$subgenome[g1[c(match(1, s[key[g1]]), match(2, s[key[g1]]))]] <- "same"
+  for (cores in 1:2) {
+    r <- assign_homoeologs(ex$trees, b, "O", cores = cores)
+    k <- which(!is.na(b$subgenome))
+    expect_equal(unname(side(r)[key[k]]), c(1L, 1L))
+    expect_gt(r$extra_lineages, 33)
+  }
+  # errors
+  expect_error(assign_homoeologs(ex$trees, b, "O", method = "permutation"), "known subgenomes")
+  b$subgenome[g1] <- "same"
+  expect_error(assign_homoeologs(ex$trees, b, "O"), "too many alleles in one subgenome")
+  b$subgenome[g1] <- c("a", "b", "c", "c")
+  expect_error(assign_homoeologs(ex$trees, b, "O"), "only 2 subgenomes")
+  # other functions
+  expect_equal(compare_subgenomes(ex$trees, a, "O", starts = 2, iterations = 2)$subgenomes, 2L)
+  sup <- homoeolog_support(ex$trees, a, "O", replicates = 3, starts = 2, iterations = 2)
+  expect_equal(sup$replicates, 3)
+  # the column survives a CSV file
+  f <- tempfile(fileext = ".csv"); utils::write.csv(a, f, row.names = FALSE, na = "")
+  expect_equal(read_allele_table(f)$subgenome, a$subgenome)
+})
+
+test_that("known subgenomes are respected at high ploidy", {
+  d <- simulated_data("(O:9,((A:1,(T_1:0.5,T_2:0.5):0.5):3,(B:1,(T_3:0.5,(T_4:0.2,T_5:0.2):0.3):0.5):3):4);", 4, 10L)
+  a <- d$alleles
+  t3 <- grepl("^T_3_", a$allele); t1 <- grepl("^T_1_", a$allele)
+  a$subgenome <- ifelse(t3, "x", ifelse(t1, "y", NA))
+  r <- assign_homoeologs(d$trees, a, "O", starts = 3, iterations = 3)
+  p <- long_pairings(r$pairings)
+  of <- function(w) unique(p$subgenome[p$allele %in% a$allele[w]])
+  expect_length(of(t3), 1L); expect_length(of(t1), 1L)
+  expect_false(of(t3) == of(t1))
+  expect_true(all(table(p$locus, p$subgenome) <= 2))
+})
+
+# Two octoploids on random gene trees. With this seed the search ran forever
+# when it accepted moves that did not lower the score.
+test_that("the search ends on conflicting data", {
+  set.seed(17); g <- list(); d <- NULL
+  for (l in paste0("L", 1:4)) {
+    al <- c("O", "A", "B", "C", paste0("P1_", 1:sample(4:8, 1)), paste0("P2_", 1:sample(4:8, 1)))
+    t <- ape::rtree(length(al)); t$tip.label <- sample(al)
+    t$edge.length[t$edge[, 2] > length(al) & stats::runif(nrow(t$edge)) < .2] <- 0
+    t <- ape::di2multi(t, 1e-8); t$edge.length <- NULL; g[[l]] <- t
+    a <- sub("_.*", "", al)
+    d <- rbind(d, allele_table(l, al, a, a, ifelse(grepl("P", a), 8L, 2L)))
+  }
+  class(g) <- "multiPhylo"
+  r <- suppressWarnings(assign_homoeologs(g, d, "O", method = "search"))
+  expect_lte(r$extra_lineages, 40)
+})
+
+test_that("ties = \"all\" works if the solutions use different numbers of subgenomes", {
+  t <- ape::read.tree(text = "(O,(B,(A,(T_1,T_2))));")
+  g <- structure(list(L1 = t, L2 = t), class = "multiPhylo")
+  tab <- table_for(g, 4L)
+  for (m in c("permutation", "search")) {
+    r <- assign_homoeologs(g, tab, "O", ties = "all", method = m)
+    expect_equal(r$extra_lineages, 0)
+    expect_setequal(r$consensus_tree$tip.label, r$mul_tree$tip.label)
+  }
+})
+
+test_that("few alleles of a high polyploid do not take long", {
+  t <- ape::read.tree(text = "(O,((B,T_2),(A,T_1)));")
+  g <- structure(list(L1 = t, L2 = t, L3 = t), class = "multiPhylo")
+  time <- system.time(r <- assign_homoeologs(g, table_for(g, 22L), "O"))[["elapsed"]]
+  expect_equal(r$extra_lineages, 0)
+  expect_equal(r$settings$method, "permutation")
+  expect_lt(time, 20)
+})
+
+test_that("many ties of several polyploids do not fill the memory", {
+  tips <- c("O", "A", "B", paste0(rep(paste0("P", 1:5), each = 4), "_", 1:4))
+  t <- ape::read.tree(text = paste0("(O,(", paste(tips[-1], collapse = ","), "));"))
+  g <- structure(stats::setNames(rep(list(t), 4), paste0("L", 1:4)), class = "multiPhylo")
+  a <- sub("_.*", "", tips)
+  tab <- do.call(rbind, lapply(names(g), function(l) allele_table(l, tips, a, a, ifelse(grepl("P", a), 4L, 2L))))
+  r <- assign_homoeologs(g, tab, "O", ties = "all", max_ties = 5, method = "permutation")
+  expect_match(r$notes, "Only 5 of the .* combinations", all = FALSE)
+})
+
+test_that("the result does not depend on the random number generator in use", {
+  old <- RNGkind(); on.exit(suppressWarnings(do.call(RNGkind, as.list(old))))
+  a <- assign_homoeologs(ex$trees, ex$alleles, "O", method = "search", starts = 2, iterations = 2)
+  RNGkind("L'Ecuyer-CMRG")
+  b <- assign_homoeologs(ex$trees, ex$alleles, "O", method = "search", starts = 2, iterations = 2)
+  expect_equal(RNGkind()[1], "L'Ecuyer-CMRG")
+  expect_equal(a$pairings, b$pairings)
+})

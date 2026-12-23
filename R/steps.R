@@ -87,18 +87,17 @@ run_step1 <- function(pl, ctx) {
 # `assigned`: the best assignment(s), each a list per locus of p allele sets.
 run_step2 <- function(pl, kept, ctx) {
   L <- pl$s2_loci; k <- length(L); p <- pl$p
-  perms <- subgenome_permutations(p)
-  digits <- apply(perms, 1L, paste, collapse = if (p > 9L) "-" else "")
   all_ties <- ctx$opt$ties == "all"
   # options per locus: every distinct order of the pairs of every kept split;
   # at the first locus the order is fixed
   opts <- lapply(seq_len(k), function(li) {
     out <- list(); lab <- character()
     for (part in kept[[L[li]]]) {
-      rows <- if (li == 1L) 1L else distinct_assignments(part, perms)
-      out <- c(out, lapply(rows, function(r) part[perms[r, ]]))
+      perms <- if (li == 1L) matrix(seq_len(p), 1L) else subgenome_permutations(p, which(lengths(part) == 0L))
+      out <- c(out, lapply(seq_len(nrow(perms)), function(r) part[perms[r, ]]))
       cand <- attr(part, "candidate")
-      lab <- c(lab, paste0(if (all_ties && !is.null(cand)) paste0(cand, "|"), digits[rows]))
+      lab <- c(lab, paste0(if (all_ties && !is.null(cand)) paste0(cand, "|"),
+                           apply(perms, 1L, paste, collapse = if (p > 9L) "-" else "")))
     }
     list(sets = out, labels = lab)
   })
@@ -109,10 +108,9 @@ run_step2 <- function(pl, kept, ctx) {
          format(ctx$opt$max_runs, scientific = FALSE), ". Use method = \"search\" or ties = \"first\".",
          call. = FALSE)
   }
-  # expand.grid varies its first column fastest: the second locus varies
-  # fastest, as in MATLAB's step6_allele_combination_two.m
-  combo <- as.matrix(expand.grid(lapply(n_opt, seq_len), KEEP.OUT.ATTRS = FALSE))
-  dimnames(combo) <- NULL
+  # the second locus varies fastest (the first one is fixed), as in MATLAB's
+  # step6_allele_combination_two.m
+  combo <- first_combinations(n_opt, Inf)
   combo <- drop_label_twins(combo, opts)
   score <- ctx$score_step2(pl, L, opts, combo)
   tied <- which(score <= min(score) + EPS)
@@ -164,12 +162,11 @@ drop_label_twins <- function(combo, opts) {
 # list of equally good assignments (list per locus of p allele sets).
 finish <- function(assigned, ctx) {
   n <- lengths(assigned)
-  grid <- as.matrix(expand.grid(lapply(n, seq_len), KEEP.OUT.ATTRS = FALSE))
+  grid <- first_combinations(n, ctx$opt$max_ties)
   notes <- character()
-  if (nrow(grid) > ctx$opt$max_ties) {
-    notes <- paste0("Only ", ctx$opt$max_ties, " of the ", nrow(grid), " combinations of equally ",
+  if (prod(n) > nrow(grid)) {
+    notes <- paste0("Only ", nrow(grid), " of the ", format_run_count(prod(n)), " combinations of equally ",
                     "good assignments were followed (max_ties).")
-    grid <- grid[seq_len(ctx$opt$max_ties), , drop = FALSE]
   }
   runs <- lapply(seq_len(nrow(grid)), function(r) {
     ctx$final_tree(lapply(seq_along(assigned), function(q) assigned[[q]][[grid[r, q]]]))
@@ -256,7 +253,11 @@ clades <- function(tree) {
   lapply(ape::prop.part(tree)[-1L], function(i) sort(tree$tip.label[i]))
 }
 
+# Strict consensus of the trees that have the same tips as the first one (a
+# subgenome without any allele is not in the tree).
 strict_consensus <- function(trees) {
+  tips <- trees[[1L]]$tip.label
+  trees <- trees[vapply(trees, function(t) setequal(t$tip.label, tips), TRUE)]
   if (length(trees) == 1L) return(trees[[1L]])
   ct <- ape::consensus(trees, p = 1, rooted = TRUE)
   ct$node.label <- NULL

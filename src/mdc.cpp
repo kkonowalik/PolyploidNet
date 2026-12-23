@@ -634,7 +634,7 @@ std::string newick(const SpTree &t, const std::vector<double> *len) {
     else if (k == 1) { s += ","; st.push_back(Frame{t.right[v], 0}); continue; }
     else s += ")";
     if (len != NULL && v != t.root) {
-      char buf[64]; std::snprintf(buf, sizeof(buf), ":%.10g", (*len)[v]); s += buf;
+      char buf[64]; std::snprintf(buf, sizeof(buf), ":%.17g", (*len)[v]); s += buf;
     }
     st.pop_back();
   }

@@ -145,6 +145,5 @@ double mdc_score(const std::vector<GeneTree> &gt, const int *sp, int nsp,
                  const SpTree &st, bool unrooted, std::vector<double> *per_branch);
 
 std::string newick(const SpTree &t, const std::vector<double> *len);
-SpTree sptree_from_R(SEXP parent, SEXP species);
 
 #endif

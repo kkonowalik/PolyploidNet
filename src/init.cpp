@@ -5,14 +5,14 @@ extern "C" {
 SEXP C_mdc(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_mdc_batch(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_cluster_cost(SEXP, SEXP, SEXP, SEXP, SEXP);
-SEXP C_search(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+SEXP C_search(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_eval_tree(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 
 static const R_CallMethodDef calls[] = {
   {"C_mdc", (DL_FUNC) &C_mdc, 7},
   {"C_mdc_batch", (DL_FUNC) &C_mdc_batch, 6},
   {"C_cluster_cost", (DL_FUNC) &C_cluster_cost, 5},
-  {"C_search", (DL_FUNC) &C_search, 8},
+  {"C_search", (DL_FUNC) &C_search, 9},
   {"C_eval_tree", (DL_FUNC) &C_eval_tree, 7},
   {NULL, NULL, 0}
 };

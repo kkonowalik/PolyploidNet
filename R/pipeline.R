@@ -25,6 +25,16 @@
 #'   candidates and none of the search-only options is set, otherwise
 #'   `"search"`.
 #'
+#' @section Known subgenomes:
+#' Sometimes other data already show which alleles belong to the same
+#' subgenome: a phased genome assembly, subgenome-specific repeats or k-mers,
+#' in-situ hybridisation, or linkage. Add a column `subgenome` to the allele
+#' table with any name (e.g. `"A"`, `"B"`) for these alleles and leave the others
+#' empty (`NA`). Alleles of a polyploid with the same name are then kept in the
+#' same subgenome at all loci, and alleles with different names in different
+#' ones; the first name in the table becomes subgenome 1. This uses the search
+#' method.
+#'
 #' @section Engines:
 #' `"native"` (default) is the MDC search built into this package; it needs
 #' neither Java nor PhyloNet. It counts extra lineages exactly as PhyloNet
@@ -74,10 +84,13 @@
 #' @param ties `"first"` keeps the first of several equally good assignments
 #'   and reports the number; `"all"` follows all of them (up to `max_ties`) to
 #'   the final MUL tree and keeps the best.
-#' @param subgenomes Optional named integer vector: a smaller number of
-#'   subgenomes than ploidy / 2 for some polyploids, e.g. `c(Lac22x = 4)`, for
-#'   high polyploids in which several genomes come from the same parent. A
-#'   subgenome may then hold more than two alleles per locus. Uses the search
+#' @param subgenomes Optional named integer vector: another number of
+#'   subgenomes than ploidy / 2 for some polyploids. A smaller one, e.g.
+#'   `c(Lac22x = 4)`, is for high polyploids in which several genomes come from
+#'   the same parent; a subgenome may then hold more than two alleles per
+#'   locus. A larger one (at most the ploidy) is for crosses between ploidies,
+#'   in which some genomes are present only once: a triploid with the genomes
+#'   ABC needs three subgenomes, a hexaploid AABBCD four. Uses the search
 #'   method.
 #' @param pool_accessions If `TRUE`, polyploid accessions with the same
 #'   `species` in the allele table are analysed together and share their
@@ -158,6 +171,7 @@ run_assignment <- function(trees, alleles, outgroup, opt, cl = NULL, weights = N
   search_only <- c(
     if (opt$pool_accessions) "pool_accessions = TRUE",
     if (length(opt$subgenomes)) "subgenomes",
+    if (!all(is.na(ctx$tab$known))) "known subgenomes (column `subgenome` of the allele table)",
     if (ctx$sets == "best") "sets = \"best\"")
   if (opt$engine == "phylonet") {
     no <- c(if (opt$method == "search") "method = \"search\"", search_only,
@@ -200,6 +214,7 @@ run_assignment <- function(trees, alleles, outgroup, opt, cl = NULL, weights = N
          ties = opt$ties, refine = opt$refine, outgroup = outgroup,
          n_subgenomes = stats::setNames(vapply(ctx$plans, `[[`, 1L, "p"),
                                         vapply(ctx$plans, `[[`, "", "name")),
+         ploidy = stats::setNames(vapply(ctx$plans, `[[`, 1L, "ploidy"), vapply(ctx$plans, `[[`, "", "name")),
          options = opt[c("sets", "subgenomes", "pool_accessions", "starts", "iterations", "max_ties")]),
     if (opt$method == "search") list(starts = opt$starts, iterations = opt$iterations),
     if (opt$engine == "phylonet") list(command = ctx$cmd, branch_lengths = opt$branch_lengths,
@@ -258,13 +273,16 @@ local_seed <- function(seed, frame = parent.frame()) {
   if (is.null(seed)) return(invisible())
   env <- globalenv()
   old <- if (exists(".Random.seed", env, inherits = FALSE)) get(".Random.seed", env) else NULL
+  kind <- RNGkind()
   restore <- function() {
     if (is.null(old)) {
+      suppressWarnings(RNGkind(kind[1L], kind[2L], kind[3L]))
       if (exists(".Random.seed", env, inherits = FALSE)) rm(".Random.seed", envir = env)
     } else assign(".Random.seed", old, envir = env)
   }
   do.call(on.exit, list(as.call(list(restore)), add = TRUE), envir = frame)
-  set.seed(seed)
+  # R's default generator, whatever the user has chosen
+  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 }
 
 format_run_count <- function(n) {

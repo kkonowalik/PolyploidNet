@@ -51,6 +51,8 @@
 #'     ... parents (1: autopolyploid; see [polyploid_origins()]);
 #'   * `closest`: how often each diploid species (or group) is the closest one
 #'     to each subgenome;
+#'   * `parents`: how often each combination of parents was found, polyploid
+#'     parents included (see [polyploid_parents()]);
 #'   * `mul_tree`: the MUL tree of the reference with the proportion of
 #'     replicates in which each clade was found as node labels;
 #'   * `consensus`: majority-rule consensus of the MUL trees of the replicates,
@@ -243,6 +245,18 @@ summarise_support <- function(runs, reference, type) {
     closest <- rbind(closest, near[order(match(near$subgenome, paste0(p, "_", seq_len(n_sub[[p]]))), -near$frequency), ])
   }
   if (!is.null(closest)) rownames(closest) <- NULL
+  # parents, counted in the replicates that have all species of the reference
+  pl <- reference$settings$ploidy
+  ok <- which(has(reference$mul_tree$tip.label))
+  parents <- NULL
+  if (length(ok) && !is.null(pl)) {
+    tx <- lapply(trees[ok], function(t) parents_text(parents_table(t, n_sub, pl)))
+    parents <- data.frame(polyploid = unlist(lapply(tx, names)), parents = unlist(tx), frequency = rep(wt[ok], lengths(tx)))
+    parents <- stats::aggregate(parents["frequency"], parents[c("polyploid", "parents")], sum)
+    parents$frequency <- parents$frequency / length(unique(rep_of[ok]))
+    parents <- parents[order(match(parents$polyploid, polys), -parents$frequency), ]
+    rownames(parents) <- NULL
+  }
   # clade frequencies; a clade of the reference counts for the replicates that
   # have all its tips
   tree_cl <- lapply(trees, function(t) vapply(clades(t), paste, "", collapse = "\r"))
@@ -259,7 +273,7 @@ summarise_support <- function(runs, reference, type) {
     f <- f[f > 0.5 + EPS]
     tree_from_clades(tips, strsplit(names(f), "\r", fixed = TRUE), format_freq(as.numeric(f)))
   }
-  structure(list(membership = membership, origins = origins, closest = closest, mul_tree = ref_tree,
+  structure(list(membership = membership, origins = origins, closest = closest, parents = parents, mul_tree = ref_tree,
                  consensus = consensus, scores = vapply(runs, `[[`, 0, "extra_lineages"),
                  trees = structure(trees[!duplicated(rep_of)], class = "multiPhylo"), reference = reference, type = type, replicates = length(runs)),
             class = "homoeolog_support")
@@ -312,6 +326,15 @@ print.homoeolog_support <- function(x, ...) {
                                                              sprintf("%.0f%%", 100 * s$frequency), collapse = "; ")),
           "\n", sep = "")
     }
+  }
+  pt <- x$parents
+  ref <- if (!is.null(pt)) polyploid_parents(x$reference)
+  ref <- ref[ref$polyploid %in% ref$polyploid[ref$type == "polyploid"], , drop = FALSE]
+  if (!is.null(ref) && nrow(ref)) {
+    tx <- parents_text(ref)
+    f <- pt$frequency[match(paste(names(tx), tx, sep = "\r"), paste(pt$polyploid, pt$parents, sep = "\r"))]
+    cat("\nPolyploids with polyploid parents:\n")
+    cat(paste0("  ", names(tx), ": ", tx, " ", sprintf("%.0f%%", 100 * ifelse(is.na(f), 0, f)), "\n"), sep = "")
   }
   cat("\nMUL tree with clade support:\n", newick_text(x$mul_tree), "\n", sep = "")
   invisible(x)
