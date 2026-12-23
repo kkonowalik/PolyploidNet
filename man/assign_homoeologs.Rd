@@ -8,75 +8,180 @@ assign_homoeologs(
   trees,
   alleles,
   outgroup,
+  method = c("auto", "permutation", "search"),
+  engine = c("native", "phylonet"),
+  gene_trees = c("rooted", "unrooted"),
+  sets = c("average", "best"),
+  ties = c("first", "all"),
+  subgenomes = NULL,
+  pool_accessions = FALSE,
+  refine = NULL,
+  starts = 10L,
+  iterations = 20L,
+  max_runs = 1e+05,
+  max_ties = 100L,
+  cores = 1L,
+  seed = 1L,
   branch_lengths = FALSE,
   jar = NULL,
-  max_runs = 1e+05,
   workdir = tempfile("polyploidnet_"),
   keep_files = FALSE
 )
 }
 \arguments{
-\item{trees}{Gene trees (anything accepted by \code{\link[=read_gene_trees]{read_gene_trees()}}).}
+\item{trees}{Gene trees, one per locus (anything accepted by
+\code{\link[=read_gene_trees]{read_gene_trees()}}), or several per locus as a \code{\link[=tree_sets]{tree_sets()}} object (see
+\code{sets}).}
 
-\item{alleles}{An \code{\link[=allele_table]{allele_table()}} describing every tip.}
+\item{alleles}{An \code{\link[=allele_table]{allele_table()}} describing every tip. Ploidies above 2
+are polyploids. An odd ploidy is treated like the next even one with one
+allele missing: a triploid has two subgenomes, one of which has a single
+allele per locus.}
 
-\item{outgroup}{Diploid species name(s) to root the MUL tree on. If they
-are not monophyletic in the MUL tree, a warning is given and the tree is
-rooted on the first one instead; if that fails too, it keeps PhyloNet's
-rooting. \code{extra_lineages} is the score of the returned tree either way.}
+\item{outgroup}{Diploid species name(s) used to root the MUL tree. Several
+names are forced to be a clade by the built-in engine.}
 
-\item{branch_lengths}{Use the gene-tree branch lengths
+\item{method, engine}{See the sections below.}
+
+\item{gene_trees}{\code{"rooted"}: use the roots of the gene trees (see
+\code{\link[=root_gene_trees]{root_gene_trees()}}). \code{"unrooted"}: ignore them; every gene tree gets the
+root that fits the species tree best (built-in engine only).}
+
+\item{sets}{With several trees per locus: \code{"average"} minimises the mean
+number of extra lineages over the trees of each locus (suited to
+posterior samples); \code{"best"} lets every locus use whichever of its trees
+fits best (suited to equally parsimonious trees; uses the search
+method). For support values see \code{\link[=homoeolog_support]{homoeolog_support()}}.}
+
+\item{ties}{\code{"first"} keeps the first of several equally good assignments
+and reports the number; \code{"all"} follows all of them (up to \code{max_ties}) to
+the final MUL tree and keeps the best.}
+
+\item{subgenomes}{Optional named integer vector: a smaller number of
+subgenomes than ploidy / 2 for some polyploids, e.g. \code{c(Lac22x = 4)}, for
+high polyploids in which several genomes come from the same parent. A
+subgenome may then hold more than two alleles per locus. Uses the search
+method.}
+
+\item{pool_accessions}{If \code{TRUE}, polyploid accessions with the same
+\code{species} in the allele table are analysed together and share their
+subgenomes, \verb{<species>_1 ...}. Uses the search method. By default every
+polyploid accession is analysed on its own and its \code{species} is ignored.}
+
+\item{refine}{Improve the assignments of all polyploids together on the
+full tree? Default: only for the search method.}
+
+\item{starts, iterations}{Search effort: number of independent starts, and
+of random changes tried after each.}
+
+\item{max_runs}{Largest number of candidates (steps 1 and 2) for the
+permutation method.}
+
+\item{max_ties}{Largest number of equally good assignments kept.}
+
+\item{cores}{Number of processor cores.}
+
+\item{seed}{Random seed of the search; the result is reproducible. The
+state of R's random number generator is not changed. \code{NULL}: use it.}
+
+\item{branch_lengths}{PhyloNet engine only: use the gene-tree branch lengths
 (\code{Infer_ST_MDC_Time}); every tree must have them.}
 
-\item{jar}{PhyloNet jar (see \code{\link[=phylonet_jar]{phylonet_jar()}}).}
-
-\item{max_runs}{Stop before any Java call if steps 1 and 2 need more
-PhyloNet runs than this (step 2 counts distinct assignments; where the
-step-1 choice decides how many pairs are empty, the largest count).}
-
-\item{workdir}{Folder for the NEXUS files.}
-
-\item{keep_files}{Keep the files in \code{workdir}.}
+\item{jar, workdir, keep_files}{PhyloNet engine only: the jar (see
+\code{\link[=phylonet_jar]{phylonet_jar()}}), the folder for the NEXUS files, and whether to keep
+them.}
 }
 \value{
-An object of class \code{polyploid_mdc}: \code{pairings}, \code{step1}, \code{step2},
-\code{ties}, \code{mul_tree} (rooted \code{phylo}; branch lengths are PhyloNet's
-per-branch extra-lineage counts for this rooting), \code{extra_lineages} (the
-score of \code{mul_tree}), \code{phylonet_extra_lineages} (PhyloNet's score for its
-own rooting of the same tree), \code{notes} (character) and \code{settings}. With
-\code{branch_lengths = TRUE} the rooted tree cannot be rescored by the same
-criterion: both scores are PhyloNet's and a note says so. If the rescore
-fails, or with \code{branch_lengths = TRUE}, the branch lengths are PhyloNet's
-own-rooting counts carried over to the returned rooting.
+An object of class \code{polyploid_mdc}, a list with
+\itemize{
+\item \code{pairings}: the alleles of every subgenome per accession and locus;
+\item \code{step1}, \code{step2}: every candidate of the permutation method with its
+score (empty data frames for the search method);
+\item \code{search}: for the search method, one row per polyploid: best score,
+number of starts, how many of them reached the best score, and the
+number of different equally good assignments (\code{NULL} otherwise). If only
+few starts reach the best score, increase \code{starts} and \code{iterations};
+\item \code{ties}: where several candidates were equally good;
+\item \code{mul_tree}: the rooted MUL tree; its branch lengths are the extra
+lineages of each branch;
+\item \code{equal_trees}, \code{consensus_tree}: all equally good MUL trees that were
+found (at most 100 per assignment) and their strict consensus;
+\item \code{extra_lineages}: the score of \code{mul_tree};
+\item \code{phylonet_extra_lineages} (PhyloNet engine only): PhyloNet's score for
+its own rooting of the same tree;
+\item \code{notes} and \code{settings}.
+}
 }
 \description{
-Reimplements the permutation / minimising-deep-coalescences method of
-Oberprieler et al. (2017). For each polyploid accession (ploidy > 2, in
-table order), the other polyploids are pruned from the gene trees. Step 1
-chooses, at every locus with at least two alleles, the split of the alleles
-into pairs with the fewest extra lineages (PhyloNet \code{Infer_ST_MDC} on that
-locus). Step 2 tries every assignment of those pairs to the pseudo-diploid
-subgenomes \verb{<accession>_1 ... <accession>_p} across loci (the first locus is
-fixed) and keeps the one with the fewest extra lineages over all loci.
-Assignments that differ only by where the empty pairs go (a locus with
-fewer alleles than the ploidy) are the same mapping and are run once. A
-final run on the unpruned trees with every polyploid's chosen assignment
-gives the MUL tree, which is rooted on the outgroup and scored again
-(PhyloNet \code{DeepCoalCount_tree}), because the score depends on the root.
+For every polyploid, finds the assignment of its alleles to pseudo-diploid
+subgenomes \verb{<accession>_1 ... <accession>_p} (p = ploidy / 2) that needs the
+fewest extra lineages (deep coalescences) on the best species tree, and
+builds the multilabelled (MUL) species tree of all taxa and subgenomes.
 }
-\details{
-A locus where pruning the other polyploids leaves fewer than two tips is
-left out of that polyploid's steps 1 and 2; a lone allele of the polyploid
-there goes to its first subgenome untested. Both are reported in \code{notes}.
+\section{Methods}{
 
-Ties are broken in the same order as the original MATLAB scripts (the
-first optimum is kept) and are recorded in \code{ties}. In step 1 the
-candidates of a locus are run in the sorted (C locale) order of their
-mapping strings (\code{step1$mapping}), because MATLAB sorts the command lines
-with \code{unique()}. In step 2 the loci are taken in MATLAB's order: loci with
-at least two alleles of the polyploid, then loci with one allele, each in
-gene-tree order. The first of these is fixed, the second varies fastest,
-and the permutations come identity first, then lexicographic.
-\code{step2$assignment} gives the permutation of every other locus in that
-order (e.g. \code{"g2=21;g3=12"}: at g2 subgenome 1 gets pair 2).
+\itemize{
+\item \code{"permutation"} is the published method (Oberprieler et al. 2017). Each
+polyploid is analysed with the diploids only. Step 1 chooses, at every
+locus with at least two alleles, the split of the alleles into pairs with
+the fewest extra lineages. Step 2 tries every way of matching those pairs
+across loci. The number of candidates in step 2 is \verb{(p!)^(loci - 1)}, so
+this is feasible up to hexaploids or octoploids with few loci.
+\item \code{"search"} looks for the best assignment directly. For a fixed tree the
+best assignment can be found for each locus on its own, so the search
+alternates between the assignment and the tree, tries every other position
+of every subgenome in the tree, and repeats this from several starting
+points and after random changes. It considers pairs and their matching
+across loci together, so it can find better solutions than the two
+separate steps, and it works for high ploidies (22x takes seconds). The
+polyploids are first analysed one by one and then improved together
+(\code{refine}).
+\item \code{"auto"} (default) uses \code{"permutation"} if it needs at most \code{max_runs}
+candidates and none of the search-only options is set, otherwise
+\code{"search"}.
+}
+}
+
+\section{Engines}{
+
+\code{"native"} (default) is the MDC search built into this package; it needs
+neither Java nor PhyloNet. It counts extra lineages exactly as PhyloNet
+does, but searches more thoroughly: up to 12 taxa (16 for the final tree)
+it finds the optimum with certainty, above that by a heuristic with
+restarts. The outgroup is kept at the root during the search, so a score
+can be higher than PhyloNet's, whose best tree may be rooted elsewhere.
+\code{"phylonet"} runs PhyloNet's \code{Infer_ST_MDC}, as the original scripts did,
+and reproduces the published results; its default search often misses the
+best tree when there are more than about ten taxa or polytomies. It
+supports the permutation method only.
+}
+
+\section{Details of the permutation method}{
+
+Assignments that differ only by where the empty pairs go (a locus with
+fewer alleles than the ploidy) are the same and are tried once. Ties are
+broken in the order of the original MATLAB scripts: in step 1 the
+candidates of a locus are sorted by their mapping strings (C locale), and
+in step 2 the loci with at least two alleles come first, then those with
+one; the first locus is fixed, the second varies fastest, and the
+permutations come identity first, then lexicographic. \code{step2$assignment}
+gives the permutation of every other locus in that order (\code{"g2=21"}: at g2
+subgenome 1 gets pair 2; with \code{ties = "all"}, \code{"g2=3|21"} also names the
+step-1 candidate).
+
+A locus where only one tip is left once the other polyploids are removed
+cannot say anything; a lone allele there goes to the first subgenome
+untested, which is reported in \code{notes}.
+}
+
+\examples{
+ex <- read_matlab_input(
+  system.file("extdata", "example.txt", package = "PolyploidNet"),
+  polyploids = c(T = 4L))
+res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
+res
+}
+\seealso{
+\code{\link[=homoeolog_support]{homoeolog_support()}} for support values, \code{\link[=polyploid_origins]{polyploid_origins()}} and
+\code{\link[=mul_to_network]{mul_to_network()}} for the interpretation of the MUL tree.
 }

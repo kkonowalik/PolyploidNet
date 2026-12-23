@@ -7,7 +7,8 @@
 root_gene_trees(trees, alleles, outgroup)
 }
 \arguments{
-\item{trees}{Gene trees (see \code{\link[=read_gene_trees]{read_gene_trees()}}).}
+\item{trees}{Gene trees (see \code{\link[=read_gene_trees]{read_gene_trees()}}), or several per locus
+(\code{\link[=tree_sets]{tree_sets()}}).}
 
 \item{alleles}{An \code{\link[=allele_table]{allele_table()}}.}
 
@@ -17,20 +18,24 @@ root_gene_trees(trees, alleles, outgroup)
 \value{
 A \code{multiPhylo} of the rooted trees with the names of \code{trees}, and an
 attribute \code{"rooting"}: a \code{data.frame} with columns \code{locus}, \code{method} and
-\code{tips} (the outgroup alleles used, comma-separated).
+\code{tips} (the outgroup alleles used, comma-separated). For tree sets, a
+\code{tree_sets} object, and the attribute has one row per locus and method
+with the number of \code{trees} instead of \code{tips}.
 }
 \description{
-MrBayes and similar programs write unrooted trees, but PhyloNet treats every
-gene tree as rooted, so unrooted trees give misleading scores. This roots
-every gene tree on the alleles of the outgroup species. Polytomies are never
-resolved, apart from the new root, which is always bifurcating.
+MrBayes and similar programs write unrooted trees, but the extra lineages
+are counted on rooted gene trees, so unrooted trees give misleading scores.
+This roots every gene tree on the alleles of the outgroup species.
+Polytomies are never resolved, apart from the new root, which is always
+bifurcating. (Alternatively, \code{assign_homoeologs(gene_trees = "unrooted")}
+needs no roots.)
 }
 \details{
 For each locus the outgroup alleles present in that tree are found.
 If they form a monophyletic group the tree is rooted on that clade
 (\code{"outgroup clade"}). If they are not monophyletic the tree is rooted on the
 first outgroup allele in table order (\code{"first outgroup allele"}), and if no
-outgroup allele is present, or all the tips are outgroup alleles, the tree is left unchanged (\code{"not rooted"}). A
-message lists the loci not rooted on the full outgroup clade. Branch lengths
-are kept.
+outgroup allele is present, or all the tips are outgroup alleles, the tree
+is left unchanged (\code{"not rooted"}). A message lists the loci not rooted on
+the full outgroup clade. Branch lengths are kept.
 }

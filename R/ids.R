@@ -1,38 +1,71 @@
-#' Internal PhyloNet-safe IDs for an allele table
+#' Internal IDs for an allele table
 #'
 #' Every row (locus, allele) gets its own `allele_id` (`"a1".."aN"`), so tip
 #' labels are unique across loci. Diploid species (by the `species` column)
-#' and polyploid accessions (ploidy > 2, by the `accession` column) each get a
-#' `species_id` (`"s1".."sM"`), in order of first appearance. Pseudo-diploid
-#' subgenome `i` of a polyploid is `"<species_id>_<i>"`.
+#' and polyploids (ploidy > 2, by the `accession` column, or by `species` if
+#' accessions are pooled) each get a `species_id` (`"s1".."sM"`), in order of
+#' first appearance. Subgenome `i` of a polyploid is `"<species_id>_<i>"`.
 #'
 #' @param alleles An allele table (already checked, one row per tip).
-#' @return `list(table, pseudo, labels)`: the table with `allele_id` and
-#'   `species_id` added; `pseudo(species_id, i)`; and `labels`, a named
-#'   character vector from every internal ID (allele, species and
-#'   pseudo-diploid) to its user label.
+#' @param subgenomes Optional named number of subgenomes for some polyploids.
+#' @param pool Pool polyploid accessions of the same species?
+#' @return `list(table, pseudo, labels, units)`: the table with `allele_id` and
+#'   `species_id` added; `pseudo(species_id, i)`; `labels`, a named character
+#'   vector from every internal ID (allele, species and subgenome) to its user
+#'   label; and one description (`name`, `sid`, `ploidy`, `p` subgenomes, at
+#'   most `cap` alleles each) per polyploid.
 #' @keywords internal
-make_ids <- function(alleles) {
+make_ids <- function(alleles, subgenomes = NULL, pool = FALSE) {
   tab <- as.data.frame(alleles, stringsAsFactors = FALSE)
   class(tab) <- "data.frame"
   rownames(tab) <- NULL
   tab$allele_id <- paste0("a", seq_len(nrow(tab)))
   poly <- !is.na(tab$ploidy) & tab$ploidy > 2L
-  unit <- ifelse(poly, paste0("P\r", tab$accession), paste0("D\r", tab$species))
-  units <- unique(unit)
-  tab$species_id <- paste0("s", match(unit, units))
+  name <- ifelse(poly & !pool, tab$accession, tab$species)
+  noname <- is.na(name) | !nzchar(name)
+  name[noname] <- tab$accession[noname]
+  unit <- paste0(ifelse(poly, "P\r", "D\r"), name)
+  tab$species_id <- paste0("s", match(unit, unique(unit)))
   pseudo <- function(species_id, i) paste0(species_id, "_", i)
 
   first <- !duplicated(unit)
   lab <- c(stats::setNames(tab$allele, tab$allele_id),
-           stats::setNames(tab$species[first & !poly], tab$species_id[first & !poly]))
+           stats::setNames(name[first & !poly], tab$species_id[first & !poly]))
+  units <- list()
   for (r in which(first & poly)) {
-    j <- seq_len(tab$ploidy[r] %/% 2L)
-    lab <- c(lab, stats::setNames(paste0(tab$accession[r], "_", j),
-                                  pseudo(tab$species_id[r], j)))
+    pl <- unique(tab$ploidy[unit == unit[r]])
+    if (length(pl) > 1L) {
+      stop("Accessions of ", name[r], " have different ploidies (", paste(pl, collapse = ", "),
+           ") and cannot be pooled.", call. = FALSE)
+    }
+    full <- n_subgenomes(pl)
+    p <- full
+    if (name[r] %in% names(subgenomes)) p <- as.integer(subgenomes[[name[r]]])
+    if (p > full) {
+      stop("`subgenomes`: ", name[r], " (", pl, "x) cannot have more than ", full,
+           " subgenomes.", call. = FALSE)
+    }
+    # with fewer subgenomes than pairs, one may hold what the others leave
+    cap <- if (p == full) 2L else as.integer(2L * full - 2L * (p - 1L))
+    sid <- tab$species_id[r]
+    lab <- c(lab, stats::setNames(paste0(name[r], "_", seq_len(p)), pseudo(sid, seq_len(p))))
+    units[[length(units) + 1L]] <- list(name = name[r], sid = sid, ploidy = pl, p = p, cap = cap)
   }
-  list(table = tab, pseudo = pseudo, labels = lab)
+  unknown <- setdiff(names(subgenomes), vapply(units, `[[`, "", "name"))
+  if (length(unknown)) {
+    stop("`subgenomes` names no polyploid of the allele table: ", paste(unknown, collapse = ", "),
+         call. = FALSE)
+  }
+  sp <- unname(lab[!startsWith(names(lab), "a")])
+  if (anyDuplicated(sp)) {
+    stop("These names are used for more than one species or subgenome: ",
+         paste(unique(sp[duplicated(sp)]), collapse = ", "), call. = FALSE)
+  }
+  list(table = tab, pseudo = pseudo, labels = lab, units = units)
 }
+
+# Number of subgenomes: one per two chromosome sets; an odd one counts as one.
+n_subgenomes <- function(ploidy) as.integer((ploidy + 1L) %/% 2L)
 
 #' Replace internal IDs in tip labels with user labels
 #'
@@ -53,16 +86,13 @@ id_to_label <- function(x, ids) {
   out
 }
 
-# Gene trees with tips relabelled to allele IDs and names g1..gk.
-id_trees <- function(trees, ctx) {
-  out <- lapply(seq_along(trees), function(i) {
-    tr <- trees[[i]]
-    rows <- ctx$tab[ctx$tab$locus == ctx$loci[i], , drop = FALSE]
+# The trees of locus i with their tips relabelled to allele IDs.
+id_trees <- function(trees, i, ctx) {
+  rows <- ctx$tab[ctx$tab$locus == ctx$loci[i], , drop = FALSE]
+  structure(lapply(unclass(trees), function(tr) {
     tr$tip.label <- rows$allele_id[match(tr$tip.label, rows$allele)]
     tr
-  })
-  names(out) <- ctx$tnames
-  structure(out, class = "multiPhylo")
+  }), class = "multiPhylo")
 }
 
 # Diploid species -> their allele IDs present in `trees` (species-ID order).

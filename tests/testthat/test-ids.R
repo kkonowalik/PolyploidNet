@@ -1,0 +1,47 @@
+test_that("make_ids gives per-row allele IDs and per-species/per-accession IDs", {
+  tab <- allele_table(c("g1", "g1", "g1", "g2", "g2"), c("A1", "B1", "T1", "A1", "T1"),
+                      c("A", "B", "T", "A", "T"), c("A", "B", "T", "A", "T"), c(2, 2, 4, 2, 4))
+  ids <- make_ids(tab)
+  expect_equal(ids$table$allele_id, paste0("a", 1:5))
+  expect_equal(ids$table$species_id, c("s1", "s2", "s3", "s1", "s3"))
+  expect_equal(ids$pseudo("s3", 2), "s3_2")
+  tr <- ape::read.tree(text = "((s1,s3_2),(s2,s3_1));")
+  expect_setequal(back_labels(tr, ids)$tip.label, c("A", "B", "T_1", "T_2"))
+})
+
+test_that("make_ids uses the species column for diploids and the accession for polyploids", {
+  tab <- allele_table(c("g1", "g1", "g1"), c("x1", "y1", "p1"),
+                      c("acc1", "acc2", "P"), c("L. alpina", "L. alpina", "Pspec"), c(2, 2, 4))
+  ids <- make_ids(tab)
+  expect_equal(ids$table$species_id, c("s1", "s1", "s2"))
+  tr <- ape::read.tree(text = "(s1,(s2_1,s2_2));")
+  expect_setequal(back_labels(tr, ids)$tip.label, c("L. alpina", "P_1", "P_2"))
+})
+
+test_that("the number of subgenomes covers odd ploidies and `subgenomes`", {
+  tab <- allele_table("g1", c("A1", "t1", "h1"), c("A", "Tri", "Hex"), ploidy = c(2L, 3L, 6L))
+  u <- make_ids(tab)$units
+  expect_equal(vapply(u, `[[`, "", "name"), c("Tri", "Hex"))
+  expect_equal(vapply(u, `[[`, 1L, "p"), c(2L, 3L))
+  expect_equal(vapply(u, `[[`, 1L, "cap"), c(2L, 2L))
+  u <- make_ids(tab, subgenomes = c(Hex = 2))$units
+  expect_equal(u[[2]]$p, 2L)
+  expect_equal(u[[2]]$cap, 4L)                       # the other one holds at least 2
+  expect_error(make_ids(tab, subgenomes = c(Hex = 4)), "more than 3")
+  expect_error(make_ids(tab, subgenomes = c(Nope = 1)), "Nope")
+})
+
+test_that("pooling uses the species of polyploids and needs one ploidy", {
+  tab <- allele_table("g1", c("A1", "x1", "y1"), c("A", "x", "y"), c("A", "S", "S"), c(2L, 4L, 4L))
+  ids <- make_ids(tab, pool = TRUE)
+  expect_length(ids$units, 1L)
+  expect_equal(ids$units[[1]]$name, "S")
+  expect_equal(ids$table$species_id, c("s1", "s2", "s2"))
+  tab$ploidy[3] <- 6L
+  expect_error(make_ids(tab, pool = TRUE), "different ploidies")
+})
+
+test_that("clashing species and subgenome names are an error", {
+  tab <- allele_table("g1", c("a", "t"), c("T_1", "T"), ploidy = c(2L, 4L))
+  expect_error(make_ids(tab), "more than one species or subgenome: T_1")
+})

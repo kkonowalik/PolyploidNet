@@ -50,7 +50,8 @@ test_that("print truncates long lines", {
 test_that("summary tabulates per accession", {
   s <- summary(make_result())
   expect_s3_class(s, "data.frame")
-  expect_equal(s$accession, "T")
+  expect_equal(s$polyploid, "T")
+  expect_equal(s$origin, "allo")
   expect_equal(s$loci, 2L)
   expect_equal(s$step1_runs, 4L)
   expect_equal(s$step2_runs, 2L)

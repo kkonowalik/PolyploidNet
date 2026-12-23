@@ -3,3 +3,4 @@
 ^\.superpowers$
 ^doc$
 ^Meta$
+^src/.*\.(o|so|dll)$

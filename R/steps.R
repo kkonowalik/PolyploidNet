@@ -1,163 +1,261 @@
-# The PhyloNet steps of assign_homoeologs(): step 1, step 2 and the final run.
+# The permutation method: step 1, step 2 and the final tree. The scores come
+# from `ctx$score_step1`, `ctx$score_step2` and `ctx$final_tree`, which the
+# engines provide (R/native.R, R/phylonet_engine.R).
+
+assign_by_permutation <- function(ctx) {
+  res <- lapply(ctx$plans, function(pl) {
+    s1 <- run_step1(pl, ctx)
+    s2 <- run_step2(pl, s1$kept, ctx)
+    list(step1 = s1, step2 = s2)
+  })
+  # combinations of the equally good assignments of all polyploids
+  assigned <- lapply(res, function(r) r$step2$assigned)
+  fin <- finish(assigned, ctx)
+  ties <- rbind_all(lapply(res, function(r) rbind(r$step1$ties, r$step2$ties)))
+  list(pairings = fin$pairings,
+       step1 = rbind_all(lapply(res, function(r) r$step1$table)),
+       step2 = rbind_all(lapply(res, function(r) r$step2$table)),
+       search = NULL,
+       ties = if (is.null(ties)) no_ties() else ties,
+       mul_tree = fin$tree, equal_trees = fin$equal_trees,
+       consensus_tree = fin$consensus_tree, extra_lineages = fin$extra_lineages,
+       phylonet_extra_lineages = fin$phylonet_extra_lineages,
+       notes = as.character(c(unlist(lapply(ctx$plans, `[[`, "notes")), fin$notes)))
+}
+
+rbind_all <- function(x) {
+  x <- do.call(rbind, unname(x))
+  if (!is.null(x)) rownames(x) <- NULL
+  x
+}
+
+no_ties <- function() {
+  data.frame(accession = character(), step = character(), locus = character(), n_tied = integer())
+}
+
+tie_row <- function(acc, step, locus, n) {
+  if (n < 2L) return(NULL)
+  data.frame(accession = acc, step = step, locus = locus, n_tied = as.integer(n),
+             stringsAsFactors = FALSE)
+}
+
+EPS <- 1e-9
 
 # Step 1: best split of the alleles into pairs at each locus with >= 2 alleles.
+# Returns `kept`: for every locus the best split(s), each a list of p pairs.
 run_step1 <- function(pl, ctx) {
-  chosen <- lapply(pl$parts, `[[`, 1L)
+  parts <- lapply(seq_along(ctx$loci), function(i) {
+    if (pl$n[i]) pair_partitions(plan_alleles(pl, i), 2L * pl$p)
+  })
+  kept <- lapply(parts, function(x) x[1L])
   if (!length(pl$s1_loci)) {
-    return(list(chosen = chosen, ties = NULL,
+    return(list(kept = kept, ties = NULL,
                 table = data.frame(accession = character(), locus = character(),
                                    candidate = integer(), mapping = character(),
                                    extra_lineages = numeric(), chosen = logical())))
   }
-  li <- rep(pl$s1_loci, lengths(pl$parts[pl$s1_loci]))
-  pidx <- unlist(lapply(pl$parts[pl$s1_loci], seq_along), use.names = FALSE)
+  li <- rep(pl$s1_loci, lengths(parts[pl$s1_loci]))
+  pidx <- unlist(lapply(parts[pl$s1_loci], seq_along), use.names = FALSE)
   umap <- vapply(seq_along(li), function(r) {
-    user_mapping(pl$sid, pl$parts[[li[r]]][[pidx[r]]], ctx$ids)
+    user_mapping(pl$sid, parts[[li[r]]][[pidx[r]]], ctx$ids)
   }, "")
   # MATLAB (step4_nexusfile_one.m) runs unique() on each locus's command lines,
-  # which sorts them (C locale), and min() keeps the first optimum: run the
+  # which sorts them (C locale), and min() keeps the first optimum: take the
   # candidates in that order so ties are broken the same way.
   o <- order(li, paste0(umap, ">;"), method = "radix")
   li <- li[o]; pidx <- pidx[o]; umap <- umap[o]
   cand <- stats::ave(seq_along(li), li, FUN = seq_along)
-  cmds <- vapply(seq_along(li), function(r) {
-    part <- pl$parts[[li[r]]][[pidx[r]]]
-    names(part) <- ctx$ids$pseudo(pl$sid, seq_along(part))
-    map <- c(diploid_mapping(pl$pruned[ctx$tnames[li[r]]], ctx$tab), part)
-    phylonet_command(ctx$tnames[li[r]], map, ctx$branch_lengths)
-  }, "")
-  file <- file.path(ctx$workdir, paste0("step1_", pl$idx, ".nex"))
-  score <- run_commands(pl$pruned, cmds, file, ctx, paste("accession:", pl$acc))$extra_lineages
+  score <- ctx$score_step1(pl, li, lapply(seq_along(li), function(r) parts[[li[r]]][[pidx[r]]]))
   is_best <- logical(length(li)); ties <- list()
   for (i in pl$s1_loci) {
     w <- which(li == i)
-    b <- w[which.min(score[w])]
+    b <- w[score[w] <= min(score[w]) + EPS]
+    ties[[length(ties) + 1L]] <- tie_row(pl$name, "step1", ctx$loci[i], length(b))
+    if (ctx$opt$ties == "first") b <- b[1L]
     is_best[b] <- TRUE
-    chosen[[i]] <- pl$parts[[i]][[pidx[b]]]
-    ties[[length(ties) + 1L]] <- tie_row(pl$acc, "step1", ctx$loci[i], score[w])
+    kept[[i]] <- lapply(b, function(r) structure(parts[[i]][[pidx[r]]], candidate = cand[r]))
   }
-  list(chosen = chosen, ties = do.call(rbind, ties),
-       table = data.frame(accession = pl$acc, locus = ctx$loci[li], candidate = cand,
+  list(kept = kept, ties = do.call(rbind, ties),
+       table = data.frame(accession = pl$name, locus = ctx$loci[li], candidate = cand,
                           mapping = umap, extra_lineages = score, chosen = is_best,
                           stringsAsFactors = FALSE))
 }
 
-# Step 2: assign the chosen pairs to subgenomes across loci.
-run_step2 <- function(pl, chosen, ctx) {
+# Step 2: match the chosen pairs to subgenomes across loci. Returns
+# `assigned`: the best assignment(s), each a list per locus of p allele sets.
+run_step2 <- function(pl, kept, ctx) {
   L <- pl$s2_loci; k <- length(L); p <- pl$p
   perms <- subgenome_permutations(p)
-  np <- nrow(perms)
-  combo <- matrix(1L, 1L, 1L)
-  if (k > 1L) {
-    # one permutation per distinct mapping at each locus, in permutation order;
-    # expand.grid varies its first column fastest: the second locus varies
-    # fastest, as in MATLAB's step6_allele_combination_two.m
-    keep <- lapply(L[-1L], function(i) distinct_assignments(chosen[[i]], perms))
-    combo <- cbind(1L, as.matrix(expand.grid(keep, KEEP.OUT.ATTRS = FALSE)))
-  }
-  dimnames(combo) <- NULL
-  # seg[[li]][r, j]: allele IDs that permutation row r gives subgenome j at locus L[li]
-  seg <- lapply(L, function(i) {
-    matrix(vapply(seq_len(np * p), function(x) {
-      r <- (x - 1L) %% np + 1L; j <- (x - 1L) %/% np + 1L
-      paste(chosen[[i]][[perms[r, j]]], collapse = ",")
-    }, ""), np, p)
-  })
-  pseudo <- ctx$ids$pseudo(pl$sid, seq_len(p))
-  cmds <- paste0(ctx$cmd, "(", paste(pl$tnames, collapse = ","), ") -a <",
-                 format_mapping(diploid_mapping(pl$pruned, ctx$tab)))
-  for (j in seq_len(p)) {
-    s <- vapply(seq_len(k), function(li) seg[[li]][combo[, li], j], character(nrow(combo)))
-    s <- matrix(s, nrow(combo), k)
-    s <- apply(s, 1L, function(x) paste(x[nzchar(x)], collapse = ","))
-    cmds <- paste0(cmds, ifelse(nzchar(s), paste0(";", pseudo[j], ":", s), ""))
-  }
-  cmds <- paste0(cmds, ">;")
-  chunks <- split(seq_along(cmds), (seq_along(cmds) - 1L) %/% 5000L)
-  score <- unlist(lapply(seq_along(chunks), function(ci) {
-    file <- file.path(ctx$workdir, paste0("step2_", pl$idx, "_", ci, ".nex"))
-    run_commands(pl$pruned, cmds[chunks[[ci]]], file, ctx,
-                 paste("accession:", pl$acc))$extra_lineages
-  }), use.names = FALSE)
-  best <- which.min(score)
-
   digits <- apply(perms, 1L, paste, collapse = if (p > 9L) "-" else "")
-  assignment <- if (k > 1L) {
-    do.call(paste, c(lapply(2:k, function(li) paste0(ctx$loci[L[li]], "=", digits[combo[, li]])),
-                     sep = ";"))
-  } else ""
-  # loci left out after pruning keep the first (untested) assignment
-  assigned <- c(lapply(seq_len(k), function(li) chosen[[L[li]]][perms[combo[best, li], ]]),
-                chosen[pl$dropped])
-  LL <- c(L, pl$dropped)
-  pr <- do.call(rbind, lapply(seq_along(LL), function(li) {
-    a <- assigned[[li]]
-    keep <- lengths(a) > 0L
-    data.frame(accession = rep(pl$acc, sum(keep)), locus = rep(ctx$loci[LL[li]], sum(keep)),
-               subgenome = which(keep),
-               alleles = vapply(a[keep], function(x) paste(id_to_label(x, ctx$ids), collapse = ","), ""),
-               stringsAsFactors = FALSE)
-  }))
-  pr <- pr[order(match(pr$locus, ctx$loci), pr$subgenome), , drop = FALSE]
-  list(assigned = assigned, pairings = pr,
-       ties = tie_row(pl$acc, "step2", NA_character_, score),
-       table = data.frame(accession = pl$acc, candidate = seq_along(score),
-                          assignment = assignment, extra_lineages = score,
-                          chosen = seq_along(score) == best, stringsAsFactors = FALSE))
-}
-
-# Final run: all loci, unpruned trees, every polyploid's chosen assignment.
-run_final <- function(res, plans, itrees, outgroup, ctx) {
-  map <- diploid_mapping(itrees, ctx$tab)
-  for (n in seq_along(plans)) {
-    pl <- plans[[n]]; assigned <- res[[n]]$step2$assigned
-    for (j in seq_len(pl$p)) {
-      map[[ctx$ids$pseudo(pl$sid, j)]] <- unlist(lapply(assigned, `[[`, j), use.names = FALSE)
+  all_ties <- ctx$opt$ties == "all"
+  # options per locus: every distinct order of the pairs of every kept split;
+  # at the first locus the order is fixed
+  opts <- lapply(seq_len(k), function(li) {
+    out <- list(); lab <- character()
+    for (part in kept[[L[li]]]) {
+      rows <- if (li == 1L) 1L else distinct_assignments(part, perms)
+      out <- c(out, lapply(rows, function(r) part[perms[r, ]]))
+      cand <- attr(part, "candidate")
+      lab <- c(lab, paste0(if (all_ties && !is.null(cand)) paste0(cand, "|"), digits[rows]))
     }
+    list(sets = out, labels = lab)
+  })
+  n_opt <- vapply(opts, function(o) length(o$sets), 1L)
+  if (prod(n_opt) > ctx$opt$max_runs) {
+    stop("Step 2 for ", pl$name, " needs ", format_run_count(prod(n_opt)),
+         " candidate assignments with ties = \"all\", more than max_runs = ",
+         format(ctx$opt$max_runs, scientific = FALSE), ". Use method = \"search\" or ties = \"first\".",
+         call. = FALSE)
   }
-  cmd <- phylonet_command(ctx$tnames, map, ctx$branch_lengths)
-  out <- run_commands(itrees, cmd, file.path(ctx$workdir, "final.nex"), ctx)
-  id_tree <- ape::read.tree(text = out$tree)
-  rooted <- root_mul_tree(back_labels(id_tree, ctx$ids), outgroup)
-  fin <- list(tree = rooted, extra_lineages = out$extra_lineages,
-              phylonet_extra_lineages = out$extra_lineages, notes = character())
-  if (ctx$branch_lengths) {
-    fin$notes <- paste("Infer_ST_MDC_Time: extra_lineages is PhyloNet's score for its own",
-                       "rooting; DeepCoalCount_tree cannot rescore the rooted tree by the",
-                       "time-based criterion.")
-    return(fin)
-  }
-  sc <- tryCatch(rescore_mul_tree(rooted, id_tree$tip.label, itrees, map, ctx),
-                 error = function(e) e)
-  if (inherits(sc, "error")) {
-    warning("The rooted MUL tree could not be rescored with DeepCoalCount_tree: ",
-            conditionMessage(sc), "\nextra_lineages is PhyloNet's score for its own rooting.",
-            call. = FALSE)
-    return(fin)
-  }
-  fin$tree <- sc$tree
-  fin$extra_lineages <- sc$extra_lineages
-  fin
+  # expand.grid varies its first column fastest: the second locus varies
+  # fastest, as in MATLAB's step6_allele_combination_two.m
+  combo <- as.matrix(expand.grid(lapply(n_opt, seq_len), KEEP.OUT.ATTRS = FALSE))
+  dimnames(combo) <- NULL
+  combo <- drop_label_twins(combo, opts)
+  score <- ctx$score_step2(pl, L, opts, combo)
+  tied <- which(score <= min(score) + EPS)
+  best <- if (all_ties) tied[seq_len(min(length(tied), ctx$opt$max_ties))] else tied[1L]
+
+  shown <- if (all_ties) seq_len(k) else seq_len(k)[-1L]
+  assignment <- if (length(shown)) {
+    do.call(paste, c(lapply(shown, function(li) {
+      paste0(ctx$loci[L[li]], "=", opts[[li]]$labels[combo[, li]])
+    }), sep = ";"))
+  } else ""
+  assigned <- lapply(best, function(b) {
+    x <- vector("list", length(ctx$loci))
+    for (li in seq_len(k)) x[[L[li]]] <- opts[[li]]$sets[[combo[b, li]]]
+    for (i in pl$dropped) x[[i]] <- kept[[i]][[1L]]      # untested
+    x
+  })
+  list(assigned = assigned, ties = tie_row(pl$name, "step2", NA_character_, length(tied)),
+       table = data.frame(accession = pl$name, candidate = seq_along(score),
+                          assignment = assignment, extra_lineages = score,
+                          chosen = seq_along(score) %in% best, stringsAsFactors = FALSE))
 }
 
-# Score the rooted MUL tree: PhyloNet DeepCoalCount_tree on the unpruned gene
-# trees with the final mapping. `id_labels`: its tips as internal IDs in tip
-# order (ape::root keeps the tip numbering). Returns the tree with this
-# rooting's per-branch extra lineages as branch lengths, and the score.
-rescore_mul_tree <- function(rooted, id_labels, itrees, map, ctx) {
-  if (!identical(id_to_label(id_labels, ctx$ids), rooted$tip.label)) {
-    stop("internal error: tip labels changed while rooting", call. = FALSE)
+# If the fixed first locus leaves two or more subgenomes empty, swapping their
+# labels gives the same solution: keep the first of such twins.
+drop_label_twins <- function(combo, opts) {
+  empty <- lapply(opts[[1L]]$sets, function(s) which(lengths(s) == 0L))
+  if (all(lengths(empty) < 2L) || ncol(combo) < 2L) return(combo)
+  p <- length(opts[[1L]]$sets[[1L]])
+  txt <- lapply(opts, function(o) {
+    t(vapply(o$sets, function(s) vapply(s, function(a) paste(sort(a), collapse = ","), ""),
+             character(p)))
+  })
+  cont <- vapply(seq_len(p), function(j) {
+    do.call(paste, c(lapply(seq_along(txt), function(li) txt[[li]][combo[, li], j]), sep = "|"))
+  }, character(nrow(combo)))
+  dim(cont) <- c(nrow(combo), p)
+  key <- vapply(seq_len(nrow(combo)), function(r) {
+    e <- empty[[combo[r, 1L]]]
+    x <- cont[r, ]
+    if (length(e) > 1L) x[e] <- sort(x[e], method = "radix")
+    paste(x, collapse = "\n")
+  }, "")
+  combo[!duplicated(key), , drop = FALSE]
+}
+
+# Final MUL tree for the best assignment(s). `assigned`: for every polyploid a
+# list of equally good assignments (list per locus of p allele sets).
+finish <- function(assigned, ctx) {
+  n <- lengths(assigned)
+  grid <- as.matrix(expand.grid(lapply(n, seq_len), KEEP.OUT.ATTRS = FALSE))
+  notes <- character()
+  if (nrow(grid) > ctx$opt$max_ties) {
+    notes <- paste0("Only ", ctx$opt$max_ties, " of the ", nrow(grid), " combinations of equally ",
+                    "good assignments were followed (max_ties).")
+    grid <- grid[seq_len(ctx$opt$max_ties), , drop = FALSE]
   }
-  mul <- rooted
-  mul$tip.label <- id_labels
-  cmd <- deepcoal_command("mul", ctx$tnames, map)
-  file <- file.path(ctx$workdir, "final_score.nex")
-  ctx$files$written <- c(ctx$files$written, file)
-  write_phylonet_nexus(itrees, cmd, file, ctx$branch_lengths, extra_trees = list(mul = mul))
-  sc <- parse_deepcoal_output(run_phylonet(file, ctx$jar), cmd)
-  tree <- back_labels(ape::read.tree(text = sc$tree), ctx$ids)
-  if (!isTRUE(ape::all.equal.phylo(tree, rooted, use.edge.length = FALSE))) {
-    stop("PhyloNet scored a different tree", call. = FALSE)
+  runs <- lapply(seq_len(nrow(grid)), function(r) {
+    ctx$final_tree(lapply(seq_along(assigned), function(q) assigned[[q]][[grid[r, q]]]))
+  })
+  score <- vapply(runs, `[[`, 0, "extra_lineages")
+  best <- which(score <= min(score) + EPS)
+  ref <- runs[[best[1L]]]
+  a1 <- lapply(seq_along(assigned), function(q) assigned[[q]][[grid[best[1L], q]]])
+  # all equally good trees, with the subgenome labels of the first solution
+  trees <- list()
+  for (b in best) {
+    ab <- lapply(seq_along(assigned), function(q) assigned[[q]][[grid[b, q]]])
+    map <- match_solutions(a1, ab, ctx)
+    trees <- c(trees, lapply(unclass(runs[[b]]$equal_trees), relabel_tips, map = map))
   }
-  list(tree = tree, extra_lineages = sc$extra_lineages)
+  trees <- unique_trees(trees)
+  c(list(pairings = pairings_table(a1, ctx), equal_trees = trees,
+         consensus_tree = strict_consensus(trees)),
+    ref[c("tree", "extra_lineages", "phylonet_extra_lineages")],
+    list(notes = c(notes, ref$notes)))
+}
+
+# Data frame of the alleles per accession, locus and subgenome.
+pairings_table <- function(assigned, ctx) {
+  acc_of <- stats::setNames(ctx$tab$accession, ctx$tab$allele_id)
+  rbind_all(lapply(seq_along(ctx$plans), function(q) {
+    pl <- ctx$plans[[q]]
+    accs <- unique(vapply(pl$groups, `[[`, "", "accession"))
+    rbind_all(lapply(accs, function(acc) rbind_all(lapply(seq_along(ctx$loci), function(i) {
+      s <- lapply(assigned[[q]][[i]], function(a) a[acc_of[a] == acc])
+      g <- which(lengths(s) > 0L)
+      if (!length(g)) return(NULL)
+      data.frame(accession = acc, polyploid = pl$name, locus = ctx$loci[i], subgenome = g,
+                 alleles = vapply(s[g], function(a) paste(id_to_label(a, ctx$ids), collapse = ","), ""),
+                 stringsAsFactors = FALSE)
+    }))))
+  }))
+}
+
+# Tip labels of solution `b` -> those of solution `a`: subgenomes are matched
+# by the alleles they share.
+match_solutions <- function(a, b, ctx) {
+  unlist(lapply(seq_along(a), function(q) {
+    pl <- ctx$plans[[q]]
+    lab <- paste0(pl$name, "_", seq_len(pl$p))
+    members <- function(x) lapply(seq_len(pl$p), function(j) {
+      unlist(lapply(x, function(s) if (length(s)) s[[j]]), use.names = FALSE)
+    })
+    m <- match_subgenomes(members(a[[q]]), members(b[[q]]))
+    stats::setNames(lab[m], lab)
+  }))
+}
+
+# For every set in `b` the index of its partner in `a`, so that the partners
+# share as many elements as possible.
+match_subgenomes <- function(a, b) {
+  w <- vapply(b, function(y) vapply(a, function(x) as.numeric(length(intersect(x, y))), 0),
+              numeric(length(a)))
+  dim(w) <- c(length(a), length(b))
+  best_matching(t(w))
+}
+
+relabel_tips <- function(tree, map) {
+  k <- match(tree$tip.label, names(map))
+  tree$tip.label[!is.na(k)] <- unname(map[k[!is.na(k)]])
+  tree
+}
+
+# Different rooted topologies of a list of trees with the same tips.
+unique_trees <- function(trees) {
+  key <- vapply(trees, tree_key, "")
+  structure(unname(trees[!duplicated(key)]), class = "multiPhylo")
+}
+
+# Text that identifies a rooted topology.
+tree_key <- function(tree) {
+  paste(sort(vapply(clades(tree), paste, "", collapse = "\r")), collapse = "\n")
+}
+
+# Sorted tip labels below every internal node except the root.
+clades <- function(tree) {
+  nt <- length(tree$tip.label)
+  if (tree$Nnode < 2L) return(list())
+  lapply(ape::prop.part(tree)[-1L], function(i) sort(tree$tip.label[i]))
+}
+
+strict_consensus <- function(trees) {
+  if (length(trees) == 1L) return(trees[[1L]])
+  ct <- ape::consensus(trees, p = 1, rooted = TRUE)
+  ct$node.label <- NULL
+  ct
 }

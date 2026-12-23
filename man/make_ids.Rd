@@ -2,24 +2,29 @@
 % Please edit documentation in R/ids.R
 \name{make_ids}
 \alias{make_ids}
-\title{Internal PhyloNet-safe IDs for an allele table}
+\title{Internal IDs for an allele table}
 \usage{
-make_ids(alleles)
+make_ids(alleles, subgenomes = NULL, pool = FALSE)
 }
 \arguments{
 \item{alleles}{An allele table (already checked, one row per tip).}
+
+\item{subgenomes}{Optional named number of subgenomes for some polyploids.}
+
+\item{pool}{Pool polyploid accessions of the same species?}
 }
 \value{
-\code{list(table, pseudo, labels)}: the table with \code{allele_id} and
-\code{species_id} added; \code{pseudo(species_id, i)}; and \code{labels}, a named
-character vector from every internal ID (allele, species and
-pseudo-diploid) to its user label.
+\code{list(table, pseudo, labels, units)}: the table with \code{allele_id} and
+\code{species_id} added; \code{pseudo(species_id, i)}; \code{labels}, a named character
+vector from every internal ID (allele, species and subgenome) to its user
+label; and one description (\code{name}, \code{sid}, \code{ploidy}, \code{p} subgenomes, at
+most \code{cap} alleles each) per polyploid.
 }
 \description{
 Every row (locus, allele) gets its own \code{allele_id} (\verb{"a1".."aN"}), so tip
 labels are unique across loci. Diploid species (by the \code{species} column)
-and polyploid accessions (ploidy > 2, by the \code{accession} column) each get a
-\code{species_id} (\verb{"s1".."sM"}), in order of first appearance. Pseudo-diploid
-subgenome \code{i} of a polyploid is \code{"<species_id>_<i>"}.
+and polyploids (ploidy > 2, by the \code{accession} column, or by \code{species} if
+accessions are pooled) each get a \code{species_id} (\verb{"s1".."sM"}), in order of
+first appearance. Subgenome \code{i} of a polyploid is \code{"<species_id>_<i>"}.
 }
 \keyword{internal}

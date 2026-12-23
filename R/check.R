@@ -1,6 +1,8 @@
 #' Check gene trees against an allele table
 #'
-#' @param trees Gene trees (see [read_gene_trees()]).
+#' @param trees Gene trees (see [read_gene_trees()]), or several per locus
+#'   ([tree_sets()]; notes on rooting and polytomies then give the number of
+#'   trees concerned).
 #' @param alleles An [allele_table()].
 #' @param outgroup Optional species name that must occur in the table.
 #'
@@ -8,12 +10,14 @@
 #' trees with polytomies. A polytomy is an internal node with more than two
 #' children. For an unrooted tree the basal trichotomy is not counted; the
 #' root is counted only if it has more than three children. Polytomies are
-#' never resolved by the package.
+#' never resolved by the package. An odd ploidy is allowed (see
+#' [assign_homoeologs()]).
 #' @return An object of class `allele_check`: `ok`, `problems` (`level`,
 #'   `message`) and `counts` (accessions x loci).
 #' @export
 check_alleles <- function(trees, alleles, outgroup = NULL) {
-  trees <- read_gene_trees(trees)
+  sets <- as_tree_sets(trees)
+  trees <- lapply(unclass(sets), `[[`, 1L)     # all trees of a locus have the same tips
   lv <- character(); msg <- character()
   add <- function(level, m) {
     lv <<- c(lv, rep(level, length(m))); msg <<- c(msg, m)
@@ -25,14 +29,21 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     dup <- unique(tips[duplicated(tips)])
     if (length(dup)) add("error", paste0("locus ", l, ": tip label(s) occur more than once in the tree: ",
                                          paste(dup, collapse = ", ")))
-    if (!ape::is.rooted(trees[[l]])) {
-      add("note", paste0("gene tree ", l, " is unrooted (basal polytomy); PhyloNet treats it ",
-                         "as rooted, which changes the scores. Consider rooting the gene ",
-                         "trees on the outgroup with root_gene_trees()"))
+    k <- length(sets[[l]])
+    ur <- sum(!vapply(unclass(sets[[l]]), ape::is.rooted, TRUE))
+    if (ur) {
+      add("note", paste0(if (k == 1L) paste0("gene tree ", l, " is unrooted (basal polytomy)") else
+                           paste0("locus ", l, ": ", ur, " of ", k, " gene trees are unrooted"),
+                         "; by default it is treated as rooted there, which changes the scores. ",
+                         "Root the gene trees on the outgroup with root_gene_trees(), or use ",
+                         "gene_trees = \"unrooted\""))
     }
-    np <- count_polytomies(trees[[l]])
-    if (np > 0L) {
+    np <- vapply(unclass(sets[[l]]), count_polytomies, 1L)
+    if (k == 1L && np > 0L) {
       add("note", paste0("gene tree ", l, " has ", np, " ", if (np == 1L) "polytomy" else "polytomies",
+                         "; they are kept as they are (not resolved)"))
+    } else if (any(np > 0L)) {
+      add("note", paste0("locus ", l, ": ", sum(np > 0L), " of ", k, " gene trees have polytomies",
                          "; they are kept as they are (not resolved)"))
     }
     rows <- a[a$locus == l, , drop = FALSE]
@@ -76,8 +87,6 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
       add("error", paste0("accession ", x, " has missing ploidy"))
     } else if (ps < 2L) {
       add("error", paste0("accession ", x, " has ploidy ", ps, " (must be at least 2)"))
-    } else if (ps %% 2L != 0L) {
-      add("error", paste0("accession ", x, " has ploidy ", ps, ", which is not even"))
     }
     if (length(ps) == 1L) pl[[x]] <- ps
   }
@@ -88,9 +97,9 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
                         " has no species"))
   }
   # pseudo-diploid labels <accession>_<j> must not clash with species labels
-  poly <- names(pl)[!is.na(pl) & pl > 2L & pl %% 2L == 0L]
-  owner <- rep(poly, pl[poly] %/% 2L)
-  pseudo <- paste0(owner, "_", sequence(pl[poly] %/% 2L))
+  poly <- names(pl)[!is.na(pl) & pl > 2L]
+  owner <- rep(poly, n_subgenomes(pl[poly]))
+  pseudo <- paste0(owner, "_", sequence(n_subgenomes(pl[poly])))
   dip_sp <- unique(a$species[!is.na(a$ploidy) & a$ploidy == 2L & !nosp])
   for (i in which(pseudo %in% c(dip_sp, pseudo[duplicated(pseudo)]))) {
     add("error", paste0("subgenome label ", pseudo[i], " (polyploid accession ", owner[i],

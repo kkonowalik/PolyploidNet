@@ -4,13 +4,15 @@
 \alias{phylonet_version}
 \title{Identify the PhyloNet version of a jar}
 \usage{
-phylonet_version(jar)
+phylonet_version(jar, warn = TRUE)
 }
 \arguments{
 \item{jar}{Path to the jar.}
+
+\item{warn}{Warn about unknown jars?}
 }
 \value{
-\code{"3.8.2"}, \code{"3.5.0"} or \code{"unknown"}.
+\code{"3.8.5"}, \code{"3.8.2"}, \code{"3.5.0"} or \code{"unknown"}.
 }
 \description{
 Uses the MD5 sum of the jar. Unknown jars give \code{"unknown"} and a warning,

@@ -76,16 +76,6 @@ subgenome_permutations <- function(p) {
   m
 }
 
-#' Number of step-2 combinations
-#'
-#' @param p Ploidy.
-#' @param n_loci Number of loci.
-#' @return `factorial(p)^(n_loci - 1)`.
-#' @keywords internal
-n_step2_combinations <- function(p, n_loci) {
-  factorial(p)^(n_loci - 1)
-}
-
 #' Permutation rows that give distinct assignments of pairs to subgenomes
 #'
 #' Row `r` of `perms` gives subgenome `j` the pair `part[[perms[r, j]]]`. Two
@@ -102,16 +92,4 @@ distinct_assignments <- function(part, perms = subgenome_permutations(length(par
   pk <- vapply(part, function(x) paste(sort(x), collapse = "\r"), "")
   keys <- apply(perms, 1L, function(r) paste(pk[r], collapse = "\n"))
   which(!duplicated(keys))
-}
-
-#' Number of distinct assignments of a partition's pairs to subgenomes
-#'
-#' `factorial(p) / factorial(e)`, where `e` is the number of empty pairs; the
-#' length of [distinct_assignments()] without enumerating the permutations.
-#'
-#' @param part A partition (list of `p` character vectors).
-#' @return A number.
-#' @keywords internal
-n_distinct_assignments <- function(part) {
-  factorial(length(part)) / factorial(sum(lengths(part) == 0L))
 }

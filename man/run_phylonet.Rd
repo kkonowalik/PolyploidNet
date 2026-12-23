@@ -4,12 +4,14 @@
 \alias{run_phylonet}
 \title{Run PhyloNet on a NEXUS file}
 \usage{
-run_phylonet(nexus_file, jar)
+run_phylonet(nexus_file, jar, timeout = 0)
 }
 \arguments{
 \item{nexus_file}{Input file.}
 
 \item{jar}{Jar path (as returned by \code{\link[=phylonet_jar]{phylonet_jar()}}).}
+
+\item{timeout}{Seconds after which PhyloNet is stopped (0: no limit).}
 }
 \value{
 Standard output as a character vector.

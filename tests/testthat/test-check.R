@@ -4,7 +4,10 @@ test_that("check flags too many polyploid alleles and odd ploidy", {
   chk <- check_alleles(tr, tab)
   expect_false(chk$ok); expect_match(paste(chk$problems$message, collapse=" "), "more alleles than ploidy")
   tab$ploidy[1:5] <- 3L
-  expect_match(paste(check_alleles(tr, tab)$problems$message, collapse=" "), "even")
+  # an odd ploidy is fine, but not more alleles than it
+  expect_match(paste(check_alleles(tr, tab)$problems$message, collapse=" "), "more alleles than ploidy.*5 > 3")
+  tab$ploidy[1:5] <- 5L
+  expect_true(check_alleles(tr, tab)$ok)
 })
 test_that("check flags table/tree mismatches, NA ploidy, outgroup, warnings, notes", {
   tr <- read_gene_trees(c(L1 = "((T1,A1),(A2,(A3,Z)));"))
