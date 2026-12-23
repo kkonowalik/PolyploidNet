@@ -1,3 +1,34 @@
+# PolyploidNet 0.4.0
+
+## Weakly supported branches
+
+* `collapse_branches()` removes branches of gene trees that have low support
+  (bootstrap values, posterior probabilities) or practically no length. The
+  resulting polytomies count as their best resolution, as always.
+* `consensus_gene_trees()` makes one tree per locus from a tree set: majority
+  rule or strict consensus.
+* `check_alleles()` gives a note if gene trees have internal branches without
+  length, as maximum likelihood programs write them.
+* Probabilities in the comments of consensus trees (MrBayes, TreeAnnotator)
+  are now read as node labels.
+* `root_gene_trees()`: the label of the old root could end up on a branch as
+  its support. Now it is removed. (Support values were not used before this
+  version, so earlier results are not affected.)
+
+## Tests of the method
+
+* Simulations with gene trees estimated from sequences (maximum likelihood,
+  MrBayes, parsimony), and a comparison with AllCoPol, MPAllopp, Polyphest,
+  GRAMPA and PADRE on the same data: `docs/validation.md` and
+  `docs/tool-comparison.md` in the repository, scripts in `inst/scripts`.
+
+## Other changes
+
+* Ready-made packages for Windows and macOS are attached to the releases on
+  GitHub, so that no compiler is needed.
+* `infer_network_phylonet()` shows PhyloNet's own message if it returns no
+  network.
+
 # PolyploidNet 0.3.0
 
 ## Built-in engine

@@ -7,7 +7,8 @@
 #' @param outgroup Optional species name that must occur in the table.
 #'
 #' @details Notes (not errors) are given for unrooted gene trees and for gene
-#' trees with polytomies. A polytomy is an internal node with more than two
+#' trees with polytomies, and for trees with internal branches of (almost) zero
+#' length (see [collapse_branches()]). A polytomy is an internal node with more than two
 #' children. For an unrooted tree the basal trichotomy is not counted; the
 #' root is counted only if it has more than three children. Polytomies are
 #' never resolved by the package. An odd ploidy is allowed (see
@@ -45,6 +46,16 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     } else if (any(np > 0L)) {
       add("note", paste0("locus ", l, ": ", sum(np > 0L), " of ", k, " gene trees have polytomies",
                          "; they are kept as they are (not resolved)"))
+    }
+    # maximum likelihood trees: branches without any substitution
+    len <- trees[[l]]$edge.length
+    if (k == 1L && any(len > SHORT, na.rm = TRUE)) {
+      ns <- collapse_one(trees[[l]], NULL, NULL, SHORT)$n[2L]
+      if (ns > 0L) {
+        add("note", paste0("gene tree ", l, " has ", ns, " internal ", if (ns == 1L) "branch" else "branches",
+                           " of (almost) zero length, which no character supports; ",
+                           "collapse_branches(trees, length = 1e-5) removes them"))
+      }
     }
     rows <- a[a$locus == l, , drop = FALSE]
     miss <- setdiff(tips, rows$allele)

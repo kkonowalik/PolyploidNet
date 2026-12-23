@@ -1,7 +1,7 @@
 Package: PolyploidNet
 Type: Package
 Title: Assign Polyploid Alleles to Parental Subgenomes by Minimising Deep Coalescences
-Version: 0.3.0
+Version: 0.4.0
 Authors@R: person("Kamil", "Konowalik", role = c("aut", "cre"), email = "kamil.konowalik@gmail.com")
 Description: Assigns the alleles of polyploids to parental subgenomes with the
     permutation and minimising-deep-coalescences method of Oberprieler, Wagner,

@@ -136,3 +136,18 @@ test_that("probabilities in comments become node labels", {
   # comments without probabilities stay out
   expect_null(read_gene_trees(c(g1 = "(O[&rate=1]:1,(A:1,B:1)[&rate=0.5]:2);"))$g1$node.label)
 })
+
+test_that("check_alleles() points to branches of zero length", {
+  tab <- allele_table(rep(c("g1", "g2", "g3"), each = 5), c("O", "A", "B", "C", "D"), c("O", "A", "B", "C", "D"),
+                      c("O", "A", "B", "C", "D"), 2L)
+  t <- read_gene_trees(c(g1 = "(O:1,((A:1,B:1):0.000001,(C:1,D:1):0.4):0.3);",
+                         g2 = "(O:1,((A:1,B:1):0.1,(C:1,D:1):0.4):0.3);",
+                         g3 = "(O:0,((A:0,B:0):0,(C:0,D:0):0):0);"))       # no real lengths
+  m <- grep("zero length", check_alleles(t, tab)$problems$message, value = TRUE)
+  expect_length(m, 1L)
+  expect_match(m, "gene tree g1 has 1 internal branch of")
+  expect_false(any(grepl("zero length", check_alleles(collapse_branches(t, length = 1e-5), tab)$problems$message)))
+  # not for a new root
+  r <- root_gene_trees(read_gene_trees(c(g1 = "(A:1,B:1,((C:1,D:1):0.4,O:1):0.3);")), tab, "O")
+  expect_false(any(grepl("zero length", check_alleles(r, tab[tab$locus == "g1", ])$problems$message)))
+})

@@ -120,6 +120,8 @@ check_support_scale <- function(support, values) {
   }
 }
 
+SHORT <- 1e-5                 # programs give branches without a change 1e-6 or so
+
 collapse_one <- function(tr, support, value, length) {
   nt <- base::length(tr$tip.label)
   child <- tr$edge[, 2L]
