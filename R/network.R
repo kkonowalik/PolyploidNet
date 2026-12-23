@@ -288,8 +288,9 @@ infer_network_phylonet <- function(trees, alleles, max_reticulations = NULL, hyb
   at <- grep("^Inferred Network #[0-9]+:", out)
   sc <- grep("^Total number of extra lineages:", out, value = TRUE)
   if (!length(at) || length(sc) != length(at)) {
-    stop("Could not read PhyloNet's networks. PhyloNet output (first 20 lines):\n",
-         paste(utils::head(out, 20L), collapse = "\n"), call. = FALSE)
+    x <- c(attr(out, "stderr"), out)
+    stop("PhyloNet returned no network. Its output (first 20 lines):\n",
+         paste(vapply(utils::head(x[nzchar(x)], 20L), trunc_line, "", 160L), collapse = "\n"), call. = FALSE)
   }
   dip <- unique(tab$species_id[tab$ploidy == 2L])
   lab <- stats::setNames(newick_labels(c(ids$labels[dip], distinct_name(names(sid), ids$labels[dip]))), c(dip, sid))

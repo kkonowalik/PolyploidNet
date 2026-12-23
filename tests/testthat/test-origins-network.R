@@ -209,3 +209,14 @@ test_that("a triploid can have three different genomes", {
   expect_setequal(polyploid_origins(r)$closest_diploids, c("A", "B", "C"))
   expect_error(assign_homoeologs(tr, tab, "O", subgenomes = c(T = 4)), "cannot have more than 3")
 })
+
+test_that("a PhyloNet run without a network shows PhyloNet's own message", {
+  ex <- example_data()
+  local_mocked_bindings(
+    phylonet_jar = function(...) "fake.jar",
+    run_phylonet = function(...) structure(c("", paste0("InferNetwork_MP_Allopp (", strrep("g1, ", 200), ")")),
+                                           stderr = "java.lang.OutOfMemoryError: Java heap space"))
+  err <- tryCatch(infer_network_phylonet(ex$trees, ex$alleles), error = conditionMessage)
+  expect_match(err, "returned no network.*OutOfMemoryError.*InferNetwork_MP_Allopp")
+  expect_lt(max(nchar(strsplit(err, "\n")[[1]])), 170)
+})

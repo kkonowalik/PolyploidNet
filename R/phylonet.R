@@ -258,7 +258,8 @@ write_phylonet_nexus <- function(trees, commands, file, branch_lengths = FALSE,
 #' @param nexus_file Input file.
 #' @param jar Jar path (as returned by [phylonet_jar()]).
 #' @param timeout Seconds after which PhyloNet is stopped (0: no limit).
-#' @return Standard output as a character vector.
+#' @return Standard output as a character vector; error output in the attribute
+#'   `"stderr"` (PhyloNet can fail without an exit status).
 #' @keywords internal
 run_phylonet <- function(nexus_file, jar, timeout = 0) {
   if (!file.exists(nexus_file)) {
@@ -283,7 +284,7 @@ run_phylonet <- function(nexus_file, jar, timeout = 0) {
     stop("PhyloNet reported an error:\n",
          paste(utils::head(c(bad, err), 20), collapse = "\n"), call. = FALSE)
   }
-  as.character(out)
+  structure(as.character(out), stderr = err)
 }
 
 #' Parse PhyloNet MDC output
