@@ -41,6 +41,8 @@ tie_row <- function(acc, step, locus, n) {
 
 EPS <- 1e-9
 
+pick_one <- function(x) x[sample.int(length(x), 1L)]
+
 # Step 1: best split of the alleles into pairs at each locus with >= 2 alleles.
 # Returns `kept`: for every locus the best split(s), each a list of p pairs.
 run_step1 <- function(pl, ctx) {
@@ -71,7 +73,7 @@ run_step1 <- function(pl, ctx) {
     w <- which(li == i)
     b <- w[score[w] <= min(score[w]) + EPS]
     ties[[length(ties) + 1L]] <- tie_row(pl$name, "step1", ctx$loci[i], length(b))
-    if (ctx$opt$ties == "first") b <- b[1L]
+    b <- switch(ctx$opt$ties, first = b[1L], random = pick_one(b), b)
     is_best[b] <- TRUE
     kept[[i]] <- lapply(b, function(r) structure(parts[[i]][[pidx[r]]], candidate = cand[r]))
   }
@@ -114,7 +116,8 @@ run_step2 <- function(pl, kept, ctx) {
   combo <- drop_label_twins(combo, opts)
   score <- ctx$score_step2(pl, L, opts, combo)
   tied <- which(score <= min(score) + EPS)
-  best <- if (all_ties) tied[seq_len(min(length(tied), ctx$opt$max_ties))] else tied[1L]
+  best <- switch(ctx$opt$ties, first = tied[1L], random = pick_one(tied),
+                 tied[seq_len(min(length(tied), ctx$opt$max_ties))])
 
   shown <- if (all_ties) seq_len(k) else seq_len(k)[-1L]
   assignment <- if (length(shown)) {

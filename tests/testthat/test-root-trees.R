@@ -39,14 +39,15 @@ test_that("branch lengths are kept and bad outgroup errors plainly", {
   expect_false(is.null(r$L1$edge.length))
   expect_equal(sum(r$L1$edge.length), sum(tr$L1$edge.length))
   expect_error(root_gene_trees(tr, tab, "NOPE"), "not a species")
-  expect_error(root_gene_trees(tr, tab, c("O", "A")), "single")
-  expect_error(root_gene_trees(tr, tab, 1), "single")
+  expect_error(root_gene_trees(tr, tab, 1), "name of a species")
 })
 test_that("rooting the Mainz trees reduces notes about unrooted trees", {
   mz <- system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet")
   x <- suppressMessages(read_matlab_input(mz, c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)))
   r <- suppressMessages(root_gene_trees(x$trees, x$alleles, "IA2170"))
   expect_true(all(vapply(r, ape::is.rooted, TRUE)))
+  unrooted <- function(t) sum(grepl("is unrooted", check_alleles(t, x$alleles)$problems$message))
+  expect_equal(c(unrooted(x$trees), unrooted(r)), c(5L, 0L))
   expect_equal(nrow(attr(r, "rooting")), 5L)
 })
 test_that("DESCRIPTION has a single author and CITATION points to the paper", {
@@ -94,4 +95,15 @@ test_that("a tree of outgroup alleles only is not rooted", {
   tab <- allele_table("L1", c("O1", "O2", "O3"), c("O", "O", "O"), ploidy = 2L)
   expect_message(r <- root_gene_trees(tr, tab, "O"), "not rooted")
   expect_equal(attr(r, "rooting")$method, "not rooted")
+})
+
+test_that("several outgroup species are used, polyploids never", {
+  tr <- read_gene_trees(c(L = "((A_1,T_9),((O_1,P_1),(B_1,T_1)),C_1);"))
+  tab <- allele_table("L", c("A_1", "B_1", "C_1", "O_1", "P_1", "T_1", "T_9"),
+                      c("A", "B", "C", "O", "P", "T", "T"), c("A", "B", "C", "O", "P", "O", "O"),
+                      c(2, 2, 2, 2, 2, 4, 4))
+  r <- root_gene_trees(tr, tab, c("O", "P"))
+  expect_equal(attr(r, "rooting")$method, "outgroup clade")
+  expect_equal(attr(r, "rooting")$tips, "O_1, P_1")
+  expect_equal(attr(root_gene_trees(tr, tab, "O"), "rooting")$tips, "O_1")
 })

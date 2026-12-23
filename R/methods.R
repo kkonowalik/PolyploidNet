@@ -56,7 +56,9 @@ print.polyploid_mdc <- function(x, ...) {
   cat("\n")
   tt <- x$ties
   if (is.null(tt) || nrow(tt) == 0L) {
-    cat("Ties: none\n")
+    cat(if (identical(s$method, "search")) {
+      "Ties: none found (the search does not look for all equally good assignments)\n"
+    } else "Ties: none\n")
   } else {
     kept <- if (identical(s$ties, "all")) "all were followed" else "the first was kept"
     cat("Ties:\n")
@@ -71,7 +73,7 @@ print.polyploid_mdc <- function(x, ...) {
         " found (see $equal_trees and $consensus_tree)\n", sep = "")
   }
   if (length(x$notes)) cat("\nNotes:\n", paste0("  ", x$notes, "\n"), sep = "")
-  cat("\nMUL tree:\n", ape::write.tree(x$mul_tree), "\n", sep = "")
+  cat("\nMUL tree:\n", newick_text(x$mul_tree), "\n", sep = "")
   invisible(x)
 }
 
@@ -138,6 +140,7 @@ summary.polyploid_mdc <- function(object, ...) {
 plot.polyploid_mdc <- function(x, main = NA, ...) {
   args <- list(...)
   if (!"tip.color" %in% names(args)) args$tip.color <- mul_tip_colors(x)
+  if (!"underscore" %in% names(args)) args$underscore <- TRUE
   do.call(ape::plot.phylo, c(list(x$mul_tree), args))
   if (length(main) == 1L && is.na(main)) {
     main <- paste0("MUL tree (", fmt_num(x$extra_lineages), " extra lineages)")
@@ -164,11 +167,9 @@ mul_tip_colors <- function(x) {
 
 #' Write the MUL tree to a Newick file
 #'
-#' The tree is written with [ape::write.tree()], which rewrites labels that
-#' Newick cannot hold unquoted: spaces become `_`, and the characters `,`
-#' `:` `;` `(` `)` become `-` (leading and trailing spaces and brackets are
-#' dropped). For example, the species label `"L. alpina"` is written as
-#' `L._alpina`.
+#' Characters that Newick cannot hold are replaced: spaces by `_`, and brackets,
+#' quotes, `,`, `:`, `;` and `#` by `-`. For example, the species `"L. alpina"`
+#' is written as `L._alpina`.
 #'
 #' @param x A `polyploid_mdc` object.
 #' @param file Path of the output file.
@@ -178,6 +179,21 @@ write_mul_tree <- function(x, file) {
   if (!inherits(x, "polyploid_mdc")) {
     stop("`x` must be a polyploid_mdc object from assign_homoeologs().", call. = FALSE)
   }
-  ape::write.tree(x$mul_tree, file)
+  writeLines(newick_text(x$mul_tree), file)
   invisible(file)
+}
+
+# Newick text with labels that every program can read.
+newick_text <- function(tree) {
+  tree$tip.label <- newick_labels(tree$tip.label)
+  ape::write.tree(tree)
+}
+
+# Labels without characters that have a meaning in Newick; different labels
+# stay different.
+newick_labels <- function(x) {
+  u <- unique(x)
+  y <- gsub("[[:space:]]+", "_", trimws(u))
+  y <- gsub("[,:;()\\[\\]'\"#]", "-", y, perl = TRUE)
+  make.unique(y, sep = "_")[match(x, u)]
 }

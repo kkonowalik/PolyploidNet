@@ -15,9 +15,10 @@ are the tips \verb{<name>_1}, \verb{<name>_2}, ...}
 \value{
 An object of class \code{polyploid_network}: \code{newick} (extended Newick,
 readable by Dendroscope and PhyloNet), \code{evonet} (an \code{\link[ape:evonet]{ape::evonet()}} object
-for plotting), \code{hybrids} (one row per hybrid node: its species and the
-sister group of each parental lineage), and \code{origins}
-(\code{\link[=polyploid_origins]{polyploid_origins()}}).
+for plotting; a plain \code{phylo} if there is no hybrid), \code{hybrids} (one row
+per hybrid node: its species and the number of its parental lineages), and
+\code{origins} (\code{\link[=polyploid_origins]{polyploid_origins()}}). A polyploid with the same name as a
+diploid species is called \verb{<name>_polyploid} in the network.
 }
 \description{
 In a multilabelled (MUL) tree every subgenome of a polyploid is a tip of its

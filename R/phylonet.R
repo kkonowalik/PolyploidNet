@@ -46,7 +46,8 @@ set_phylonet <- function(path) {
 #' installed next to each other.
 #'
 #' @param version `"3.8.5"` or `"3.8.2"`; several are allowed.
-#' @param dir Folder for the jars.
+#' @param dir Folder for the jars. In a folder of your own, PolyploidNet finds
+#'   them only until R is closed; use [set_phylonet()] in later sessions.
 #' @return The paths of the jars, invisibly.
 #' @export
 install_phylonet <- function(version = "3.8.5", dir = phylonet_dir()) {
@@ -57,29 +58,46 @@ install_phylonet <- function(version = "3.8.5", dir = phylonet_dir()) {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   out <- vapply(version, function(v) {
     r <- .pn_versions[.pn_versions$version == v, ]
-    file <- file.path(dir, paste0("PhyloNet_", v, ".jar"))
+    file <- file.path(normalizePath(dir), paste0("PhyloNet_", v, ".jar"))
     if (file.exists(file) && unname(tools::md5sum(file)) == r$md5) return(file)
     tmp <- tempfile(fileext = ".jar")
     on.exit(unlink(tmp), add = TRUE)
     old <- options(timeout = max(600, getOption("timeout")))
     on.exit(options(old), add = TRUE)
-    st <- tryCatch(utils::download.file(r$url, tmp, mode = "wb", quiet = TRUE), error = function(e) conditionMessage(e))
-    if (!identical(as.integer(st), 0L) || !file.exists(tmp)) {
-      stop("Could not download PhyloNet ", v, " from ", r$url, call. = FALSE)
+    st <- tryCatch(suppressWarnings(utils::download.file(r$url, tmp, mode = "wb", quiet = TRUE)),
+                   error = function(e) conditionMessage(e))
+    if (!identical(st, 0L) || !file.exists(tmp)) {
+      stop("Could not download PhyloNet ", v, " from ", r$url, if (is.character(st)) paste0(": ", st), call. = FALSE)
     }
     if (unname(tools::md5sum(tmp)) != r$md5) {
       stop("The file downloaded from ", r$url, " is not the PhyloNet ", v, " tested with this ",
-           "package (different MD5 sum), so it was not installed. If a newer version has been ",
-           "released there, download it yourself and use set_phylonet().", call. = FALSE)
+           "package (different MD5 sum), so it was not installed. Try again: the download may ",
+           "have been cut off. If a newer version has been released there, download it yourself ",
+           "and use set_phylonet().", call. = FALSE)
     }
     if (!file.copy(tmp, file, overwrite = TRUE)) stop("Cannot write to ", dir, call. = FALSE)
     file
   }, "")
+  .pn_state$dir <- dir
   message("PhyloNet ", paste(version, collapse = " and "), " installed in ", dir)
   invisible(unname(out))
 }
 
 phylonet_dir <- function() tools::R_user_dir("PolyploidNet", "data")
+
+# Undamaged jars downloaded by install_phylonet(), named by version.
+installed_jars <- function() {
+  f <- unlist(lapply(unique(c(.pn_state$dir, phylonet_dir())), function(d) {
+    stats::setNames(file.path(d, paste0("PhyloNet_", .pn_versions$version, ".jar")), .pn_versions$version)
+  }))
+  f <- f[file.exists(f)]
+  ok <- tools::md5sum(f) == .pn_versions$md5[match(names(f), .pn_versions$version)]
+  if (any(!ok)) {
+    warning("damaged file, not used: ", paste(f[!ok], collapse = ", "),
+            ". Run install_phylonet() again.", call. = FALSE)
+  }
+  f[ok]
+}
 
 #' Find the PhyloNet jar
 #'
@@ -98,20 +116,32 @@ phylonet_dir <- function() tools::R_user_dir("PolyploidNet", "data")
 #' @export
 phylonet_jar <- function(jar = NULL, need = c("any", "mdc", "network")) {
   need <- match.arg(need)
-  if (is.null(jar)) jar <- getOption("PolyploidNet.phylonet")
+  from <- "`jar`"
+  if (is.null(jar)) {
+    jar <- getOption("PolyploidNet.phylonet")
+    from <- "the option PolyploidNet.phylonet"
+  }
   if (is.null(jar)) {
     env <- Sys.getenv("PHYLONET_JAR")
     if (nzchar(env)) jar <- env
+    from <- "the environment variable PHYLONET_JAR"
+  }
+  if (!is.null(jar) && (!is.character(jar) || length(jar) != 1L || is.na(jar) || !file.exists(jar))) {
+    stop(.pn_jar_error, " (", from, " points to a file that does not exist: ", format(jar), ")", call. = FALSE)
   }
   suits <- function(v) need == "any" || isTRUE(.pn_versions[[need]][match(v, .pn_versions$version)]) ||
     v == "unknown"
-  mine <- file.path(phylonet_dir(), paste0("PhyloNet_", .pn_versions$version, ".jar"))
-  mine <- mine[file.exists(mine) & vapply(.pn_versions$version, suits, TRUE)]
+  usable <- function() {
+    f <- installed_jars()
+    f[vapply(names(f), suits, TRUE)]
+  }
   if (is.null(jar)) {
-    if (length(mine)) jar <- mine[1L]
-  } else if (is.character(jar) && length(jar) == 1L && !is.na(jar) && file.exists(jar)) {
-    v <- suppressWarnings(phylonet_version(jar, warn = FALSE))
+    jar <- usable()[1L]
+    if (is.na(jar)) stop(.pn_jar_error, call. = FALSE)
+  } else {
+    v <- phylonet_version(jar, warn = FALSE)
     if (!suits(v)) {
+      mine <- usable()
       if (!length(mine)) {
         get <- if (need == "network") "3.8.5" else "3.8.2"
         stop("PhyloNet ", v, " (", jar, ") cannot be used here: ",
@@ -122,13 +152,10 @@ phylonet_jar <- function(jar = NULL, need = c("any", "mdc", "network")) {
       jar <- mine[1L]
     }
   }
-  if (is.null(jar) || !is.character(jar) || length(jar) != 1L || is.na(jar) || !file.exists(jar)) {
-    stop(.pn_jar_error, call. = FALSE)
-  }
   if (!nzchar(Sys.which("java"))) {
     stop("Java not found on PATH; install Java (>= 8).", call. = FALSE)
   }
-  normalizePath(jar)
+  normalizePath(unname(jar))
 }
 
 #' Identify the PhyloNet version of a jar

@@ -18,6 +18,23 @@ allele_table <- function(locus, allele, accession, species = accession,
   df
 }
 
+# An allele table as a plain data frame with text columns and whole-number
+# ploidies, whatever it was made with (factors, tibble, numbers as text).
+table_df <- function(alleles) {
+  if (!is.data.frame(alleles)) stop("the allele table must be a data frame, see allele_table().", call. = FALSE)
+  miss <- setdiff(c("locus", "allele", "accession", "species", "ploidy"), names(alleles))
+  if (length(miss)) stop("the allele table has no column ", paste(miss, collapse = ", "), ".", call. = FALSE)
+  a <- as.data.frame(lapply(as.list(alleles), as.vector), stringsAsFactors = FALSE)
+  for (x in c("locus", "allele", "accession", "species")) a[[x]] <- as.character(a[[x]])
+  num <- suppressWarnings(as.numeric(a$ploidy))
+  bad <- !is.na(a$ploidy) & (is.na(num) | num %% 1 != 0)
+  if (any(bad)) {
+    stop("ploidy must be a whole number; found: ", paste(unique(a$ploidy[bad]), collapse = ", "), call. = FALSE)
+  }
+  a$ploidy <- as.integer(num)
+  a
+}
+
 #' Draft an allele table from gene trees
 #'
 #' @param trees Gene trees (anything accepted by [read_gene_trees()], or

@@ -17,10 +17,10 @@ plot_alleles <- function(trees, alleles, locus) {
   if (is.numeric(locus)) locus <- names(trees)[locus]
   if (!locus %in% names(trees)) stop("unknown locus: ", locus, call. = FALSE)
   tr <- trees[[locus]]
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
+  a <- table_df(alleles)
   a <- a[a$locus == locus, , drop = FALSE]
   lg <- plot_alleles_legend(tr, a)
-  ape::plot.phylo(tr, tip.color = lg$tip_color, main = locus, cex = 0.7)
+  ape::plot.phylo(tr, tip.color = lg$tip_color, main = locus, cex = 0.7, underscore = TRUE)
   graphics::legend("bottomleft", legend = lg$legend, text.col = lg$col, bty = "n", cex = 0.7,
                    horiz = TRUE, inset = c(0, -0.08), xpd = NA)
   invisible(NULL)

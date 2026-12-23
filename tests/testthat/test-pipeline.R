@@ -48,7 +48,7 @@ test_that("the search method finds the same solution", {
   expect_equal(nrow(r$step1), 0)
   expect_equal(r$search$accession, "T")
   expect_equal(r$search$best_score, 33)
-  expect_gt(r$search$starts_at_best, 0)
+  expect_gte(r$search$starts_at_best, 5)          # of 10
   expect_true(all(polyploid_origins(r)$origin == "allo"))
 })
 

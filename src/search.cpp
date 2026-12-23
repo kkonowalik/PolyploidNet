@@ -529,7 +529,7 @@ extern "C" {
 
 // Search. groups: list(locus, unit, alleles); units: list(labels, cap);
 // control: starts, iterations, use_start, exact_max, max_clusters, max_ties,
-// best_tree. Returns list(score, assignments (matrix), start scores, trees
+// best_tree, number of the first start. Returns list(score, assignments (matrix), start scores, trees
 // used by every assignment (matrix loci x assignments, 0-based)).
 SEXP C_search(SEXP enc, SEXP sp0, SEXP nsp_, SEXP groups_, SEXP units_, SEXP outgroup,
               SEXP unrooted, SEXP control) {
@@ -565,7 +565,7 @@ SEXP C_search(SEXP enc, SEXP sp0, SEXP nsp_, SEXP groups_, SEXP units_, SEXP out
     for (int s = 0; s < ctl[0]; s++) {
       Search S(gt, gr, un, nsp, o, start, ctl[6] != 0);
       if (s == 0 && ctl[2]) { S.solve_tree(10); S.settle(3); }
-      else S.init(s == 0);
+      else S.init(s + ctl[7] == 1);
       while (S.relocate(3)) {}
       double cur = S.score, sbest = cur;
       for (int it = -1; it < ctl[1]; it++) {

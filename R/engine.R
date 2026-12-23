@@ -81,11 +81,12 @@ engine_score_tree <- function(enc, sp, labels, tree, unrooted = FALSE) {
 # Search for the best assignment (src/search.cpp). `groups`: the allele indices
 # of every accession and locus; `units`: labels (species indices) and the
 # capacity of each polyploid. `best_tree`: every locus uses the one of its
-# trees that fits best; `trees` then gives them for every assignment.
+# trees that fits best; `trees` then gives them for every assignment. `first`:
+# number of the first start (start 1 begins with the loci with most alleles).
 engine_search <- function(enc, sp, nsp, groups, units, outgroup = integer(), unrooted = FALSE,
                           starts = 5L, iterations = 20L, use_start = FALSE,
                           exact_max = 10L, max_clusters = 2000L, max_ties = 100L,
-                          best_tree = FALSE) {
+                          best_tree = FALSE, first = 1L) {
   sp[is.na(sp)] <- 0L
   g <- lapply(groups, function(x) list(as.integer(x$locus - 1L), as.integer(x$unit - 1L),
                                        as.integer(x$alleles - 1L)))
@@ -93,7 +94,7 @@ engine_search <- function(enc, sp, nsp, groups, units, outgroup = integer(), unr
   r <- .Call(C_search, enc, as.integer(sp - 1L), as.integer(nsp), g, u,
              as.integer(outgroup - 1L), unrooted,
              as.integer(c(starts, iterations, use_start, exact_max, max_clusters, max_ties,
-                          best_tree)))
+                          best_tree, first)))
   list(score = r[[1L]], assignments = r[[2L]] + 1L, start_scores = r[[3L]], trees = r[[4L]] + 1L)
 }
 

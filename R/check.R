@@ -22,7 +22,7 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
   add <- function(level, m) {
     lv <<- c(lv, rep(level, length(m))); msg <<- c(msg, m)
   }
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
+  a <- table_df(alleles)
   # tips not in table / rows not in tree (per locus)
   for (l in names(trees)) {
     tips <- trees[[l]]$tip.label
@@ -51,13 +51,23 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     if (length(miss)) add("error", paste0("locus ", l, ": tip(s) not in the allele table: ",
                                           paste(miss, collapse = ", ")))
   }
+  # loci without a gene tree are left out of the analysis
+  extra <- !a$locus %in% names(trees)
+  if (any(extra)) {
+    n <- table(factor(a$locus[extra], unique(a$locus[extra])))
+    add("note", paste0("locus ", names(n), " of the allele table has no gene tree; its ", n,
+                       " row(s) are not used"))
+    a <- a[!extra, , drop = FALSE]
+  }
   for (i in seq_len(nrow(a))) {
     l <- a$locus[i]
-    if (!(l %in% names(trees)) || !(a$allele[i] %in% trees[[l]]$tip.label)) {
+    if (!(a$allele[i] %in% trees[[l]]$tip.label)) {
       add("error", paste0("allele table row (locus ", l, ", allele ", a$allele[i],
                           ") is not in any tree"))
     }
   }
+  comma <- grepl(",", a$allele, fixed = TRUE)
+  if (any(comma)) add("error", paste0("allele name with a comma: ", unique(a$allele[comma])))
   # rows without an accession: report, then drop so the rest of the check runs
   noacc <- is.na(a$accession) | !nzchar(a$accession)
   if (any(noacc)) {
@@ -136,12 +146,30 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     }
   }
   if (!is.null(outgroup) && !all(outgroup %in% a$species)) {
-    add("error", paste0("outgroup not a species in the allele table: ",
-                        paste(setdiff(outgroup, a$species), collapse = ", ")))
+    add("error", outgroup_error(setdiff(outgroup, a$species), a))
   }
   problems <- data.frame(level = lv, message = msg, stringsAsFactors = FALSE)
   structure(list(ok = !any(lv == "error"), problems = problems, counts = counts),
             class = "allele_check")
+}
+
+# `outgroup` has to be a species; codes of accessions are a common mix-up.
+outgroup_error <- function(bad, a) {
+  k <- match(bad[1L], a$accession)
+  paste0("outgroup is not a species in the allele table: ", paste(bad, collapse = ", "),
+         if (!is.na(k)) paste0(" (this is an accession; its species is ", a$species[k], ")"))
+}
+
+# Warn once per analysis if unrooted gene trees are used as if they were rooted.
+warn_unrooted <- function(sets, gene_trees = "rooted") {
+  if (gene_trees != "rooted") return(invisible())
+  ur <- vapply(unclass(sets), function(s) sum(!vapply(unclass(s), ape::is.rooted, TRUE)), 1L)
+  if (any(ur > 0L)) {
+    warning(sum(ur), " of ", sum(lengths(sets)), " gene trees are unrooted but are used as if they were ",
+            "rooted, which can give wrong results. Root them with root_gene_trees(), or use ",
+            "gene_trees = \"unrooted\".", call. = FALSE)
+  }
+  invisible()
 }
 
 # Number of internal nodes with > 2 children; the root of an unrooted tree

@@ -104,3 +104,35 @@ test_that("PhyloNet's network method agrees on the example (PhyloNet live)", {
   expect_equal(infer_network_phylonet(sets, ex$alleles, jar = jar, runs = 2)$extra_lineages, 33)
   expect_error(infer_network_phylonet(ex$trees, ex$alleles, hybrids = "A", jar = jar), "not a polyploid")
 })
+
+test_that("a diploid called like a subgenome is a diploid", {
+  ex <- example_data()
+  a <- ex$alleles; a$species[a$species == "C"] <- "T_3"        # T has T_1 and T_2 only
+  r <- assign_homoeologs(ex$trees, a, "O")
+  o <- polyploid_origins(r)
+  expect_equal(nrow(o), 2L)
+  expect_match(mul_to_network(r)$newick, "T_3")
+  s <- homoeolog_support(ex$trees, a, "O", replicates = 4)
+  expect_equal(unique(s$origins$parents), 2L)
+  a$species[a$species == "T_3"] <- "T_2"
+  expect_error(assign_homoeologs(ex$trees, a, "O"), "subgenome label T_2")
+})
+
+test_that("a polyploid with the name of a diploid stays apart in the network", {
+  n <- mul_to_network(rt("(O,((B,A_1),(A,A_2)));"), "A")
+  expect_equal(sort(ape::read.evonet(text = n$newick)$tip.label), c("A", "A_polyploid", "B", "O"))
+})
+
+test_that("labels that differ only in special characters are not merged", {
+  t <- rt("(O,((X,T_1),(Y,T_2)));")
+  t$tip.label[t$tip.label == "X"] <- "L. alpina"; t$tip.label[t$tip.label == "Y"] <- "L._alpina"
+  n <- mul_to_network(t, "T")
+  expect_equal(nrow(n$hybrids), 1L)
+  expect_equal(n$hybrids$species, "T")
+})
+
+test_that("every hybrid finds a place in the plot if there is one", {
+  t <- rt("(((Z_1,Y_1),((((X_1,Y_2),A),(Y_3,B)),(Z_2,X_2))),O);")
+  n <- mul_to_network(t, c("X", "Y", "Z"))
+  expect_true(all(nzchar(n$evonet$tip.label)))
+})

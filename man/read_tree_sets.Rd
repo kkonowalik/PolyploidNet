@@ -22,10 +22,10 @@ A \code{\link[=tree_sets]{tree_sets()}} object.
 }
 \description{
 Reads tree files with many trees, such as the \code{.t} files of MrBayes, the
-\code{.trees} files of BEAST, or a file with all equally parsimonious trees
-(NEXUS from PAUP*, or Newick with one tree per line, e.g. from TNT or
-MPBoot), and keeps \code{n} trees per locus. Only the trees that are kept are
-parsed, so large files are read quickly.
+\code{.trees} files of BEAST, or a file with all equally parsimonious trees (NEXUS
+from PAUP*; TNT files saved with taxon names, \verb{taxname=;}; Newick), and keeps
+\code{n} trees per locus. Only the trees that are kept are parsed, so large files
+are read quickly. See \code{\link[=read_gene_trees]{read_gene_trees()}} for quotes and roots.
 }
 \seealso{
 \code{\link[=root_gene_trees]{root_gene_trees()}} to root all of them: MrBayes trees are unrooted.

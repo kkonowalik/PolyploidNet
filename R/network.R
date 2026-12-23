@@ -18,9 +18,10 @@
 #'   are the tips `<name>_1`, `<name>_2`, ...
 #' @return An object of class `polyploid_network`: `newick` (extended Newick,
 #'   readable by Dendroscope and PhyloNet), `evonet` (an [ape::evonet()] object
-#'   for plotting), `hybrids` (one row per hybrid node: its species and the
-#'   sister group of each parental lineage), and `origins`
-#'   ([polyploid_origins()]).
+#'   for plotting; a plain `phylo` if there is no hybrid), `hybrids` (one row
+#'   per hybrid node: its species and the number of its parental lineages), and
+#'   `origins` ([polyploid_origins()]). A polyploid with the same name as a
+#'   diploid species is called `<name>_polyploid` in the network.
 #' @examples
 #' t <- ape::read.tree(text = "(O,(C,((B,T_1),(A,T_2))));")
 #' n <- mul_to_network(t, "T")
@@ -29,10 +30,13 @@
 #' @export
 mul_to_network <- function(x, polyploids = NULL) {
   origins <- polyploid_origins(x, polyploids)
-  tree <- if (inherits(x, "polyploid_mdc")) x$mul_tree else x
-  if (inherits(x, "polyploid_mdc")) polyploids <- unique(origins$polyploid)
+  attr(origins, "species") <- NULL
+  mdc <- inherits(x, "polyploid_mdc")
+  tree <- if (mdc) x$mul_tree else x
+  n_sub <- if (mdc) result_subgenomes(x) else guess_subgenomes(tree$tip.label, polyploids)
+  tips <- lapply(names(n_sub), function(p) subgenome_tips(tree$tip.label, p, n_sub[[p]]))
   lab <- tree$tip.label
-  for (p in polyploids) lab[subgenome_tips(tree$tip.label, p)] <- p
+  for (q in seq_along(tips)) lab[tips[[q]]] <- distinct_name(names(n_sub)[q], tree$tip.label[-unlist(tips)])
   nt <- length(lab)
   kids <- split(tree$edge[, 2L], factor(tree$edge[, 1L], levels = nt + seq_len(tree$Nnode)))
   safe <- newick_labels(lab)
@@ -48,11 +52,8 @@ mul_to_network <- function(x, polyploids = NULL) {
             class = "polyploid_network")
 }
 
-# Labels that are safe in Newick (as ape::write.tree() writes them).
-newick_labels <- function(x) {
-  x <- gsub("[[:space:]]+", "_", trimws(x))
-  gsub("[,:;()\\[\\]'#]", "-", x, perl = TRUE)
-}
+# A polyploid with the name of a diploid species gets a name of its own.
+distinct_name <- function(p, diploids) ifelse(p %in% diploids, paste0(p, "_polyploid"), p)
 
 # Fold a nested list with repeated labels. Returns the extended Newick text
 # and the hybrid nodes.
@@ -112,10 +113,16 @@ fold_nested <- function(x) {
   }
   find(x)
   for (h in hybrids) find(h$sub)
-  for (nd in names(need)[order(lengths(need))]) {
-    k <- need[[nd]][is.na(home[need[[nd]]])]
-    if (length(k)) home[k[1L]] <- nd
+  # every such node needs a hybrid of its own (augmenting paths)
+  settle <- function(nd) {
+    for (k in need[[nd]]) {
+      if (tried[k]) next
+      tried[k] <<- TRUE
+      if (is.na(home[k]) || settle(home[k])) { home[k] <<- nd; return(TRUE) }
+    }
+    FALSE
   }
+  for (nd in names(need)) { tried <- logical(length(hybrids)); settle(nd) }
   refs <- integer(length(hybrids)); done <- logical(length(hybrids))
   put <- function(x, node = "") {
     if (is_ref(x)) {
@@ -178,6 +185,7 @@ plot.polyploid_network <- function(x, col = "firebrick", ...) {
   args <- list(...)
   if (!"use.edge.length" %in% names(args)) args$use.edge.length <- FALSE
   if (!"node.depth" %in% names(args)) args$node.depth <- 2
+  if (!"underscore" %in% names(args)) args$underscore <- TRUE
   if (!"tip.color" %in% names(args)) {
     hy <- unlist(strsplit(x$hybrids$species, ", ", fixed = TRUE))
     args$tip.color <- ifelse(tr$tip.label %in% hy, col, "black")
@@ -248,7 +256,8 @@ infer_network_phylonet <- function(trees, alleles, max_reticulations = NULL, hyb
     stop("The gene trees and the allele table do not match:\n",
          paste(utils::capture.output(print(chk)), collapse = "\n"), call. = FALSE)
   }
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
+  warn_unrooted(sets)
+  a <- table_df(alleles)
   a <- a[!duplicated(a[c("locus", "allele")]) & a$locus %in% names(sets), , drop = FALSE]
   ids <- make_ids(a)
   tab <- ids$table
@@ -282,7 +291,8 @@ infer_network_phylonet <- function(trees, alleles, max_reticulations = NULL, hyb
     stop("Could not read PhyloNet's networks. PhyloNet output (first 20 lines):\n",
          paste(utils::head(out, 20L), collapse = "\n"), call. = FALSE)
   }
-  lab <- stats::setNames(newick_labels(c(ids$labels, names(sid))), c(names(ids$labels), sid))
+  dip <- unique(tab$species_id[tab$ploidy == 2L])
+  lab <- stats::setNames(newick_labels(c(ids$labels[dip], distinct_name(names(sid), ids$labels[dip]))), c(dip, sid))
   nets <- lapply(seq_along(at), function(k) {
     x <- gsub(":[^,()]*", "", trimws(out[at[k] + 1L]))
     m <- gregexpr("(?<![A-Za-z0-9_#])s[0-9]+(?![A-Za-z0-9_])", x, perl = TRUE)

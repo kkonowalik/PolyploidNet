@@ -12,8 +12,8 @@ root_gene_trees(trees, alleles, outgroup)
 
 \item{alleles}{An \code{\link[=allele_table]{allele_table()}}.}
 
-\item{outgroup}{Name of the outgroup species (one diploid species in the
-\code{species} column of the table).}
+\item{outgroup}{Name(s) of the outgroup species (diploids in the \code{species}
+column of the table).}
 }
 \value{
 A \code{multiPhylo} of the rooted trees with the names of \code{trees}, and an

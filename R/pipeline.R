@@ -146,6 +146,8 @@ assign_homoeologs <- function(trees, alleles, outgroup,
               workdir = workdir, keep_files = keep_files)
   validate_options(outgroup, opt)
   local_seed(seed)
+  trees <- as_tree_sets(trees)
+  warn_unrooted(trees, opt$gene_trees)
   run_assignment(trees, alleles, outgroup, opt, cl)
 }
 
@@ -194,8 +196,11 @@ run_assignment <- function(trees, alleles, outgroup, opt, cl = NULL, weights = N
   out <- if (opt$method == "search") assign_by_search(ctx) else assign_by_permutation(ctx)
   out$settings <- c(
     list(method = opt$method, engine = opt$engine, gene_trees = opt$gene_trees,
-         trees_per_locus = lengths(ctx$sets_by_locus), sets = ctx$sets, ties = opt$ties,
-         refine = opt$refine, outgroup = outgroup),
+         trees_per_locus = stats::setNames(lengths(ctx$sets_by_locus), ctx$loci), sets = ctx$sets,
+         ties = opt$ties, refine = opt$refine, outgroup = outgroup,
+         n_subgenomes = stats::setNames(vapply(ctx$plans, `[[`, 1L, "p"),
+                                        vapply(ctx$plans, `[[`, "", "name")),
+         options = opt[c("sets", "subgenomes", "pool_accessions", "starts", "iterations", "max_ties")]),
     if (opt$method == "search") list(starts = opt$starts, iterations = opt$iterations),
     if (opt$engine == "phylonet") list(command = ctx$cmd, branch_lengths = opt$branch_lengths,
                                        phylonet_version = ctx$version, jar = ctx$jar),

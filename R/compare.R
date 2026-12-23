@@ -54,6 +54,7 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
   validate_options(outgroup, opt)
   local_seed(seed)
   sets <- as_tree_sets(trees)
+  warn_unrooted(sets, opt$gene_trees)
   ctx <- prepare_input(sets, alleles, outgroup, opt)
   all_names <- vapply(ctx$plans, `[[`, "", "name")
   if (is.null(polyploids)) polyploids <- all_names
@@ -61,7 +62,9 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
   if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
   out <- rbind_all(lapply(polyploids, function(p) {
     q <- match(p, all_names)
-    ks <- sort(unique(as.integer(k[k <= n_subgenomes(ctx$plans[[q]]$ploidy)])))
+    most <- n_subgenomes(ctx$plans[[q]]$ploidy)
+    ks <- sort(unique(as.integer(k[k <= most])))
+    if (!length(ks)) stop("`k`: ", p, " has at most ", most, " subgenomes.", call. = FALSE)
     rbind_all(lapply(ks, function(i) {
       o <- opt
       o$subgenomes <- stats::setNames(i, p)
@@ -69,7 +72,7 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
       cx$plans <- cx$plans[q]                       # the other polyploids are left out
       cx$opt <- o
       r <- assign_by_search(native_setup(cx))
-      or <- polyploid_origins(r$mul_tree, p)
+      or <- origins_table(r$mul_tree, stats::setNames(i, p))
       data.frame(polyploid = p, subgenomes = i, extra_lineages = r$extra_lineages,
                  parents = paste0(or$closest_diploids, ifelse(or$n_subgenomes > 1L, paste0(" (", or$n_subgenomes, "x)"), ""),
                                   collapse = "; "), stringsAsFactors = FALSE)
@@ -86,7 +89,9 @@ print.subgenome_comparison <- function(x, ...) {
   d <- as.data.frame(x)
   d$extra_lineages <- fmt_num(d$extra_lineages)
   d$saved <- ifelse(is.na(d$saved), "", fmt_num(d$saved))
-  d$parents <- trunc_line(d$parents, 70L)
+  # one line per row: shorten the last column to what fits
+  left <- sum(vapply(names(d)[1:4], function(n) max(nchar(c(n, d[[n]]))) + 1L, 1L))
+  d$parents <- trunc_line(d$parents, max(20L, getOption("width") - left - 3L))
   print.data.frame(d, row.names = FALSE, right = FALSE)
   cat("\n`saved`: extra lineages saved by one more subgenome. Savings of about 2 or\n",
       "less are no evidence for another parent.\n", sep = "")

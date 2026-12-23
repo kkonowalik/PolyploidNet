@@ -8,7 +8,7 @@ prepare_input <- function(trees, alleles, outgroup, opt, weights = NULL) {
     stop("The gene trees and the allele table do not match:\n",
          paste(utils::capture.output(print(chk)), collapse = "\n"), call. = FALSE)
   }
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
+  a <- table_df(alleles)
   a <- a[!duplicated(a[c("locus", "allele")]) & a$locus %in% names(sets), , drop = FALSE]
   ids <- make_ids(a, opt$subgenomes, opt$pool_accessions)
   tab <- ids$table

@@ -18,8 +18,8 @@
 #' @param trees Gene trees (see [read_gene_trees()]), or several per locus
 #'   ([tree_sets()]).
 #' @param alleles An [allele_table()].
-#' @param outgroup Name of the outgroup species (one diploid species in the
-#'   `species` column of the table).
+#' @param outgroup Name(s) of the outgroup species (diploids in the `species`
+#'   column of the table).
 #' @return A `multiPhylo` of the rooted trees with the names of `trees`, and an
 #'   attribute `"rooting"`: a `data.frame` with columns `locus`, `method` and
 #'   `tips` (the outgroup alleles used, comma-separated). For tree sets, a
@@ -27,13 +27,13 @@
 #'   with the number of `trees` instead of `tips`.
 #' @export
 root_gene_trees <- function(trees, alleles, outgroup) {
-  if (!is.character(outgroup) || length(outgroup) != 1L || is.na(outgroup)) {
-    stop("`outgroup` must be a single species name (character(1))", call. = FALSE)
+  if (!is.character(outgroup) || !length(outgroup) || anyNA(outgroup)) {
+    stop("`outgroup` must be the name of a species.", call. = FALSE)
   }
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
-  if (!outgroup %in% a$species) {
-    stop("outgroup is not a species in the allele table: ", outgroup, call. = FALSE)
-  }
+  a <- table_df(alleles)
+  a <- a[is.na(a$ploidy) | a$ploidy == 2L, , drop = FALSE]      # never root on a polyploid
+  bad <- setdiff(outgroup, a$species)
+  if (length(bad)) stop(outgroup_error(bad, a), call. = FALSE)
   if (inherits(trees, "tree_sets")) return(root_tree_sets(trees, a, outgroup))
   trees <- read_gene_trees(trees)
   r <- lapply(seq_along(trees), function(i) root_one(trees[[i]], outgroup_alleles(a, names(trees)[i], outgroup)))

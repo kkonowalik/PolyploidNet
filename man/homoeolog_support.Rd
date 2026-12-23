@@ -27,9 +27,10 @@ homoeolog_support(
 \code{gene_trees}; they apply to the reference analysis and to every
 replicate.}
 
-\item{reference}{Optional result of \code{\link[=assign_homoeologs]{assign_homoeologs()}} whose MUL tree
-gets the support values. By default the analysis of the full data (all
-trees of every locus together).}
+\item{reference}{Optional result of \code{\link[=assign_homoeologs]{assign_homoeologs()}} for the same
+data, whose MUL tree gets the support values; the replicates then use its
+settings. By default the analysis of the full data (all trees of every
+locus together).}
 
 \item{cores}{Number of processor cores for the replicates.}
 
@@ -49,7 +50,7 @@ to each subgenome;
 replicates in which each clade was found as node labels;
 \item \code{consensus}: majority-rule consensus of the MUL trees of the replicates,
 with proportions as node labels;
-\item \code{scores}, \code{trees}: score and MUL tree of every replicate;
+\item \code{scores}, \code{trees}: score and (one) MUL tree of every replicate;
 \item \code{reference}: the reference analysis; \code{type}, \code{replicates}.
 }
 }
@@ -79,7 +80,14 @@ The numbering of the subgenomes is arbitrary in every replicate, so the
 subgenomes are matched to those of the reference analysis by the alleles
 they share before anything is counted. In the replicates of the bootstrap
 and the jackknife, some loci are missing; the frequencies of their alleles
-refer to the replicates in which they were present.
+refer to the replicates in which they were present. Likewise, a replicate
+in which the closest diploids of a polyploid are missing says nothing about
+its origin and is not counted there (see the columns \code{replicates}).
+
+If several assignments are equally good in a replicate, one of them is drawn
+at random, and equally good MUL trees share the weight of the replicate (up
+to 10 of them are drawn). What the data do not resolve therefore gets a low
+support.
 }
 
 \examples{

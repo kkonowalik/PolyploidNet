@@ -61,7 +61,7 @@ jobs:
               if [ "$RUNNER_OS" = "macOS" ]; then
                 md5=$(md5 -q "$jar")
               else
-                md5=$(md5sum "$jar" | cut -d ' ' -f 1)
+                md5=$(md5sum < "$jar" | cut -d ' ' -f 1)
               fi
               if [ "$md5" != "$3" ]; then
                 echo "::warning::$2 has MD5 $md5, expected $3."
@@ -89,7 +89,7 @@ jobs:
         run: |
           for v in PHYLONET_JAR PHYLONET_NETWORK_JAR; do
             if [ -n "${!v:-}" ] && [ -f "${!v}" ]; then
-              echo "PhyloNet tests with $v: ran"
+              echo "PhyloNet tests with $v: jar found, tests run unless listed as skipped below"
             else
               echo "::warning::PhyloNet tests with $v were SKIPPED on $RUNNER_OS: no jar."
             fi

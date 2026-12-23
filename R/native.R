@@ -5,9 +5,11 @@ native_setup <- function(ctx, weights = NULL) {
   dip <- unique(tab$species_id[tab$ploidy == 2L])
   pseudo <- unlist(lapply(ctx$plans, function(pl) ctx$ids$pseudo(pl$sid, seq_len(pl$p))))
   ctx$leaves <- c(dip, pseudo)
-  ctx$base <- match(tab$species_id, dip)          # NA for the polyploid alleles
+  # equally good trees are listed in an order that depends on that of the taxa
+  if (ctx$opt$ties == "random") ctx$leaves <- sample(ctx$leaves)
+  ctx$base <- match(tab$species_id, ctx$leaves)   # NA for the polyploid alleles
   ctx$row <- stats::setNames(seq_len(nrow(tab)), tab$allele_id)
-  ctx$og <- match(unique(tab$species_id[tab$species %in% ctx$outgroup & tab$ploidy == 2L]), dip)
+  ctx$og <- match(unique(tab$species_id[tab$species %in% ctx$outgroup & tab$ploidy == 2L]), ctx$leaves)
   ctx$unrooted <- ctx$opt$gene_trees == "unrooted"
   nt <- lengths(ctx$sets_by_locus)
   locus <- rep(seq_along(nt), nt)

@@ -43,3 +43,20 @@ test_that("install_phylonet checks what it downloads", {
   expect_no_error(suppressMessages(install_phylonet("3.8.2", dir = store)))
   expect_error(suppressWarnings(install_phylonet("3.8.2", dir = bad)), "Could not download")
 })
+
+test_that("a path that does not exist is named together with its origin", {
+  withr_env <- Sys.getenv("PHYLONET_JAR", NA)
+  on.exit(if (is.na(withr_env)) Sys.unsetenv("PHYLONET_JAR") else Sys.setenv(PHYLONET_JAR = withr_env), add = TRUE)
+  old <- options(PolyploidNet.phylonet = NULL); on.exit(options(old), add = TRUE)
+  Sys.setenv(PHYLONET_JAR = "/no/such/file.jar")
+  expect_error(phylonet_jar(), "PHYLONET_JAR points to a file that does not exist: /no/such/file.jar", fixed = TRUE)
+  expect_error(phylonet_jar("nope.jar"), "`jar` points to", fixed = TRUE)
+})
+
+test_that("damaged jars are not used", {
+  d <- tempfile(); dir.create(d)
+  writeLines("x", file.path(d, "PhyloNet_3.8.5.jar"))
+  local_mocked_bindings(phylonet_dir = function() d)
+  expect_warning(f <- installed_jars(), "damaged")
+  expect_length(f, 0L)
+})

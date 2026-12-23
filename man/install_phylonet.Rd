@@ -9,7 +9,8 @@ install_phylonet(version = "3.8.5", dir = phylonet_dir())
 \arguments{
 \item{version}{\code{"3.8.5"} or \code{"3.8.2"}; several are allowed.}
 
-\item{dir}{Folder for the jars.}
+\item{dir}{Folder for the jars. In a folder of your own, PolyploidNet finds
+them only until R is closed; use \code{\link[=set_phylonet]{set_phylonet()}} in later sessions.}
 }
 \value{
 The paths of the jars, invisibly.

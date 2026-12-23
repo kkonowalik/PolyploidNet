@@ -44,3 +44,8 @@ test_that("compare_subgenomes separates one parent from two", {
   expect_error(compare_subgenomes(allo$trees, allo$alleles, "O", k = 0), "whole numbers")
   expect_error(compare_subgenomes(allo$trees, allo$alleles, "O", method = "search"), "cannot be used")
 })
+
+test_that("impossible numbers of subgenomes are explained", {
+  ex <- example_data()
+  expect_error(compare_subgenomes(ex$trees, ex$alleles, "O", k = 3), "T has at most 2 subgenomes")
+})

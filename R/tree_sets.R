@@ -76,10 +76,10 @@ first_trees <- function(x) {
 #' Read several trees per locus
 #'
 #' Reads tree files with many trees, such as the `.t` files of MrBayes, the
-#' `.trees` files of BEAST, or a file with all equally parsimonious trees
-#' (NEXUS from PAUP*, or Newick with one tree per line, e.g. from TNT or
-#' MPBoot), and keeps `n` trees per locus. Only the trees that are kept are
-#' parsed, so large files are read quickly.
+#' `.trees` files of BEAST, or a file with all equally parsimonious trees (NEXUS
+#' from PAUP*; TNT files saved with taxon names, `taxname=;`; Newick), and keeps
+#' `n` trees per locus. Only the trees that are kept are parsed, so large files
+#' are read quickly. See [read_gene_trees()] for quotes and roots.
 #'
 #' @param files Files per locus: a named character vector (one file each), or
 #'   a named list of character vectors for several files per locus (e.g. the
@@ -105,39 +105,13 @@ read_tree_sets <- function(files, burnin = 0.25, n = 100) {
   tree_sets(lapply(files, function(fs) {
     miss <- fs[!file.exists(fs)]
     if (length(miss)) stop("file not found: ", paste(miss, collapse = ", "), call. = FALSE)
-    parts <- lapply(fs, index_tree_file, burnin = burnin)
-    where <- cbind(rep(seq_along(parts), lengths(lapply(parts, `[[`, "keep"))),
-                   unlist(lapply(parts, `[[`, "keep"), use.names = FALSE))
-    if (!nrow(where)) stop("no trees found in ", paste(fs, collapse = ", "), call. = FALSE)
+    parts <- lapply(fs, function(f) scan_trees(read_text(f), f))
+    where <- do.call(rbind, lapply(seq_along(parts), function(k) {
+      m <- length(parts[[k]]$newick)
+      cbind(k, setdiff(seq_len(m), seq_len(floor(m * burnin))))
+    }))
     if (nrow(where) > n) where <- where[unique(round(seq(1, nrow(where), length.out = n))), , drop = FALSE]
-    out <- lapply(sort(unique(where[, 1L])), function(k) parse_tree_lines(parts[[k]], where[where[, 1L] == k, 2L]))
-    structure(do.call(c, lapply(out, unclass)), class = "multiPhylo")
+    out <- lapply(unique(where[, 1L]), function(k) parse_trees(parts[[k]], where[where[, 1L] == k, 2L]))
+    structure(do.call(c, out), class = "multiPhylo")
   }))
-}
-
-# Lines of a tree file: the header, and which lines hold the trees after the
-# burn-in.
-index_tree_file <- function(file, burnin) {
-  x <- readLines(file, warn = FALSE)
-  nexus <- length(x) && any(grepl("^\\s*#NEXUS", utils::head(x[nzchar(trimws(x))], 1L), ignore.case = TRUE))
-  is_tree <- if (nexus) grepl("^\\s*u?tree\\b[^=]*=", x, ignore.case = TRUE, perl = TRUE) else grepl("^\\s*\\(", x)
-  w <- which(is_tree)
-  skip <- floor(length(w) * burnin)
-  list(lines = x, nexus = nexus, keep = if (skip > 0) w[-seq_len(skip)] else w, first = if (length(w)) w[1L] else NA)
-}
-
-parse_tree_lines <- function(p, lines) {
-  if (!p$nexus) {
-    tr <- ape::read.tree(text = p$lines[lines])
-  } else {
-    # header (with the translate table) + the chosen trees as a small file
-    f <- tempfile(fileext = ".nex")
-    on.exit(unlink(f))
-    writeLines(c(p$lines[seq_len(p$first - 1L)], p$lines[lines], "end;"), f)
-    tr <- ape::read.nexus(f)
-  }
-  if (inherits(tr, "phylo")) tr <- structure(list(tr), class = "multiPhylo")
-  if (!is.null(attr(tr, "TipLabel"))) tr <- ape::.uncompressTipLabel(tr)
-  names(tr) <- NULL
-  tr
 }

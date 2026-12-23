@@ -125,3 +125,37 @@ test_that("plot_alleles marks polyploids with unknown ploidy", {
   expect_equal(plot_alleles_legend(tr[["L1"]], tab[tab$locus == "L1", ])$legend,
                c("T", "C (ploidy unknown)", "diploid"))
 })
+
+test_that("loci without a gene tree are noted and left out", {
+  ex <- example_data()
+  chk <- check_alleles(ex$trees[1:3], ex$alleles, "O")
+  expect_true(chk$ok)
+  expect_match(chk$problems$message, "locus g4 of the allele table has no gene tree; its 12 row", all = FALSE)
+  r <- assign_homoeologs(ex$trees[1:3], ex$alleles, "O")
+  expect_setequal(r$pairings$locus, c("g1", "g2", "g3"))
+})
+
+test_that("factors, tibble-like tables and ploidies as text are accepted", {
+  ex <- example_data()
+  a <- as.data.frame(lapply(as.data.frame(ex$alleles), factor), stringsAsFactors = TRUE)
+  expect_true(check_alleles(ex$trees, a, "O")$ok)
+  expect_equal(assign_homoeologs(ex$trees, a, "O")$extra_lineages, 33)
+  b <- as.data.frame(ex$alleles); b$ploidy <- b$ploidy + 0.5
+  expect_error(check_alleles(ex$trees, b), "whole number")
+  expect_error(check_alleles(ex$trees, b[1:3]), "no column species, ploidy")
+})
+
+test_that("an accession given as outgroup is explained", {
+  ex <- example_data()
+  a <- ex$alleles; a$species[a$species == "O"] <- "Outgroupia"
+  chk <- check_alleles(ex$trees, a, "O")
+  expect_match(chk$problems$message, "this is an accession; its species is Outgroupia", all = FALSE)
+})
+
+test_that("unrooted gene trees give a warning when used as rooted", {
+  ex <- example_data()
+  u <- ex$trees; for (i in seq_along(u)) u[[i]] <- ape::unroot(u[[i]])
+  expect_warning(assign_homoeologs(u, ex$alleles, "O"), "10 of 10 gene trees are unrooted")
+  expect_no_warning(assign_homoeologs(u, ex$alleles, "O", gene_trees = "unrooted"))
+  expect_warning(compare_subgenomes(u, ex$alleles, "O", starts = 1, iterations = 0), "unrooted")
+})

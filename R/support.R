@@ -22,7 +22,14 @@
 #' subgenomes are matched to those of the reference analysis by the alleles
 #' they share before anything is counted. In the replicates of the bootstrap
 #' and the jackknife, some loci are missing; the frequencies of their alleles
-#' refer to the replicates in which they were present.
+#' refer to the replicates in which they were present. Likewise, a replicate
+#' in which the closest diploids of a polyploid are missing says nothing about
+#' its origin and is not counted there (see the columns `replicates`).
+#'
+#' If several assignments are equally good in a replicate, one of them is drawn
+#' at random, and equally good MUL trees share the weight of the replicate (up
+#' to 10 of them are drawn). What the data do not resolve therefore gets a low
+#' support.
 #'
 #' @param trees,alleles,outgroup As in [assign_homoeologs()].
 #' @param type See below.
@@ -30,9 +37,10 @@
 #' @param ... Further arguments for [assign_homoeologs()], such as `method` or
 #'   `gene_trees`; they apply to the reference analysis and to every
 #'   replicate.
-#' @param reference Optional result of [assign_homoeologs()] whose MUL tree
-#'   gets the support values. By default the analysis of the full data (all
-#'   trees of every locus together).
+#' @param reference Optional result of [assign_homoeologs()] for the same
+#'   data, whose MUL tree gets the support values; the replicates then use its
+#'   settings. By default the analysis of the full data (all trees of every
+#'   locus together).
 #' @param cores Number of processor cores for the replicates.
 #' @param seed Random seed; the state of R's generator is not changed.
 #' @return An object of class `homoeolog_support`:
@@ -47,7 +55,7 @@
 #'     replicates in which each clade was found as node labels;
 #'   * `consensus`: majority-rule consensus of the MUL trees of the replicates,
 #'     with proportions as node labels;
-#'   * `scores`, `trees`: score and MUL tree of every replicate;
+#'   * `scores`, `trees`: score and (one) MUL tree of every replicate;
 #'   * `reference`: the reference analysis; `type`, `replicates`.
 #' @examples
 #' ex <- read_matlab_input(
@@ -81,13 +89,20 @@ homoeolog_support <- function(trees, alleles, outgroup,
          paste(c(bad, if (identical(args$engine, "phylonet")) "engine = \"phylonet\""), collapse = ", "),
          call. = FALSE)
   }
+  a <- table_df(alleles)
+  a <- a[a$locus %in% names(sets), , drop = FALSE]
+  if (!is.null(reference)) args <- reference_args(reference, args, a, outgroup)
   opt <- run_options(args)
   validate_options(outgroup, opt)
   if (is.null(reference)) {
     reference <- do.call(assign_homoeologs, c(list(sets, alleles, outgroup, cores = cores, seed = seed), args))
-  } else if (!inherits(reference, "polyploid_mdc")) {
-    stop("`reference` must be a result of assign_homoeologs().", call. = FALSE)
   }
+  # the same method in every replicate, whatever its number of loci
+  opt$method <- reference$settings$method
+  opt$refine <- reference$settings$refine
+  opt$max_runs <- Inf
+  opt$ties <- "random"
+  opt$cores <- 1L
 
   # what every replicate uses, drawn beforehand so that the number of cores
   # does not matter
@@ -98,8 +113,6 @@ homoeolog_support <- function(trees, alleles, outgroup,
     pick <- vapply(lengths(sets), function(m) if (m > 1L && type %in% c("trees", "both")) sample.int(m, 1L) else NA_integer_, 1L)
     list(w = w, pick = pick, seed = sample.int(.Machine$integer.max, 1L))
   })
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
-  opt$cores <- 1L
   one <- function(d) {
     use <- which(d$w > 0L)
     s <- structure(lapply(use, function(i) {
@@ -107,10 +120,14 @@ homoeolog_support <- function(trees, alleles, outgroup,
     }), names = names(sets)[use], class = "tree_sets")
     set.seed(d$seed)
     tab <- a[a$locus %in% names(s), , drop = FALSE]
-    r <- tryCatch(run_assignment(s, tab, outgroup, opt, weights = stats::setNames(d$w[use], names(s))),
+    o <- opt
+    o$subgenomes <- opt$subgenomes[names(opt$subgenomes) %in% unit_names(tab, opt$pool_accessions)]
+    r <- tryCatch(run_assignment(s, tab, outgroup, o, weights = stats::setNames(d$w[use], names(s))),
                   error = function(e) conditionMessage(e))
     if (is.character(r)) return(r)
-    r[c("pairings", "mul_tree", "extra_lineages")]
+    m <- length(r$equal_trees)
+    list(pairings = r$pairings, extra_lineages = r$extra_lineages,
+         trees = unclass(r$equal_trees)[sample.int(m, min(m, 10L))])
   }
   runs <- par_lapply(design, one, cores)
   failed <- vapply(runs, is.character, TRUE)
@@ -121,6 +138,35 @@ homoeolog_support <- function(trees, alleles, outgroup,
     runs <- runs[!failed]
   }
   summarise_support(runs, reference, type)
+}
+
+# Names of the polyploids of an allele table.
+unit_names <- function(a, pool) {
+  a <- a[!is.na(a$ploidy) & a$ploidy > 2L, , drop = FALSE]
+  unique(if (pool) a$species else a$accession)
+}
+
+# Arguments for the replicates of a given reference analysis; errors if it
+# does not belong to the data or to the other arguments.
+reference_args <- function(reference, args, a, outgroup) {
+  if (!inherits(reference, "polyploid_mdc")) {
+    stop("`reference` must be a result of assign_homoeologs().", call. = FALSE)
+  }
+  s <- reference$settings
+  has <- c(list(method = s$method, gene_trees = s$gene_trees, refine = s$refine), s$options)
+  has <- has[!vapply(has, is.null, TRUE)]
+  for (x in setdiff(names(args), c("max_runs", "ties", "engine", "seed"))) {
+    if (!isTRUE(all.equal(args[[x]], has[[x]], check.attributes = FALSE)) && !identical(args[[x]], "auto")) {
+      stop("`reference` was made with a different `", x, "`.", call. = FALSE)
+    }
+  }
+  if (!setequal(outgroup, s$outgroup)) stop("`reference` was made with a different `outgroup`.", call. = FALSE)
+  r <- long_pairings(reference$pairings)
+  a <- a[!is.na(a$ploidy) & a$ploidy > 2L, , drop = FALSE]
+  if (!setequal(paste(r$accession, r$locus, r$allele, sep = "\r"), paste(a$accession, a$locus, a$allele, sep = "\r"))) {
+    stop("`reference` was made with other loci or other polyploid alleles.", call. = FALSE)
+  }
+  has
 }
 
 # Alleles of a pairings table as one row per allele with a key.
@@ -135,29 +181,25 @@ summarise_support <- function(runs, reference, type) {
   ref <- long_pairings(reference$pairings)
   key <- function(x) paste(x$polyploid, x$accession, x$locus, x$allele, sep = "\r")
   rk <- key(ref)
-  polys <- unique(ref$polyploid)
-  p_of <- vapply(polys, function(p) length(subgenome_tips(reference$mul_tree$tip.label, p)), 1L)
-  p_of <- pmax(p_of, vapply(polys, function(p) {
-    max(ref$subgenome[ref$polyploid == p],
-        vapply(runs, function(r) max(r$pairings$subgenome[r$pairings$polyploid == p]), 0))
-  }, 0))
+  n_sub <- reference$settings$n_subgenomes
+  polys <- names(n_sub)
   # replicate labels -> reference labels
   aligned <- lapply(runs, function(r) {
     lp <- long_pairings(r$pairings); lk <- key(lp)
     lp$ref_row <- match(lk, rk)
     map <- character()
-    for (p in polys) {
+    for (p in intersect(polys, lp$polyploid)) {
       w <- lp$polyploid == p
-      P <- p_of[[p]]
+      P <- n_sub[[p]]
       tab <- table(factor(ref$subgenome[lp$ref_row[w]], seq_len(P)), factor(lp$subgenome[w], seq_len(P)))
       m <- best_matching(t(matrix(as.numeric(tab), P, P)))     # replicate -> reference
       lp$subgenome[w] <- m[lp$subgenome[w]]
       map <- c(map, stats::setNames(paste0(p, "_", m), paste0(p, "_", seq_len(P))))
     }
-    list(pairs = lp, tree = relabel_tips(r$mul_tree, map))
+    list(pairs = lp, trees = lapply(r$trees, relabel_tips, map = map))
   })
   # allele membership
-  P <- max(p_of)
+  P <- max(n_sub)
   count <- matrix(0, nrow(ref), P)
   for (r in aligned) {
     i <- cbind(r$pairs$ref_row, r$pairs$subgenome)
@@ -165,57 +207,84 @@ summarise_support <- function(runs, reference, type) {
   }
   seen <- rowSums(count)
   membership <- rbind_all(lapply(seq_len(nrow(ref)), function(i) {
-    g <- seq_len(p_of[[ref$polyploid[i]]])
+    g <- seq_len(n_sub[[ref$polyploid[i]]])
     g <- g[count[i, g] > 0 | g == ref$subgenome[i]]
     data.frame(ref[rep(i, length(g)), c("polyploid", "accession", "locus", "allele")], subgenome = g,
                frequency = if (seen[i] > 0) count[i, g] / seen[i] else NA_real_,
                reference = g == ref$subgenome[i], stringsAsFactors = FALSE)
   }))
-  # origins and closest diploids
-  orig <- lapply(aligned, function(r) polyploid_origins(r$tree, polys))
-  origins <- rbind_all(lapply(polys, function(p) {
-    t <- table(unlist(lapply(orig, function(o) { k <- sum(o$polyploid == p); if (k) k })))
-    data.frame(polyploid = p, parents = as.integer(names(t)),
-               origin = ifelse(as.integer(names(t)) > 1L, "allo", "auto"),
-               frequency = as.numeric(t) / sum(t), stringsAsFactors = FALSE)
-  }))
-  near <- rbind_all(lapply(orig, function(o) {
-    g <- strsplit(o$subgenomes, ", ", fixed = TRUE)
-    data.frame(subgenome = unlist(g), closest_diploids = rep(o$closest_diploids, lengths(g)),
-               stringsAsFactors = FALSE)
-  }))
-  closest <- stats::aggregate(list(n = rep(1L, nrow(near))), near[c("subgenome", "closest_diploids")], sum)
-  tot <- tapply(closest$n, closest$subgenome, sum)
-  closest$frequency <- closest$n / as.numeric(tot[closest$subgenome])
-  closest <- closest[order(closest$subgenome, -closest$frequency), c("subgenome", "closest_diploids", "frequency")]
-  rownames(closest) <- NULL
+  # all trees of the replicates; the trees of a replicate share its weight
+  trees <- unlist(lapply(aligned, `[[`, "trees"), recursive = FALSE)
+  rep_of <- rep(seq_along(aligned), lengths(lapply(aligned, `[[`, "trees")))
+  wt <- 1 / tabulate(rep_of)[rep_of]
+  has <- function(tips) vapply(trees, function(t) all(tips %in% t$tip.label), TRUE)
+  # origins and closest diploids, from the replicates that have the closest
+  # diploids of the reference
+  ref_or <- polyploid_origins(reference)
+  orig <- lapply(trees, origins_table, n = n_sub)
+  origins <- closest <- NULL
+  for (p in polys) {
+    ok <- which(has(unlist(attr(ref_or, "species")[ref_or$polyploid == p])) &
+                  vapply(orig, function(o) p %in% o$polyploid, TRUE))
+    o <- lapply(orig[ok], function(o) o[o$polyploid == p, , drop = FALSE])
+    n_rep <- length(unique(rep_of[ok]))
+    f <- if (length(ok)) tapply(wt[ok], vapply(o, nrow, 1L), sum) / n_rep
+    origins <- rbind(origins, data.frame(
+      polyploid = p, parents = if (length(ok)) as.integer(names(f)) else NA_integer_,
+      origin = if (length(ok)) ifelse(as.integer(names(f)) > 1L, "allo", "auto") else NA_character_,
+      frequency = if (length(ok)) as.numeric(f) else NA_real_, replicates = n_rep, stringsAsFactors = FALSE))
+    if (!length(ok)) next
+    g <- lapply(o, function(x) strsplit(x$subgenomes, ", ", fixed = TRUE))
+    near <- data.frame(subgenome = unlist(g),
+                       closest_diploids = unlist(Map(function(x, y) rep(x$closest_diploids, lengths(y)), o, g)),
+                       frequency = rep(wt[ok] / n_rep, vapply(g, function(y) sum(lengths(y)), 1L)))
+    near <- stats::aggregate(near["frequency"], near[c("subgenome", "closest_diploids")], sum)
+    near$replicates <- n_rep
+    closest <- rbind(closest, near[order(match(near$subgenome, paste0(p, "_", seq_len(n_sub[[p]]))), -near$frequency), ])
+  }
+  if (!is.null(closest)) rownames(closest) <- NULL
   # clade frequencies; a clade of the reference counts for the replicates that
   # have all its tips
-  trees <- structure(lapply(aligned, `[[`, "tree"), class = "multiPhylo")
-  rep_cl <- lapply(trees, function(t) vapply(clades(t), paste, "", collapse = "\r"))
+  tree_cl <- lapply(trees, function(t) vapply(clades(t), paste, "", collapse = "\r"))
   ref_tree <- reference$mul_tree
-  rc <- clades(ref_tree)
-  freq <- vapply(rc, function(cl) {
-    has <- vapply(trees, function(t) all(cl %in% t$tip.label), TRUE)
-    if (!any(has)) return(NA_real_)
-    mean(vapply(rep_cl[has], function(x) paste(cl, collapse = "\r") %in% x, TRUE))
+  freq <- vapply(clades(ref_tree), function(cl) {
+    h <- has(cl)
+    if (!any(h)) return(NA_real_)
+    sum(wt[h & vapply(tree_cl, function(x) paste(cl, collapse = "\r") %in% x, TRUE)]) / sum(wt[h])
   }, 0)
-  ref_tree$node.label <- c("", ifelse(is.na(freq), "", format(round(freq, 2), nsmall = 2, trim = TRUE)))
-  same <- vapply(trees, function(t) setequal(t$tip.label, trees[[1L]]$tip.label), TRUE)
-  consensus <- if (all(same)) majority_consensus(trees) else NULL
+  ref_tree$node.label <- c("", ifelse(is.na(freq), "", format_freq(freq)))
+  tips <- trees[[1L]]$tip.label
+  consensus <- if (all(vapply(trees, function(t) setequal(t$tip.label, tips), TRUE))) {
+    f <- tapply(rep(wt, lengths(tree_cl)), unlist(tree_cl), sum) / length(aligned)
+    f <- f[f > 0.5 + EPS]
+    tree_from_clades(tips, strsplit(names(f), "\r", fixed = TRUE), format_freq(as.numeric(f)))
+  }
   structure(list(membership = membership, origins = origins, closest = closest, mul_tree = ref_tree,
                  consensus = consensus, scores = vapply(runs, `[[`, 0, "extra_lineages"),
-                 trees = trees, reference = reference, type = type, replicates = length(runs)),
+                 trees = structure(trees[!duplicated(rep_of)], class = "multiPhylo"), reference = reference, type = type, replicates = length(runs)),
             class = "homoeolog_support")
 }
 
-majority_consensus <- function(trees) {
-  ct <- ape::consensus(trees, p = 0.5, rooted = TRUE)
-  key <- vapply(clades(ct), paste, "", collapse = "\r")
-  all_cl <- unlist(lapply(trees, function(t) vapply(clades(t), paste, "", collapse = "\r")))
-  f <- vapply(key, function(x) sum(all_cl == x) / length(trees), 0)
-  ct$node.label <- c("", format(round(unname(f), 2), nsmall = 2, trim = TRUE))
-  ct
+format_freq <- function(x) format(round(x, 2), nsmall = 2, trim = TRUE)
+
+# Rooted tree from compatible clades (sets of tips) with node labels.
+tree_from_clades <- function(tips, clades, labels) {
+  size <- lengths(clades)
+  write <- function(set, label, inside) {
+    inside <- inside[order(-size[inside])]
+    out <- character(); left <- set
+    for (k in inside) {
+      if (!all(clades[[k]] %in% left)) next               # part of a larger one
+      left <- setdiff(left, clades[[k]])
+      sub <- inside[size[inside] < size[k] & vapply(clades[inside], function(x) all(x %in% clades[[k]]), TRUE)]
+      out <- c(out, write(clades[[k]], labels[k], sub))
+    }
+    paste0("(", paste(c(out, paste0("t", match(left, tips))[seq_along(left)]), collapse = ","), ")", label)
+  }
+  tr <- ape::read.tree(text = paste0(write(tips, "", seq_along(clades)), ";"))
+  tr$tip.label <- tips[as.integer(substring(tr$tip.label, 2L))]
+  if (is.null(tr$node.label)) tr$node.label <- rep("", tr$Nnode)
+  tr
 }
 
 #' @export
@@ -229,18 +298,22 @@ print.homoeolog_support <- function(x, ...) {
   m <- x$membership[x$membership$reference, , drop = FALSE]
   for (p in unique(m$polyploid)) {
     o <- x$origins[x$origins$polyploid == p, , drop = FALSE]
-    cat("\n", p, ": ", paste0(o$parents, ifelse(o$parents == 1L, " parent (auto) ", " parents (allo) "),
-                              sprintf("%.0f%%", 100 * o$frequency), collapse = "; "), "\n", sep = "")
+    cat("\n", p, ": ", if (o$replicates[1L] == 0L) "origin unknown, its closest diploids are in no replicate" else
+      paste0(o$parents, ifelse(o$parents == 1L, " parent (auto) ", " parents (allo) "),
+             sprintf("%.0f%%", 100 * o$frequency), collapse = "; "),
+      if (o$replicates[1L] < x$replicates) paste0(" (of ", o$replicates[1L], " replicates that have its closest diploids)"),
+      "\n", sep = "")
     for (g in sort(unique(m$subgenome[m$polyploid == p]))) {
       mg <- m[m$polyploid == p & m$subgenome == g, , drop = FALSE]
       s <- x$closest[x$closest$subgenome == paste0(p, "_", g), , drop = FALSE]
       s <- utils::head(s, 3L)
       cat("  ", p, "_", g, ": mean allele support ", sprintf("%.0f%%", 100 * mean(mg$frequency, na.rm = TRUE)),
-          "; closest diploids: ", paste0(trunc_line(s$closest_diploids, 50L), " ", sprintf("%.0f%%", 100 * s$frequency),
-                                         collapse = "; "), "\n", sep = "")
+          if (nrow(s)) paste0("; closest diploids: ", paste0(trunc_line(s$closest_diploids, 50L), " ",
+                                                             sprintf("%.0f%%", 100 * s$frequency), collapse = "; ")),
+          "\n", sep = "")
     }
   }
-  cat("\nMUL tree with clade support:\n", ape::write.tree(x$mul_tree), "\n", sep = "")
+  cat("\nMUL tree with clade support:\n", newick_text(x$mul_tree), "\n", sep = "")
   invisible(x)
 }
 
@@ -283,6 +356,7 @@ plot.homoeolog_support <- function(x, what = c("tree", "consensus", "alleles"), 
     y <- x$reference; y$mul_tree <- tree
     args$tip.color <- mul_tip_colors(y)
   }
+  if (!"underscore" %in% names(args)) args$underscore <- TRUE
   do.call(ape::plot.phylo, c(list(tree), args))
   lab <- suppressWarnings(round(100 * as.numeric(tree$node.label)))
   w <- which(!is.na(lab))

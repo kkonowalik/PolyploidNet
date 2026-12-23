@@ -7,18 +7,31 @@ assign_by_search <- function(ctx) {
   leaves <- lapply(ctx$plans, function(pl) match(ctx$ids$pseudo(pl$sid, seq_len(pl$p)), ctx$leaves))
   units <- lapply(seq_along(ctx$plans), function(q) list(labels = leaves[[q]], cap = ctx$plans[[q]]$cap))
   groups <- lapply(seq_along(ctx$plans), function(q) lapply(ctx$plans[[q]]$groups, function(g) {
-    list(locus = g$locus, unit = 1L, alleles = unname(ctx$row[g$alleles]))
+    al <- unname(ctx$row[g$alleles])
+    # which of several equally good assignments is found depends on the order
+    if (o$ties == "random") al <- al[sample.int(length(al))]
+    list(locus = g$locus, unit = 1L, alleles = al)
   }))
   n_joint <- max(1L, min(4L, as.integer(o$starts) %/% 2L))
-  seeds <- sample.int(.Machine$integer.max, length(ctx$plans) + n_joint)
+  n_starts <- as.integer(o$starts)
+  jobs <- expand.grid(start = seq_len(n_starts), q = seq_along(ctx$plans))
+  seeds <- sample.int(.Machine$integer.max, nrow(jobs) + n_joint)
   best_tree <- ctx$sets == "best"
-  # every polyploid on its own, with the diploids
-  one <- par_lapply(seq_along(ctx$plans), function(q) {
-    set.seed(seeds[q])
+  # every polyploid on its own, with the diploids; every start is one job with
+  # its own seed, so the result does not depend on the number of cores
+  runs <- par_lapply(seq_len(nrow(jobs)), function(j) {
+    set.seed(seeds[j])
+    q <- jobs$q[j]
     engine_search(ctx$enc, ctx$base, nsp, groups[[q]], units[q], ctx$og, ctx$unrooted,
-                  starts = o$starts, iterations = o$iterations, best_tree = best_tree,
-                  max_ties = o$max_ties)
+                  starts = 1L, iterations = o$iterations, best_tree = best_tree,
+                  max_ties = o$max_ties, first = jobs$start[j])
   }, o$cores)
+  one <- lapply(seq_along(ctx$plans), function(q) {
+    r <- runs[jobs$q == q]
+    score <- vapply(r, `[[`, 0, "score")
+    c(merge_joint(r[score <= min(score) + EPS], o$max_ties), list(score = min(score), start_scores = score))
+  })
+  choose <- function(n) switch(o$ties, first = 1L, random = sample.int(n, 1L), seq_len(n))
   sets_of <- function(q, sp) {
     pl <- ctx$plans[[q]]
     x <- vector("list", length(ctx$loci))
@@ -30,7 +43,7 @@ assign_by_search <- function(ctx) {
   }
   assigned <- lapply(seq_along(one), function(q) {
     m <- one[[q]]$assignments
-    if (o$ties == "first") m <- m[, 1L, drop = FALSE]
+    m <- m[, choose(ncol(m)), drop = FALSE]
     lapply(seq_len(ncol(m)), function(k) sets_of(q, m[, k]))
   })
   info <- rbind_all(lapply(seq_along(one), function(q) {
@@ -65,7 +78,7 @@ assign_by_search <- function(ctx) {
                                      n_assignments = ncol(j$assignments), stringsAsFactors = FALSE))
     }
     m <- j$assignments
-    keep <- if (o$ties == "first") 1L else seq_len(ncol(m))
+    keep <- choose(ncol(m))
     # tied solutions of all polyploids together: treat them as one unit
     sols <- lapply(keep, function(k) {
       structure(lapply(seq_along(ctx$plans), function(q) sets_of(q, m[, k])),
