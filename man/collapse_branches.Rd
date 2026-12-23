@@ -18,7 +18,9 @@ collapse_branches(trees, support = NULL, length = NULL)
 The trees, in the same form and with the same names, with an
 attribute \code{"collapsed"}: a data frame with the number of internal
 \code{branches} per locus, how many of them were \code{collapsed}, and how many had
-\code{no_support} value (for tree sets, the sums over all trees).
+\code{no_support} value (for tree sets, the sums over all trees). A branch that
+only separates a single tip at the root from all others is not counted,
+unless it has a support value.
 }
 \description{
 Programs that estimate trees return fully resolved ones even if the
@@ -33,7 +35,7 @@ as their best resolution for the species tree (see \code{\link[=assign_homoeolog
 probabilities as written by most programs, and the probabilities in the
 consensus trees of MrBayes and TreeAnnotator (\verb{prob=}, \verb{posterior=}), which
 \code{\link[=read_gene_trees]{read_gene_trees()}} reads as node labels. Give \code{support} on the same scale
-as the trees: 0.7 for probabilities, 70 for percentages. IQ-TREE can write
+as the trees: 0.7 for proportions, 70 for percentages. IQ-TREE can write
 two values (\code{"85.3/97"}); then give two thresholds, for example
 \code{c(80, 95)}, or \code{NA} for a value that should be ignored. A branch is
 collapsed if any of its values is too low. Branches without a value are
@@ -44,9 +46,13 @@ substitution a tiny length (1e-6 in IQ-TREE) instead of zero. \code{length = 1e-
 divided by the number of sites).
 
 \strong{Roots}: collapse \emph{after} \code{\link[=root_gene_trees]{root_gene_trees()}}. The two branches at the
-root of a tree are one branch of the unrooted tree and are treated as one.
-If one side of the root is a single tip, the other side is never collapsed
-for its length.
+root of a tree are one branch of the unrooted tree. They count as one, their
+lengths are added, and a support value on one side holds for both. (Trees
+that were estimated with a root, such as those of BEAST, have a value for
+each side; then each side is judged by its own.) If one side of the root is a
+single tip, the other side is never collapsed for its length. A tree stays
+rooted, also if its root becomes a polytomy; \code{ape::write.tree()} cannot show
+this if the tree has no branch lengths.
 }
 \examples{
 t <- read_gene_trees(c(g1 = "(O:1,((A:1,B:1)45:0.1,(C:1,D:1)98:0.4)90:0.3);"))

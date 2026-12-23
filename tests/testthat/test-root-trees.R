@@ -113,3 +113,48 @@ test_that("a label at the old root does not move to a branch", {
   a <- allele_table("g1", c("A", "B", "C", "D", "O1", "O2"), c("A", "B", "C", "D", "O", "O"), ploidy = 2L)
   expect_setequal(root_gene_trees(t, a, "O")$g1$node.label, c("Root", "60", "90", "100", ""))
 })
+
+# support of every split of a tree, computed from the tips below each node; the
+# side without the first tip (in alphabetical order) names the split
+split_support <- function(t) {
+  tips <- sort(t$tip.label); nt <- length(tips)
+  pp <- ape::prop.part(t); lab <- attr(pp, "labels")
+  key <- vapply(pp, function(i) {
+    s <- lab[i]; if (tips[1L] %in% s) s <- setdiff(tips, s)
+    paste(sort(s), collapse = " ")
+  }, "")
+  n <- lengths(strsplit(key, " ")); x <- suppressWarnings(as.numeric(t$node.label))
+  x <- x[n > 1L & n < nt - 1L]; key <- key[n > 1L & n < nt - 1L]
+  v <- tapply(x, key, function(y) if (all(is.na(y))) NA else max(y, na.rm = TRUE))
+  v[order(names(v), method = "radix")]
+}
+
+test_that("support values stay with their splits, whatever the old root", {
+  set.seed(7)
+  for (i in 1:150) {
+    n <- sample(4:9, 1)
+    t <- ape::rtree(n, rooted = i %% 3 != 0, tip.label = paste0("x", seq_len(n)))
+    t$node.label <- c(sample(c("", "77", "Root"), 1), sample(10:99, t$Nnode - 1L, TRUE))
+    if (i %% 5 == 0) t$node.label[sample(t$Nnode, 1)] <- ""
+    cl <- ape::prop.part(t)
+    og <- if (i %% 2) sample(t$tip.label, 1) else attr(cl, "labels")[cl[[length(cl)]]]
+    if (length(og) == n) next
+    a <- allele_table("g", t$tip.label, t$tip.label, ifelse(t$tip.label %in% og, "O", t$tip.label), ploidy = 2L)
+    before <- split_support(t)
+    r <- root_gene_trees(structure(list(g = t), class = "multiPhylo"), a, "O")
+    expect_true(ape::is.rooted(r$g))
+    expect_equal(split_support(r$g), before)
+    expect_equal(split_support(root_gene_trees(r, a, "O")$g), before)       # a second time
+    expect_equal(sum(r$g$edge.length), sum(t$edge.length))
+  }
+})
+
+test_that("a tree that is already rooted on the outgroup is not changed", {
+  t <- read_gene_trees(c(g = "(O:1,((A:1,B:1)45:0.1,(C:1,D:1)98:0.4)90:0.3);"))
+  a <- allele_table("g", c("O", "A", "B", "C", "D"), c("O", "A", "B", "C", "D"), ploidy = 2L)
+  r <- root_gene_trees(t, a, "O")
+  expect_equal(ape::write.tree(r$g), ape::write.tree(t$g))
+  expect_equal(attr(r, "rooting")$method, "outgroup clade")
+  k <- collapse_branches(r, support = 70)$g
+  expect_true(ape::all.equal.phylo(k, ape::read.tree(text = "(O,(A,B,(C,D)));"), use.edge.length = FALSE))
+})

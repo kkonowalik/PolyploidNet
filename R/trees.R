@@ -4,8 +4,12 @@
 #' of TNT that were saved with taxon names. Quotes around labels are removed;
 #' in labels without quotes, spaces are not allowed and are dropped. Trees that
 #' the file marks as unrooted (`[&U]`, `utree`) are read as unrooted, and those
-#' marked as rooted (`[&R]`) as rooted. Support values become node labels, also
-#' those that consensus trees of MrBayes and TreeAnnotator keep in comments.
+#' marked as rooted (`[&R]`) as rooted.
+#'
+#' Support values become node labels if they are written as such (`(A,B)95:0.1`;
+#' most programs), or in comments in the way of MrBayes and TreeAnnotator
+#' consensus trees (`[&prob=0.95]`, `[&posterior=0.95]`), FigTree (`[&label=95]`)
+#' or the branch labels of RAxML (`(A,B):0.1[95]`). Those of TNT are dropped.
 #'
 #' @param x A named character vector of file paths or Newick strings (an
 #'   element starting with `(` is taken as Newick text), a `phylo`, or a
@@ -31,7 +35,7 @@ read_gene_trees <- function(x) {
     if (is.null(inn)) inn <- rep("", length(x))
     for (i in seq_along(x)) {
       el <- trimws(x[[i]])
-      if (startsWith(el, "(")) {
+      if (grepl(paste0("^(", COMMENT, "\\s*)*\\("), el, perl = TRUE)) {
         idx <- scan_trees(el, "the Newick text")
       } else {
         if (!file.exists(el)) stop("file not found: ", el, call. = FALSE)
@@ -91,7 +95,7 @@ scan_trees <- function(lines, file) {
     w <- which(m > 0L)
     end <- attr(m, "match.length")[w]
     head <- substr(st[w], 1L, end)
-    out$newick <- substring(st[w], end + 1L)
+    out$newick <- substring(st[w], end + 1L, nchar(st[w]))
     out$names <- unquote(trimws(sub("(?i)^\\s*u?tree\\s*\\*?\\s*", "", perl = TRUE,
                                     sub("=$", "", gsub(COMMENT, "", head, perl = TRUE)))))
     out$rooted <- ifelse(has("utree\\b", head), FALSE, NA)
@@ -115,7 +119,7 @@ scan_trees <- function(lines, file) {
     }
     st <- st[ok]
     pre <- regmatches(st, regexpr(paste0("^(?:", COMMENT, "|[^(\\[])*"), st, perl = TRUE))
-    out$newick <- substring(st, nchar(pre) + 1L)
+    out$newick <- substring(st, nchar(pre) + 1L, nchar(st))
     # a number before the trees (PHYLIP) is not a name
     nm <- sub("^[0-9]+\\s+", "", trimws(gsub(paste0(COMMENT, "|="), "", pre, perl = TRUE)))
     out$names <- unquote(ifelse(grepl("^[0-9[:space:]]*$", nm), "", nm))
@@ -157,19 +161,28 @@ translate_table <- function(x) {
   stats::setNames(vapply(e, function(w) paste(w[-1L], collapse = " "), ""), vapply(e, `[`, "", 1L))
 }
 
-# Clade probabilities that consensus trees of MrBayes and TreeAnnotator have in
-# comments, ")[&prob=0.98,...]:0.1", as node labels: ")0.98:0.1".
+# Support values in comments as node labels, ")0.98:0.1": clade probabilities in
+# consensus trees of MrBayes and TreeAnnotator (")[&prob=0.98,...]:0.1"), labels
+# of FigTree (")[&label=98]:0.1"), and branch labels of RAxML ("):0.1[98]").
 clade_values <- function(x) {
-  re <- "\\)\\s*\\[&(?:[^\\]]*[,&])?(?:prob|posterior)=([0-9.eE+-]+)[^\\]]*\\]"
-  w <- grepl(re, x, perl = TRUE)
-  if (any(w)) x[w] <- vapply(x[w], function(y) {
-    m <- gregexpr(re, y, perl = TRUE)
-    v <- sub(re, "\\1", regmatches(y, m)[[1L]], perl = TRUE)
-    regmatches(y, m) <- list(paste0(")", format(as.numeric(v), digits = 4, trim = TRUE, drop0trailing = TRUE, scientific = FALSE)))
-    y
-  }, "", USE.NAMES = FALSE)
+  re <- c("\\)\\s*\\[&(?:[^\\]]*[,&])?(?:prob|posterior|label)=\"?([0-9][0-9.eE+-]*)\"?(?=[,\\]])[^\\]]*\\](:?)",
+          "\\):[0-9.eE+-]+\\[([0-9.]+)\\]()")
+  for (r in re) {
+    w <- grepl(r, x, perl = TRUE)
+    if (any(w)) x[w] <- vapply(x[w], function(y) {
+      m <- gregexpr(r, y, perl = TRUE)
+      old <- regmatches(y, m)[[1L]]
+      v <- num_label(as.numeric(sub(r, "\\1", old, perl = TRUE)))
+      # the branch length of the second form follows the label
+      len <- ifelse(startsWith(old, "):"), sub("^\\)(:[^\\[]*).*", "\\1", old), sub(r, "\\2", old, perl = TRUE))
+      regmatches(y, m) <- list(paste0(")", v, len))
+      y
+    }, "", USE.NAMES = FALSE)
+  }
   x
 }
+
+num_label <- function(x) vapply(signif(x, 6), format, "", digits = 6, scientific = FALSE, drop0trailing = TRUE)
 
 # Parse the trees number `which` of a scanned file.
 parse_trees <- function(idx, which = seq_along(idx$newick)) {
@@ -212,8 +225,7 @@ parse_trees <- function(idx, which = seq_along(idx$newick)) {
     is_rooted <- ape::is.rooted(tr)
     r <- idx$rooted[which[k]]
     if (isFALSE(r) && is_rooted && length(lab) > 2L) {
-      tr$root.edge <- NULL
-      tr <- ape::unroot(tr)
+      tr <- unroot_labelled(tr)
     }
     if (isTRUE(r) && !is_rooted) tr$root.edge <- 0
     tr

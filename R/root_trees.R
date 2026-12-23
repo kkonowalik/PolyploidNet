@@ -13,7 +13,9 @@
 #' first outgroup allele in table order (`"first outgroup allele"`), and if no
 #' outgroup allele is present, or all the tips are outgroup alleles, the tree
 #' is left unchanged (`"not rooted"`). A message lists the loci not rooted on
-#' the full outgroup clade. Branch lengths are kept.
+#' the full outgroup clade. Branch lengths and support values (node labels) stay
+#' with their branches; at the new root, one of the two branches gets the whole
+#' length. A tree that already has this root is not changed.
 #'
 #' @param trees Gene trees (see [read_gene_trees()]), or several per locus
 #'   ([tree_sets()]).
@@ -63,11 +65,40 @@ root_one <- function(tr, og) {
   }
   mono <- length(og) == 1L || ape::is.monophyletic(tr, og, reroot = TRUE)
   use <- if (mono) og else og[1L]
-  # the label of the old root belongs to no branch and must not move to one
-  if (!is.null(tr$node.label)) tr$node.label[1L] <- ""
-  list(tree = ape::root(tr, outgroup = use, resolve.root = TRUE, edgelabel = TRUE),
+  list(tree = if (is_rooted_on(tr, use)) tr else
+         ape::root(unroot_labelled(tr), outgroup = use, resolve.root = TRUE, edgelabel = TRUE),
        method = if (mono) "outgroup clade" else "first outgroup allele",
        tips = paste(use, collapse = ", "))
+}
+
+# Two branches at the root, and one leads to exactly these tips?
+is_rooted_on <- function(tr, og) {
+  nt <- ape::Ntip(tr)
+  top <- tr$edge[tr$edge[, 1L] == nt + 1L, 2L]
+  if (length(top) != 2L) return(FALSE)
+  below <- function(v) if (v <= nt) tr$tip.label[v] else ape::extract.clade(tr, v)$tip.label
+  setequal(below(top[1L]), og) || setequal(below(top[2L]), og)
+}
+
+# Unroot a tree with node labels that are the support of branches. The two
+# branches at the root become one, whose support can be the label of either
+# side (if both have one, the split has at least the higher support). The label
+# of the root itself belongs to no branch and must not move to one.
+unroot_labelled <- function(tr) {
+  nt <- length(tr$tip.label)
+  top <- tr$edge[tr$edge[, 1L] == nt + 1L, 2L]
+  if (length(top) == 2L && nt > 2L) {
+    if (!is.null(tr$node.label) && all(top > nt)) {
+      x <- tr$node.label[top - nt]
+      num <- suppressWarnings(as.numeric(x))
+      k <- if (!anyNA(num)) which.max(num) else which(!is.na(x) & nzchar(x))[1L]
+      if (!is.na(k)) tr$node.label[top - nt] <- x[k]
+    }
+    tr$root.edge <- NULL
+    tr <- ape::unroot(tr)
+  }
+  if (!is.null(tr$node.label)) tr$node.label[1L] <- ""
+  tr
 }
 
 root_tree_sets <- function(sets, a, outgroup) {

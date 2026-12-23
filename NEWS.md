@@ -11,9 +11,9 @@
   length, as maximum likelihood programs write them.
 * Probabilities in the comments of consensus trees (MrBayes, TreeAnnotator)
   are now read as node labels.
-* `root_gene_trees()`: the label of the old root could end up on a branch as
-  its support. Now it is removed. (Support values were not used before this
-  version, so earlier results are not affected.)
+* `root_gene_trees()` keeps every support value on its branch, also if the tree
+  already had another root. (Support values were not used before this version,
+  so earlier results are not affected.)
 
 ## Tests of the method
 

@@ -101,7 +101,7 @@ test_that("consensus trees", {
                       g2 = ape::read.tree(text = c("(O,(A,(B,C)));", "(O,(B,(A,C)));"))))
   m <- consensus_gene_trees(s)
   expect_true(same(m$g1, ape::read.tree(text = "(O,((A,B),(C,D)));")))
-  expect_equal(sort(m$g1$node.label[-1]), c("0.667", "1", "1"))
+  expect_equal(sort(m$g1$node.label[-1]), c("0.666667", "1", "1"))
   expect_true(same(m$g2, ape::read.tree(text = "(O,(A,B,C));")))   # half is not a majority
   expect_true(same(consensus_gene_trees(s, 1)$g1, ape::read.tree(text = "(O,((A,B),C,D));")))
   expect_error(collapse_branches(m, support = 70), "proportion")
@@ -129,7 +129,7 @@ test_that("probabilities in comments become node labels", {
            "[&prob=8.52549889e-01,prob_stddev=4.7e-03,prob_range={8.49e-01,8.55e-01},prob(percent)=\"85\"]:3.0e-03[&length_mean=3.7e-03]);"),
     "end;"), f)
   t <- read_gene_trees(c(g1 = f))$g1
-  expect_equal(t$node.label, c("", "0.8525"))
+  expect_equal(t$node.label, c("", "0.85255"))
   expect_equal(t$tip.label, c("O", "A one", "B", "C"))
   b <- "(O[&rate=1]:1,(A:1,B:1)[&height=0.5,height_95%_HPD={0.1,0.9},posterior=0.61]:2)[&posterior=1.0];"
   expect_equal(read_gene_trees(c(g1 = b))$g1$node.label, c("1", "0.61"))
@@ -150,4 +150,60 @@ test_that("check_alleles() points to branches of zero length", {
   # not for a new root
   r <- root_gene_trees(read_gene_trees(c(g1 = "(A:1,B:1,((C:1,D:1):0.4,O:1):0.3);")), tab, "O")
   expect_false(any(grepl("zero length", check_alleles(r, tab[tab$locus == "g1", ])$problems$message)))
+})
+
+test_that("proportions in some loci and percentages in others stop", {
+  g <- rd(raxml = "(O,((A,B)95,(C,D)98)100);", mb = "(O,((A,B)0.99,(C,D)1.00)1.00);")
+  expect_error(collapse_branches(g, 70), "proportions in some loci \\(mb\\) and percentages in others \\(raxml\\)")
+  expect_error(collapse_branches(g, 0.7), "separately")
+  expect_equal(sum(attr(collapse_branches(g["mb"], 0.7), "collapsed")$collapsed), 0L)
+  expect_error(collapse_branches(g["raxml"], 1), "in percent, e.g. 100")
+  expect_error(collapse_branches(g, 700), "must be a number")
+  g <- rd(g1 = "(O,((A,B)95,(C,D)60)100);", g2 = "(O,((A,B),(C,D)));")
+  expect_message(k <- collapse_branches(g, 70), "No support values in: g2")
+  expect_equal(attr(k, "collapsed")[, -1], data.frame(branches = 3:2, collapsed = 1:0, no_support = c(0L, 2L)))
+})
+
+test_that("branch lengths stay right in trees of any internal order", {
+  t <- ape::read.tree(text = "(O:1,((A:2,B:3)45:0.1,(C:4,D:5)98:0.4)90:0.3);")
+  want <- collapse_branches(t, 70)$g1
+  expect_equal(ape::cophenetic.phylo(collapse_branches(stats::reorder(t, "postorder"), 70)$g1)[want$tip.label, want$tip.label],
+               ape::cophenetic.phylo(want))
+  expect_equal(ape::cophenetic.phylo(want)["A", "D"], 2 + 0.4 + 5)
+})
+
+test_that("different support on the two sides of the root", {
+  n <- function(x) unlist(attr(collapse_branches(rd(g1 = x), 0.7), "collapsed")[, -1], use.names = FALSE)
+  expect_equal(n("((C,D)0.9,(A,B)0.5)1;"), c(1, 1, 0))
+  expect_equal(n("((A,B)0.5,(C,D)0.9)1;"), c(1, 1, 0))
+  expect_equal(n("((A,B)0.9,(C,D))1;"), c(1, 0, 0))
+  # the branch opposite a single tip counts only if it has a value
+  expect_equal(n("(O,((A,B)0.5,(C,D)0.9));"), c(2, 1, 0))
+  expect_equal(n("(O,((A,B)0.5,(C,D)0.9)0.8);"), c(3, 1, 0))
+})
+
+test_that("labels with a missing value, and trees with superfluous nodes", {
+  t <- rd(g1 = "(O,((A,B)/12,(C,D)nan/99)90/);")
+  k <- function(s) unlist(attr(collapse_branches(t, s), "collapsed")[, -1], use.names = FALSE)
+  expect_equal(k(c(NA, 95)), c(2, 1, 0))
+  expect_equal(k(c(80, 95)), c(3, 1, 0))
+  s <- ape::read.tree(text = "((A:1,(B:1,C:1)20:1,D:1)30:0);")
+  expect_equal(ape::is.rooted(collapse_branches(s, 25)$g1), ape::is.rooted(s))
+  expect_equal(collapse_branches(s, 25)$g1$Nnode, 1L)
+})
+
+test_that("support in branch comments of RAxML and FigTree", {
+  lab <- function(x) read_gene_trees(c(g1 = x))$g1$node.label
+  expect_equal(lab("(O:1,(A:1,B:1):0.5[95],C:2);"), c("", "95"))
+  expect_equal(lab("(O:1,(A:1,B:1)[&label=95]:0.5,C:2);"), c("", "95"))
+  expect_equal(lab("(O:1,(A:1,B:1)[&!name=\"x\",label=\"95\"]:0.5,C:2);"), c("", "95"))
+  t <- read_gene_trees(c(g1 = "(O:1,(A:1,B:1):0.5[95],C:2);"))$g1
+  expect_equal(sort(t$edge.length), c(0.5, 1, 1, 1, 2))
+  # both sides of the root of a tree marked as unrooted
+  for (x in c("[&U]((A:1,B:1)90:1,(D:1,E:1):0.5);", "[&U]((A:1,B:1):1,(D:1,E:1)90:0.5);")) expect_equal(lab(x), c("", "90"))
+})
+
+test_that("the consensus of a single tree is this tree", {
+  t <- ape::read.tree(text = "(O:1,((A:1,B:1)45:1,C:1)90:1);")
+  expect_equal(consensus_gene_trees(tree_sets(list(g1 = t)))$g1, t)
 })

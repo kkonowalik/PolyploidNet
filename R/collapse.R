@@ -12,7 +12,7 @@
 #' probabilities as written by most programs, and the probabilities in the
 #' consensus trees of MrBayes and TreeAnnotator (`prob=`, `posterior=`), which
 #' [read_gene_trees()] reads as node labels. Give `support` on the same scale
-#' as the trees: 0.7 for probabilities, 70 for percentages. IQ-TREE can write
+#' as the trees: 0.7 for proportions, 70 for percentages. IQ-TREE can write
 #' two values (`"85.3/97"`); then give two thresholds, for example
 #' `c(80, 95)`, or `NA` for a value that should be ignored. A branch is
 #' collapsed if any of its values is too low. Branches without a value are
@@ -24,9 +24,13 @@
 #' divided by the number of sites).
 #'
 #' **Roots**: collapse *after* [root_gene_trees()]. The two branches at the
-#' root of a tree are one branch of the unrooted tree and are treated as one.
-#' If one side of the root is a single tip, the other side is never collapsed
-#' for its length.
+#' root of a tree are one branch of the unrooted tree. They count as one, their
+#' lengths are added, and a support value on one side holds for both. (Trees
+#' that were estimated with a root, such as those of BEAST, have a value for
+#' each side; then each side is judged by its own.) If one side of the root is a
+#' single tip, the other side is never collapsed for its length. A tree stays
+#' rooted, also if its root becomes a polytomy; `ape::write.tree()` cannot show
+#' this if the tree has no branch lengths.
 #'
 #' @param trees Gene trees (see [read_gene_trees()]) or several per locus
 #'   ([tree_sets()]).
@@ -35,7 +39,9 @@
 #' @return The trees, in the same form and with the same names, with an
 #'   attribute `"collapsed"`: a data frame with the number of internal
 #'   `branches` per locus, how many of them were `collapsed`, and how many had
-#'   `no_support` value (for tree sets, the sums over all trees).
+#'   `no_support` value (for tree sets, the sums over all trees). A branch that
+#'   only separates a single tip at the root from all others is not counted,
+#'   unless it has a support value.
 #' @examples
 #' t <- read_gene_trees(c(g1 = "(O:1,((A:1,B:1)45:0.1,(C:1,D:1)98:0.4)90:0.3);"))
 #' ape::write.tree(collapse_branches(t, support = 70)[[1]])
@@ -45,8 +51,8 @@ collapse_branches <- function(trees, support = NULL, length = NULL) {
     stop("give a threshold: `support`, `length` or both.", call. = FALSE)
   }
   if (!is.null(support) && (!(is.numeric(support) || all(is.na(support))) || all(is.na(support)) ||
-                              any(support < 0, na.rm = TRUE))) {
-    stop("`support` must be a number, e.g. 0.7 (probabilities) or 70 (percent).", call. = FALSE)
+                              any(support < 0 | support > 100, na.rm = TRUE))) {
+    stop("`support` must be a number, e.g. 0.7 (proportion) or 70 (percent).", call. = FALSE)
   }
   if (!is.null(length) && (!is.numeric(length) || base::length(length) != 1L || is.na(length) || length < 0)) {
     stop("`length` must be a single number, e.g. 1e-5.", call. = FALSE)
@@ -55,7 +61,8 @@ collapse_branches <- function(trees, support = NULL, length = NULL) {
   rooting <- attr(trees, "rooting")
   if (!sets) trees <- read_gene_trees(trees)
   loci <- if (sets) lapply(unclass(trees), unclass) else lapply(unclass(trees), list)
-  values <- if (!is.null(support)) lapply(names(loci), function(l) {
+  loci <- lapply(loci, lapply, tidy_tree)
+  values <- if (!is.null(support)) lapply(stats::setNames(nm = names(loci)), function(l) {
     lapply(loci[[l]], node_support, n = base::length(support), where = l)
   })
   if (!is.null(support)) check_support_scale(support, values)
@@ -87,9 +94,9 @@ node_support <- function(tr, n, where) {
   lab <- tr$node.label
   if (is.null(lab)) return(out)
   lab[is.na(lab)] <- ""
-  v <- strsplit(trimws(lab), "/", fixed = TRUE)
-  num <- lapply(v, function(x) suppressWarnings(as.numeric(x)))
-  ok <- lengths(num) > 0L & !vapply(num, anyNA, TRUE)
+  # (the additional "/" keeps an empty last value)
+  num <- lapply(strsplit(paste0(trimws(lab), "/"), "/", fixed = TRUE), function(x) suppressWarnings(as.numeric(x)))
+  ok <- !vapply(num, function(x) all(is.na(x)), TRUE)
   ok[1L] <- FALSE
   if (any(lengths(num)[ok] != n)) {
     k <- lengths(num)[ok & lengths(num) != n][1L]
@@ -100,36 +107,50 @@ node_support <- function(tr, n, where) {
   out
 }
 
-# Probabilities or percentages? Mixing them up would collapse all or nothing.
+# Proportions or percentages? Mixing them up would collapse all or nothing.
 check_support_scale <- function(support, values) {
   for (j in which(!is.na(support))) {
-    v <- unlist(lapply(values, function(x) lapply(x, function(m) m[, j])))
-    v <- v[!is.na(v)]
-    if (!length(v)) {
+    top <- vapply(values, function(x) max(-Inf, unlist(lapply(x, function(m) m[, j])), na.rm = TRUE), 0)
+    if (all(top == -Inf)) {
       stop("the trees have no support values (as node labels). For tree sets, collapse by `length`, ",
            "or make a consensus tree first (consensus_gene_trees()).", call. = FALSE)
     }
-    if (support[j] > 1 && max(v) <= 1) {
-      stop("the support values of the trees are at most ", format(max(v)), ": give `support` as a proportion, e.g. ",
-           format(support[j] / 100), ".", call. = FALSE)
+    if (any(top == -Inf)) message("No support values in: ", paste(names(top)[top == -Inf], collapse = ", "))
+    top <- top[top > -Inf]
+    wrong <- if (support[j] > 1) top <= 1 else support[j] > 0 & top > 1
+    if (any(wrong) && !all(wrong)) {
+      stop("the support values are proportions in some loci (", paste(names(top)[top <= 1], collapse = ", "),
+           ") and percentages in others (", paste(names(top)[top > 1], collapse = ", "),
+           "). Collapse the two groups separately, each with its own `support`.", call. = FALSE)
     }
-    if (support[j] > 0 && support[j] < 1 && max(v) > 1) {
-      stop("the support values of the trees go up to ", format(max(v)), ": give `support` in percent, e.g. ",
-           format(support[j] * 100), ".", call. = FALSE)
+    if (any(wrong)) {
+      stop("the support values of the trees go up to ", format(max(top)), ": give `support` ",
+           if (support[j] > 1) paste0("as a proportion, e.g. ", format(support[j] / 100)) else
+             paste0("in percent, e.g. ", format(support[j] * 100)), ".", call. = FALSE)
     }
   }
 }
 
 SHORT <- 1e-5                 # programs give branches without a change 1e-6 or so
 
+# Trees as collapse_one() needs them.
+tidy_tree <- function(tr) {
+  rooted <- ape::is.rooted(tr)
+  if (ape::has.singles(tr)) tr <- ape::collapse.singles(tr)
+  tr <- stats::reorder(tr, "cladewise")
+  if (rooted && !ape::is.rooted(tr)) tr$root.edge <- 0
+  tr
+}
+
 collapse_one <- function(tr, support, value, length) {
   nt <- base::length(tr$tip.label)
   child <- tr$edge[, 2L]
   inner <- child > nt
   top <- which(tr$edge[, 1L] == nt + 1L)
-  both <- base::length(top) == 2L && all(inner[top])           # one branch of the unrooted tree
+  two <- base::length(top) == 2L
+  both <- two && all(inner[top])           # one branch of the unrooted tree
   drop <- logical(nrow(tr$edge))
-  missing <- 0L
+  known <- logical(nrow(tr$edge))
   if (!is.null(support)) {
     v <- matrix(NA_real_, nrow(tr$edge), ncol(value))
     v[inner, ] <- value[child[inner] - nt, ]
@@ -137,27 +158,32 @@ collapse_one <- function(tr, support, value, length) {
       x <- v[top, j]
       if (sum(is.na(x)) == 1L) v[top, j] <- x[!is.na(x)]
     }
-    for (j in which(!is.na(support))) drop <- drop | (!is.na(v[, j]) & v[, j] < support[j])
-    # the branch at the root of a tree rooted on a single tip needs no support
-    trivial <- if (base::length(top) == 2L && !both) top else integer()
-    missing <- sum(rowSums(is.na(v[, !is.na(support), drop = FALSE])) > 0L & inner & !seq_along(child) %in% c(trivial, if (both) top[1L]))
+    for (j in which(!is.na(support))) {
+      known <- known | !is.na(v[, j])
+      drop <- drop | (!is.na(v[, j]) & v[, j] < support[j])
+    }
   }
   if (!is.null(length)) {
     len <- tr$edge.length
     if (both) len[top] <- sum(len[top])
     short <- inner & !is.na(len) & len <= length
-    if (base::length(top) == 2L && !both) short[top] <- FALSE
+    if (two && !both) short[top] <- FALSE
     drop <- drop | short
   }
-  one <- seq_along(child) != top[1L] | !both                   # the two at the root count once
-  n <- c(sum(inner & one), sum(drop & one), missing)
+  # Branches to count: the two at the root are one; opposite a single tip the
+  # branch says nothing about the unrooted tree and counts only with a label.
+  count <- inner
+  if (both) count[top[1L]] <- FALSE else if (two) count[top] <- known[top]
+  n <- c(sum(count), sum(drop & count), if (is.null(support)) 0L else sum(count & !known))
+  if (both && any(drop[top]) && !drop[top[2L]]) n[2L] <- n[2L] + 1L
   if (any(drop)) {
+    rooted <- ape::is.rooted(tr)
     len <- tr$edge.length
     tr$edge.length <- ifelse(drop, 0, 1)
     tr <- ape::di2multi(tr, tol = 0.5)
     tr$edge.length <- len[!drop]
     # still rooted, although the root is now a polytomy
-    if (base::length(top) == 2L && is.null(tr$root.edge) && sum(tr$edge[, 1L] == nt + 1L) > 2L) tr$root.edge <- 0
+    if (rooted && !ape::is.rooted(tr)) tr$root.edge <- 0
   }
   list(tree = tr, n = n)
 }
@@ -174,8 +200,9 @@ collapse_one <- function(tr, support, value, length) {
 #' @param p Smallest proportion of the trees with a clade: from 0.5 (more than
 #'   half) to 1 (all).
 #' @return A `multiPhylo` with one tree per locus. The node labels are the
-#'   proportions of trees with the clade. The trees are rooted if all trees of
-#'   the locus are rooted.
+#'   proportions of trees with the clade. The trees have no branch lengths, and
+#'   are rooted if all trees of the locus are rooted. A locus with a single tree
+#'   keeps this tree as it is.
 #' @seealso [collapse_branches()]; [homoeolog_support()], which uses all the
 #'   trees instead of a summary.
 #' @examples
@@ -193,14 +220,16 @@ consensus_gene_trees <- function(sets, p = 0.5) {
   out <- lapply(unclass(sets), function(x) {
     x <- unclass(x)
     tips <- x[[1L]]$tip.label
-    if (base::length(tips) < 3L) return(x[[1L]])
+    if (base::length(tips) < 3L || base::length(x) == 1L) return(x[[1L]])
     rooted <- all(vapply(x, ape::is.rooted, TRUE))
     if (!rooted) x <- lapply(x, ape::root, outgroup = tips[1L], resolve.root = TRUE)
     cl <- lapply(x, function(t) unique(vapply(clades(t), paste, "", collapse = "\r")))
     f <- table(unlist(cl)) / base::length(x)
     f <- f[if (p == 0.5) f > 0.5 + EPS else f >= p - EPS]
     set <- strsplit(as.character(names(f)), "\r", fixed = TRUE)
-    t <- tree_from_clades(tips, set, format(round(as.numeric(f), 3), trim = TRUE, drop0trailing = TRUE))
+    f <- f[lengths(set) < base::length(tips)]
+    set <- set[lengths(set) < base::length(tips)]
+    t <- tree_from_clades(tips, set, num_label(as.numeric(f)))
     if (!rooted) {
       t <- ape::unroot(t)
       t$node.label[1L] <- ""                  # was the branch to a single tip

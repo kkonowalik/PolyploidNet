@@ -14,8 +14,9 @@ half) to 1 (all).}
 }
 \value{
 A \code{multiPhylo} with one tree per locus. The node labels are the
-proportions of trees with the clade. The trees are rooted if all trees of
-the locus are rooted.
+proportions of trees with the clade. The trees have no branch lengths, and
+are rooted if all trees of the locus are rooted. A locus with a single tree
+keeps this tree as it is.
 }
 \description{
 Summarises the trees of every locus (a posterior sample, bootstrap trees or
