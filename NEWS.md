@@ -7,10 +7,13 @@
   resulting polytomies count as their best resolution, as always.
 * `consensus_gene_trees()` makes one tree per locus from a tree set: majority
   rule or strict consensus.
-* `check_alleles()` gives a note if gene trees have internal branches without
-  length, as maximum likelihood programs write them.
-* Probabilities in the comments of consensus trees (MrBayes, TreeAnnotator)
-  are now read as node labels.
+* `assign_homoeologs()`, `compare_subgenomes()`, `homoeolog_support()` and
+  `check_alleles()` say so if gene trees have internal branches of (almost)
+  zero length, as maximum likelihood programs and bootstrap trees do. In
+  simulations with short sequences, removing them was the most useful
+  preparation of the gene trees.
+* Support values in comments (consensus trees of MrBayes and TreeAnnotator,
+  FigTree, branch labels of RAxML) are now read as node labels.
 * `root_gene_trees()` keeps every support value on its branch, also if the tree
   already had another root. (Support values were not used before this version,
   so earlier results are not affected.)

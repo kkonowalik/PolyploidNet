@@ -240,3 +240,29 @@ test_that("support in comments: quoted names, several values, decimal commas", {
   s <- tree_sets(list(g1 = ape::read.tree(text = c("(O,((A,B),(C,D)));", "(O,((A,B),(C,D)));", "(O,(((A,B),C),D));"))))
   expect_setequal(consensus_gene_trees(s)$g1$node.label, c("", "1", "0.666667"))
 })
+
+test_that("the analysis points to branches of zero length once", {
+  tab <- allele_table("g1", c("O", "A", "B", "T1", "T2"), c("O", "A", "B", "T", "T"), ploidy = c(2L, 2L, 2L, 4L, 4L))
+  t <- rd(g1 = "(O:1,((A:1,T1:1):0.000001,(B:1,T2:1):0.4):0.3);")
+  n <- function(expr) {
+    m <- character()
+    withCallingHandlers(expr, message = function(e) { m <<- c(m, conditionMessage(e)); invokeRestart("muffleMessage") })
+    grep("zero length", gsub("\\s+", " ", m), value = TRUE)
+  }
+  m <- n(assign_homoeologs(t, tab, "O"))
+  expect_length(m, 1L)
+  expect_match(m, "^1 of 2 internal branches")
+  expect_length(n(assign_homoeologs(collapse_branches(t, length = 1e-5), tab, "O")), 0L)
+  t3 <- structure(rep(unclass(t), 3), names = c("g1", "g2", "g3"), class = "multiPhylo")
+  tab3 <- allele_table(rep(names(t3), each = 5), rep(tab$allele, 3), rep(tab$accession, 3), ploidy = rep(tab$ploidy, 3))
+  expect_length(n(homoeolog_support(t3, tab3, "O", type = "bootstrap", replicates = 2)), 1L)
+  expect_length(n(compare_subgenomes(t, tab, "O")), 1L)
+  # sets of trees: bootstrap trees have many, a posterior sample one by chance
+  one <- "(O:1,((A:1,T1:1):0.000001,(B:1,T2:1):0.4):0.3);"
+  good <- "(O:1,((A:1,T1:1):0.1,(B:1,T2:1):0.4):0.3);"
+  s <- function(k) tree_sets(list(g1 = ape::read.tree(text = c(rep(one, k), rep(good, 100 - k)))))
+  expect_match(n(assign_homoeologs(s(50), tab, "O")), "^50 of 200")
+  expect_length(n(assign_homoeologs(s(1), tab, "O")), 0L)
+  expect_match(grep("zero length", check_alleles(s(50), tab)$problems$message, value = TRUE),
+               "locus g1: 50 of 200 internal branches of its gene trees are of")
+})

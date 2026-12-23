@@ -160,7 +160,7 @@ assign_homoeologs <- function(trees, alleles, outgroup,
   validate_options(outgroup, opt)
   local_seed(seed)
   trees <- as_tree_sets(trees)
-  warn_unrooted(trees, opt$gene_trees)
+  warn_gene_trees(trees, opt$gene_trees)
   run_assignment(trees, alleles, outgroup, opt, cl)
 }
 

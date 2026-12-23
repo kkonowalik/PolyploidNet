@@ -29,6 +29,16 @@ PhyloNet are **not** needed, except for two optional functions
 ([below](#phylonet)). `build_vignettes = TRUE` needs the packages `knitr` and
 `rmarkdown`; leave it out if you do not want the guide.
 
+**Without a compiler:** look at the
+[releases](https://github.com/kkonowalik/PolyploidNet/releases). If the latest
+one has a file for your system and version of R (such as `..._R4.5_windows.zip`),
+download it and install it with
+
+```r
+install.packages("ape")
+install.packages(file.choose(), repos = NULL)   # choose the downloaded file
+```
+
 ## Quick start
 
 The example of the paper: ten gene trees, four diploid species (`O` is the

@@ -55,7 +55,7 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
   validate_options(outgroup, opt)
   local_seed(seed)
   sets <- as_tree_sets(trees)
-  warn_unrooted(sets, opt$gene_trees)
+  warn_gene_trees(sets, opt$gene_trees)
   ctx <- prepare_input(sets, alleles, outgroup, opt)
   all_names <- vapply(ctx$plans, `[[`, "", "name")
   if (is.null(polyploids)) polyploids <- all_names

@@ -256,7 +256,7 @@ infer_network_phylonet <- function(trees, alleles, max_reticulations = NULL, hyb
     stop("The gene trees and the allele table do not match:\n",
          paste(utils::capture.output(print(chk)), collapse = "\n"), call. = FALSE)
   }
-  warn_unrooted(sets)
+  warn_gene_trees(sets)
   a <- table_df(alleles)
   a <- a[!duplicated(a[c("locus", "allele")]) & a$locus %in% names(sets), , drop = FALSE]
   ids <- make_ids(a)
