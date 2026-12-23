@@ -295,7 +295,7 @@ summarise_support <- function(runs, reference, type) {
             class = "homoeolog_support")
 }
 
-format_freq <- function(x) format(round(x, 2), nsmall = 2, trim = TRUE)
+format_freq <- function(x) sprintf("%.2f", x)
 
 # Rooted tree from compatible clades (sets of tips) with node labels.
 tree_from_clades <- function(tips, clades, labels) {

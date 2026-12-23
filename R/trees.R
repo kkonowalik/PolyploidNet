@@ -164,43 +164,62 @@ translate_table <- function(x) {
 # Support values in comments as node labels, ")0.98:0.1": clade probabilities in
 # consensus trees of MrBayes and TreeAnnotator (")[&prob=0.98,...]:0.1"), labels
 # of FigTree (")[&label=98]:0.1"), and branch labels of RAxML ("):0.1[98]").
+# Quoted labels must not be in the text any more.
 clade_values <- function(x) {
-  re <- c("\\)\\s*\\[&(?:[^\\]]*[,&])?(?:prob|posterior|label)=\"?([0-9][0-9.eE+-]*)\"?(?=[,\\]])[^\\]]*\\](:?)",
-          "\\):[0-9.eE+-]+\\[([0-9.]+)\\]()")
-  for (r in re) {
-    w <- grepl(r, x, perl = TRUE)
-    if (any(w)) x[w] <- vapply(x[w], function(y) {
-      m <- gregexpr(r, y, perl = TRUE)
-      old <- regmatches(y, m)[[1L]]
-      v <- num_label(as.numeric(sub(r, "\\1", old, perl = TRUE)))
-      # the branch length of the second form follows the label
-      len <- ifelse(startsWith(old, "):"), sub("^\\)(:[^\\[]*).*", "\\1", old), sub(r, "\\2", old, perl = TRUE))
-      regmatches(y, m) <- list(paste0(")", v, len))
-      y
-    }, "", USE.NAMES = FALSE)
+  put <- function(x, re, value, rest) {
+    w <- grepl(re, x, perl = TRUE)
+    if (any(w)) {
+      m <- gregexpr(re, x[w], perl = TRUE)
+      regmatches(x[w], m) <- lapply(regmatches(x[w], m), function(old) {
+        v <- value(old)
+        ifelse(is.na(v), old, paste0(")", v, rest(old)))
+      })
+    }
+    x
   }
-  x
+  x <- put(x, "\\)\\s*\\[&[^\\]]*\\]", comment_value, function(old) "")
+  put(x, "\\):[0-9.eE+-]+\\[[0-9./]+\\]", function(old) support_text(gsub("^.*\\[|\\]$", "", old)),
+      function(old) sub("^\\)(:[^\\[]*).*", "\\1", old))
 }
 
-num_label <- function(x) vapply(signif(x, 6), format, "", digits = 6, scientific = FALSE, drop0trailing = TRUE)
+# The support in comments like "[&height=1,posterior=0.98]"; NA if there is none.
+comment_value <- function(x) {
+  out <- rep(NA_character_, length(x))
+  for (key in c("posterior", "prob", "label")) {
+    re <- paste0("^.*?[,&]", key, "=\"?([0-9.][0-9.eE+/-]*)\"?[,\\]].*$")
+    k <- which(is.na(out) & grepl(re, x, perl = TRUE))
+    out[k] <- support_text(sub(re, "\\1", x[k], perl = TRUE))
+  }
+  out
+}
+
+# "9.8000e-01" as "0.98", "85.30/97" as "85.3/97"; NA if it is no number.
+support_text <- function(x) {
+  vapply(strsplit(x, "/", fixed = TRUE), function(p) {
+    v <- suppressWarnings(as.numeric(p))
+    if (!length(v) || anyNA(v)) NA_character_ else paste(num_label(v), collapse = "/")
+  }, "")
+}
+
+num_label <- function(x) sprintf("%.6g", x)        # not format(): options(OutDec)
 
 # Parse the trees number `which` of a scanned file.
 parse_trees <- function(idx, which = seq_along(idx$newick)) {
-  x <- clade_values(idx$newick[which])
+  x <- idx$newick[which]
   quoted <- character()
   q <- grepl("'", x, fixed = TRUE)
-  x[!q] <- gsub(COMMENT, "", x[!q], perl = TRUE)
   if (any(q)) {
     m <- gregexpr(paste0(COMMENT, "|", QUOTED), x[q], perl = TRUE)
     r <- regmatches(x[q], m)
     quoted <- unique(grep("^'", unlist(r), value = TRUE))
     regmatches(x[q], m) <- lapply(r, function(y) {
       k <- match(y, quoted)
-      ifelse(is.na(k), "", paste0("QuOtEd", k, "_"))
+      ifelse(is.na(k), y, paste0("QuOtEd", k, "_"))
     })
     names(quoted) <- paste0("QuOtEd", seq_along(quoted), "_")
     quoted <- unquote(quoted)
   }
+  x <- gsub(COMMENT, "", clade_values(x), perl = TRUE)
   x <- paste0(gsub("\\s+", "", x), ";")
   fail <- function(k, why) stop("cannot read tree ", which[k], " of ", idx$file, ": ", why, call. = FALSE)
   put <- function(lab, table) {

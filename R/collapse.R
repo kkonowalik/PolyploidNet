@@ -109,14 +109,16 @@ node_support <- function(tr, n, where) {
 
 # Proportions or percentages? Mixing them up would collapse all or nothing.
 check_support_scale <- function(support, values) {
+  none <- character()
   for (j in which(!is.na(support))) {
     top <- vapply(values, function(x) max(-Inf, unlist(lapply(x, function(m) m[, j])), na.rm = TRUE), 0)
     if (all(top == -Inf)) {
       stop("the trees have no support values (as node labels). For tree sets, collapse by `length`, ",
            "or make a consensus tree first (consensus_gene_trees()).", call. = FALSE)
     }
-    if (any(top == -Inf)) message("No support values in: ", paste(names(top)[top == -Inf], collapse = ", "))
-    top <- top[top > -Inf]
+    none <- union(none, names(top)[top == -Inf])
+    top <- top[top > 0]                         # 0 is the same on both scales
+    if (!length(top)) next
     wrong <- if (support[j] > 1) top <= 1 else support[j] > 0 & top > 1
     if (any(wrong) && !all(wrong)) {
       stop("the support values are proportions in some loci (", paste(names(top)[top <= 1], collapse = ", "),
@@ -129,15 +131,27 @@ check_support_scale <- function(support, values) {
              paste0("in percent, e.g. ", format(support[j] * 100)), ".", call. = FALSE)
     }
   }
+  if (length(none)) message("No support values in: ", paste(none, collapse = ", "))
 }
 
 SHORT <- 1e-5                 # programs give branches without a change 1e-6 or so
 
-# Trees as collapse_one() needs them.
+# Edges in the usual order, and no nodes with a single branch below them. The
+# support value of such a node belongs to the next node if that has none.
 tidy_tree <- function(tr) {
   rooted <- ape::is.rooted(tr)
-  if (ape::has.singles(tr)) tr <- ape::collapse.singles(tr)
   tr <- stats::reorder(tr, "cladewise")
+  if (ape::has.singles(tr)) {
+    nt <- length(tr$tip.label)
+    if (!is.null(tr$node.label)) {
+      single <- which(tabulate(tr$edge[, 1L]) == 1L)
+      for (i in which(tr$edge[, 1L] %in% setdiff(single, nt + 1L) & tr$edge[, 2L] > nt)) {
+        k <- tr$edge[i, ] - nt
+        if (tr$node.label[k[2L]] %in% c("", NA)) tr$node.label[k[2L]] <- tr$node.label[k[1L]]
+      }
+    }
+    tr <- stats::reorder(ape::collapse.singles(tr), "cladewise")
+  }
   if (rooted && !ape::is.rooted(tr)) tr$root.edge <- 0
   tr
 }

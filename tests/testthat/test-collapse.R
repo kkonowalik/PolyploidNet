@@ -207,3 +207,36 @@ test_that("the consensus of a single tree is this tree", {
   t <- ape::read.tree(text = "(O:1,((A:1,B:1)45:1,C:1)90:1);")
   expect_equal(consensus_gene_trees(tree_sets(list(g1 = t)))$g1, t)
 })
+
+test_that("support 0 is neither a proportion nor a percentage", {
+  g <- rd(g1 = "(O:1,(A:1,B:1)95/99:1,(C:1,D:1)40/88:1);", g2 = "(O:1,C:1,(A:1,B:1)0/45:0.000001);")
+  expect_equal(attr(collapse_branches(g, c(80, 95)), "collapsed")$collapsed, c(1L, 1L))
+  g <- rd(g1 = "(O,(A,B)0,(C,D)0);")
+  expect_equal(attr(collapse_branches(g, 70), "collapsed")$collapsed, 2L)
+  expect_equal(attr(collapse_branches(g, 0.7), "collapsed")$collapsed, 2L)
+  # one message for two thresholds
+  g <- rd(g1 = "(O,(A,B)95/99,(C,D)40/88);", g2 = "(O,C,(A,B));")
+  n <- 0L
+  withCallingHandlers(collapse_branches(g, c(80, 95)), message = function(m) { n <<- n + 1L; invokeRestart("muffleMessage") })
+  expect_equal(n, 1L)
+})
+
+test_that("support in comments: quoted names, several values, decimal commas", {
+  lab <- function(x) read_gene_trees(c(g1 = x))$g1$node.label
+  t <- read_gene_trees(c(g1 = "('C (x):1[2] y':1,'C (x)[&label=5]':1,(A:1,'B':1)[&posterior=0.7]:1);"))$g1
+  expect_equal(t$tip.label, c("C (x):1[2] y", "C (x)[&label=5]", "A", "B"))
+  expect_equal(t$node.label, c("", "0.7"))
+  expect_equal(lab("(O:1,(A:1,B:1)[&posterior=.5]:1,C:1);"), c("", "0.5"))
+  expect_equal(lab("(O:1,(A:1,B:1)[&label=\"85.3/97\"]:1,C:1);"), c("", "85.3/97"))
+  expect_equal(lab("(O:1,(A:1,B:1):0.1[95/80],C:1);"), c("", "95/80"))
+  expect_equal(lab("(O:1,(A:1,B:1)[&posterior=0.9,label=5]:1,C:1);"), c("", "0.9"))
+  expect_silent(x <- lab("(O:1,(A:1,B:1)[&label=\"1-2\"]:1,C:1);"))
+  expect_true(all(x %in% "") || is.null(x))
+  old <- options(OutDec = ",")
+  on.exit(options(old))
+  t <- read_gene_trees(c(g = "(O:1,((A:1,B:1)[&posterior=0.45]:0.1,(C:1,D:1)[&posterior=0.98]:0.4)[&posterior=1.0]:0.3);"))$g
+  expect_equal(t$tip.label, c("O", "A", "B", "C", "D"))
+  expect_equal(t$node.label, c("", "1", "0.45", "0.98"))
+  s <- tree_sets(list(g1 = ape::read.tree(text = c("(O,((A,B),(C,D)));", "(O,((A,B),(C,D)));", "(O,(((A,B),C),D));"))))
+  expect_setequal(consensus_gene_trees(s)$g1$node.label, c("", "1", "0.666667"))
+})

@@ -63,6 +63,7 @@ root_one <- function(tr, og) {
   if (!length(og) || length(og) == ape::Ntip(tr)) {
     return(list(tree = tr, method = "not rooted", tips = ""))
   }
+  if (ape::has.singles(tr)) tr <- tidy_tree(tr)
   mono <- length(og) == 1L || ape::is.monophyletic(tr, og, reroot = TRUE)
   use <- if (mono) og else og[1L]
   list(tree = if (is_rooted_on(tr, use)) tr else
@@ -89,16 +90,26 @@ unroot_labelled <- function(tr) {
   top <- tr$edge[tr$edge[, 1L] == nt + 1L, 2L]
   if (length(top) == 2L && nt > 2L) {
     if (!is.null(tr$node.label) && all(top > nt)) {
-      x <- tr$node.label[top - nt]
-      num <- suppressWarnings(as.numeric(x))
-      k <- if (!anyNA(num)) which.max(num) else which(!is.na(x) & nzchar(x))[1L]
-      if (!is.na(k)) tr$node.label[top - nt] <- x[k]
+      tr$node.label[top - nt] <- join_labels(tr$node.label[top - nt])
     }
     tr$root.edge <- NULL
     tr <- ape::unroot(tr)
   }
   if (!is.null(tr$node.label)) tr$node.label[1L] <- ""
   tr
+}
+
+# One label for two sides of a branch: the higher value, also for each of
+# several values ("85/97").
+join_labels <- function(x) {
+  x[is.na(x)] <- ""
+  part <- strsplit(paste0(x, "/"), "/", fixed = TRUE)
+  num <- lapply(part, function(p) suppressWarnings(as.numeric(p)))
+  use <- which(!vapply(num, function(v) all(is.na(v)), TRUE))
+  if (!length(use)) return(c(x[nzchar(x)], "")[1L])
+  if (length(use) == 1L || length(num[[1L]]) != length(num[[2L]])) return(x[use[1L]])
+  second <- is.na(num[[1L]]) | (!is.na(num[[2L]]) & num[[2L]] > num[[1L]])
+  paste(ifelse(second, part[[2L]], part[[1L]]), collapse = "/")
 }
 
 root_tree_sets <- function(sets, a, outgroup) {

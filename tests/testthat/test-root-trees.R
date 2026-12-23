@@ -158,3 +158,27 @@ test_that("a tree that is already rooted on the outgroup is not changed", {
   k <- collapse_branches(r, support = 70)$g
   expect_true(ape::all.equal.phylo(k, ape::read.tree(text = "(O,(A,B,(C,D)));"), use.edge.length = FALSE))
 })
+
+test_that("the labels of the two branches at an old root are joined", {
+  expect_equal(join_labels(c("nan", "90")), "90")
+  expect_equal(join_labels(c("NA", "90")), "90")
+  expect_equal(join_labels(c("", "90")), "90")
+  expect_equal(join_labels(c("9", "32")), "32")
+  expect_equal(join_labels(c("/97", "85/97")), "85/97")
+  expect_equal(join_labels(c("40/60", "85/55")), "85/60")
+  expect_equal(join_labels(c(NA, "")), "")
+  expect_equal(join_labels(c("", "Root")), "Root")
+  t <- read_gene_trees(c(g = "((A:1,B:1)nan:1,((C:1,D:1)80:1,E:1)90:1);"))
+  a <- allele_table("g", LETTERS[1:5], LETTERS[1:5], c("A", "B", "O", "O", "E"), ploidy = 2L)
+  expect_equal(split_support(root_gene_trees(t, a, "O")$g), c("C D" = 80, "C D E" = 90)[c(1, 2)], ignore_attr = TRUE)
+})
+
+test_that("trees with superfluous nodes can be rooted", {
+  a <- allele_table("g", c("O", "A", "B", "C"), c("O", "A", "B", "C"), ploidy = 2L)
+  t <- structure(list(g = ape::read.tree(text = "((O:1,((A:1,B:1):1)60:1,C:1)90:1);")), class = "multiPhylo")
+  r <- root_gene_trees(t, a, "O")$g
+  expect_setequal(r$tip.label, c("O", "A", "B", "C"))
+  expect_false(ape::has.singles(r))
+  expect_equal(max(split_support(r), na.rm = TRUE), 60)
+  expect_equal(ape::cophenetic.phylo(r)["O", "A"], 4)
+})
