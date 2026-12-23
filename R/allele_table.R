@@ -18,9 +18,27 @@ allele_table <- function(locus, allele, accession, species = accession,
   df
 }
 
+# An allele table as a plain data frame with text columns and whole-number
+# ploidies, whatever it was made with (factors, tibble, numbers as text).
+table_df <- function(alleles) {
+  if (!is.data.frame(alleles)) stop("the allele table must be a data frame, see allele_table().", call. = FALSE)
+  miss <- setdiff(c("locus", "allele", "accession", "species", "ploidy"), names(alleles))
+  if (length(miss)) stop("the allele table has no column ", paste(miss, collapse = ", "), ".", call. = FALSE)
+  a <- as.data.frame(lapply(as.list(alleles), as.vector), stringsAsFactors = FALSE)
+  for (x in c("locus", "allele", "accession", "species")) a[[x]] <- as.character(a[[x]])
+  num <- suppressWarnings(as.numeric(a$ploidy))
+  bad <- !is.na(a$ploidy) & (is.na(num) | num %% 1 != 0)
+  if (any(bad)) {
+    stop("ploidy must be a whole number; found: ", paste(unique(a$ploidy[bad]), collapse = ", "), call. = FALSE)
+  }
+  a$ploidy <- as.integer(num)
+  a
+}
+
 #' Draft an allele table from gene trees
 #'
-#' @param trees Gene trees (anything accepted by [read_gene_trees()]).
+#' @param trees Gene trees (anything accepted by [read_gene_trees()], or
+#'   [tree_sets()]).
 #' @param accessions Optional character vector of accession codes. The longest
 #'   code that prefixes a tip label wins; no match gives `NA` and the note
 #'   "no matching accession". Without codes the accession is guessed from the
@@ -30,7 +48,7 @@ allele_table <- function(locus, allele, accession, species = accession,
 #' @return The draft table (invisibly). Ploidy is left `NA` to be filled in.
 #' @export
 allele_table_template <- function(trees, accessions = NULL, file = NULL) {
-  trees <- read_gene_trees(trees)
+  trees <- first_trees(trees)
   loc <- rep(names(trees), vapply(trees, function(t) length(t$tip.label), 1L))
   all <- unlist(lapply(trees, function(t) t$tip.label), use.names = FALSE)
   if (is.null(accessions)) {
@@ -70,7 +88,8 @@ allele_table_template <- function(trees, accessions = NULL, file = NULL) {
 #' with `encoding`.
 #'
 #' @param file CSV with columns `locus`, `allele`, `accession`, `species`,
-#'   `ploidy` (and optionally `note`). `ploidy` must be a whole number (or
+#'   `ploidy` (and optionally `subgenome`, see [assign_homoeologs()], and
+#'   `note`). `ploidy` must be a whole number (or
 #'   empty).
 #' @param encoding Only used when the file is not valid UTF-8: the encoding it
 #'   was saved in, e.g. `"cp1250"` (Central European Windows/Excel),
@@ -123,6 +142,6 @@ read_allele_table <- function(file, encoding = NULL) {
          paste(unique(pv[bad]), collapse = ", "), call. = FALSE)
   }
   tab <- allele_table(d$locus, d$allele, d$accession, d$species, as.integer(num))
-  if ("note" %in% names(d)) tab$note <- d$note
+  for (x in intersect(c("subgenome", "note"), names(d))) tab[[x]] <- d[[x]]
   tab
 }

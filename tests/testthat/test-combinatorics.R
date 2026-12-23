@@ -58,26 +58,32 @@ test_that("subgenome permutations: identity first, then lexicographic", {
   expect_equal(dim(subgenome_permutations(4)), c(24, 4))
 })
 
-test_that("step-2 counts match N_tuples", {
-  expect_equal(n_step2_combinations(3, 10), 6^9)
-  expect_equal(n_step2_combinations(2, 1), 1)
+test_that("permutations of empty pairs are given once, in the same order", {
+  # all permutations, then the first of those with the same pairs
+  slow <- function(p, empty) {
+    m <- subgenome_permutations(p)
+    key <- apply(m, 1L, function(r) paste(ifelse(r %in% empty, 0L, r), collapse = " "))
+    m[!duplicated(key), , drop = FALSE]
+  }
+  for (p in 1:5) for (e in 0:p) {
+    empty <- utils::tail(seq_len(p), e)
+    expect_equal(subgenome_permutations(p, empty), slow(p, empty))
+  }
+  expect_equal(subgenome_permutations(4, c(1, 3)), slow(4, c(1, 3)))
+  expect_equal(dim(subgenome_permutations(11, 2:11)), c(11L, 11L))     # a 22x
 })
 
-test_that("distinct_assignments keeps the first row of each distinct mapping", {
-  # hexaploid-like locus with one allele: two empty pairs, 3 distinct of 6
-  part <- list("a", character(0), character(0))
-  expect_equal(distinct_assignments(part), c(1L, 3L, 4L))
-  # one empty pair among three: all 6 permutations are distinct
-  expect_equal(distinct_assignments(list(c("a", "b"), "c", character(0))), 1:6)
-  # tetraploid: never any duplicate
-  expect_equal(distinct_assignments(list(c("a", "b"), character(0))), 1:2)
-  expect_equal(distinct_assignments(list("a", "b")), 1:2)
-  # order within a pair does not matter
-  perms <- subgenome_permutations(3)
-  expect_equal(distinct_assignments(list(c("b", "a"), character(0), character(0)), perms),
-               c(1L, 3L, 4L))
-  expect_equal(n_distinct_assignments(part), 3)
-  expect_equal(n_distinct_assignments(list(c("a", "b"), "c", character(0))), 6)
-  expect_equal(n_distinct_assignments(list("a", character(0), character(0), character(0))), 4)
-  expect_equal(length(distinct_assignments(list("a", character(0), character(0), character(0)))), 4L)
+test_that("few alleles of a high polyploid are split without delay", {
+  # as many as counted, and the same as splitting the padded alleles
+  for (n in 0:6) expect_length(pair_partitions(letters[seq_len(n)], 8), n_partitions(n, 4))
+  expect_length(pair_partitions(c("a", "b"), 22), 2L)
+  expect_length(pair_partitions(letters[1:3], 22), 4L)
+})
+
+test_that("combinations are generated only as far as needed", {
+  n <- c(2, 3, 1, 4)
+  all <- as.matrix(expand.grid(lapply(n, seq_len), KEEP.OUT.ATTRS = FALSE)); dimnames(all) <- NULL
+  expect_equal(first_combinations(n, Inf), all)
+  expect_equal(first_combinations(n, 5), all[1:5, ])
+  expect_equal(dim(first_combinations(rep(1e5, 6), 10)), c(10L, 6L))
 })

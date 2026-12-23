@@ -7,13 +7,17 @@
 read_gene_trees(x)
 }
 \arguments{
-\item{x}{A named character vector of file paths (Newick or NEXUS) or Newick
-strings (an element starting with \code{(} is taken as Newick text), a \code{phylo},
-or a \code{multiPhylo}. Names are locus names; unnamed trees become \code{g1..gk}.}
+\item{x}{A named character vector of file paths or Newick strings (an
+element starting with \code{(} is taken as Newick text), a \code{phylo}, or a
+\code{multiPhylo}. Names are locus names; unnamed trees become \code{g1..gk}.}
 }
 \value{
 A \code{multiPhylo} whose \code{names()} are the locus names.
 }
 \description{
-Read gene trees
+Reads Newick and NEXUS files (MrBayes, BEAST, PAUP*, ...) and the tree files
+of TNT that were saved with taxon names. Quotes around labels are removed;
+in labels without quotes, spaces are not allowed and are dropped. Trees that
+the file marks as unrooted (\verb{[&U]}, \code{utree}) are read as unrooted, and those
+marked as rooted (\verb{[&R]}) as rooted.
 }

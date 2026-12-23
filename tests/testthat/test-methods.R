@@ -50,7 +50,8 @@ test_that("print truncates long lines", {
 test_that("summary tabulates per accession", {
   s <- summary(make_result())
   expect_s3_class(s, "data.frame")
-  expect_equal(s$accession, "T")
+  expect_equal(s$polyploid, "T")
+  expect_equal(s$origin, "allo")
   expect_equal(s$loci, 2L)
   expect_equal(s$step1_runs, 4L)
   expect_equal(s$step2_runs, 2L)
@@ -172,4 +173,22 @@ test_that("tip colours ignore NA subgenomes", {
   expect_true(all(cols[c("T_1", "T_2")] != "black"))
   x$pairings$subgenome <- NA_integer_
   expect_equal(unname(mul_tip_colors(x)), rep("black", 6))
+})
+
+test_that("labels with special characters are written as valid Newick", {
+  ex <- example_data()
+  a <- ex$alleles
+  a$species[a$species == "A"] <- "O'Neil"; a$species[a$species == "B"] <- "alpina [2x]"
+  a$species[a$species == "C"] <- "L. alpina"
+  r <- assign_homoeologs(ex$trees, a, "O")
+  f <- tempfile(); write_mul_tree(r, f)
+  expect_setequal(ape::read.tree(f)$tip.label, c("O", "O-Neil", "alpina_-2x-", "L._alpina", "T_1", "T_2"))
+  expect_equal(newick_labels(c("a b", "a_b", "a b")), c("a_b", "a_b_1", "a_b"))
+  expect_output(print(r), "O-Neil", fixed = TRUE)
+})
+
+test_that("the search does not claim that there are no ties", {
+  ex <- example_data()
+  r <- assign_homoeologs(ex$trees, ex$alleles, "O", method = "search", starts = 1, iterations = 0)
+  if (!nrow(r$ties)) expect_output(print(r), "none found (the search", fixed = TRUE) else expect_output(print(r), "equally good")
 })

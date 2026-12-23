@@ -1,6 +1,8 @@
 #' Check gene trees against an allele table
 #'
-#' @param trees Gene trees (see [read_gene_trees()]).
+#' @param trees Gene trees (see [read_gene_trees()]), or several per locus
+#'   ([tree_sets()]; notes on rooting and polytomies then give the number of
+#'   trees concerned).
 #' @param alleles An [allele_table()].
 #' @param outgroup Optional species name that must occur in the table.
 #'
@@ -8,31 +10,40 @@
 #' trees with polytomies. A polytomy is an internal node with more than two
 #' children. For an unrooted tree the basal trichotomy is not counted; the
 #' root is counted only if it has more than three children. Polytomies are
-#' never resolved by the package.
+#' never resolved by the package. An odd ploidy is allowed (see
+#' [assign_homoeologs()]).
 #' @return An object of class `allele_check`: `ok`, `problems` (`level`,
 #'   `message`) and `counts` (accessions x loci).
 #' @export
 check_alleles <- function(trees, alleles, outgroup = NULL) {
-  trees <- read_gene_trees(trees)
+  sets <- as_tree_sets(trees)
+  trees <- lapply(unclass(sets), `[[`, 1L)     # all trees of a locus have the same tips
   lv <- character(); msg <- character()
   add <- function(level, m) {
     lv <<- c(lv, rep(level, length(m))); msg <<- c(msg, m)
   }
-  a <- as.data.frame(alleles, stringsAsFactors = FALSE)
+  a <- table_df(alleles)
   # tips not in table / rows not in tree (per locus)
   for (l in names(trees)) {
     tips <- trees[[l]]$tip.label
     dup <- unique(tips[duplicated(tips)])
     if (length(dup)) add("error", paste0("locus ", l, ": tip label(s) occur more than once in the tree: ",
                                          paste(dup, collapse = ", ")))
-    if (!ape::is.rooted(trees[[l]])) {
-      add("note", paste0("gene tree ", l, " is unrooted (basal polytomy); PhyloNet treats it ",
-                         "as rooted, which changes the scores. Consider rooting the gene ",
-                         "trees on the outgroup with root_gene_trees()"))
+    k <- length(sets[[l]])
+    ur <- sum(!vapply(unclass(sets[[l]]), ape::is.rooted, TRUE))
+    if (ur) {
+      add("note", paste0(if (k == 1L) paste0("gene tree ", l, " is unrooted (basal polytomy)") else
+                           paste0("locus ", l, ": ", ur, " of ", k, " gene trees are unrooted"),
+                         "; by default it is treated as rooted there, which changes the scores. ",
+                         "Root the gene trees on the outgroup with root_gene_trees(), or use ",
+                         "gene_trees = \"unrooted\""))
     }
-    np <- count_polytomies(trees[[l]])
-    if (np > 0L) {
+    np <- vapply(unclass(sets[[l]]), count_polytomies, 1L)
+    if (k == 1L && np > 0L) {
       add("note", paste0("gene tree ", l, " has ", np, " ", if (np == 1L) "polytomy" else "polytomies",
+                         "; they are kept as they are (not resolved)"))
+    } else if (any(np > 0L)) {
+      add("note", paste0("locus ", l, ": ", sum(np > 0L), " of ", k, " gene trees have polytomies",
                          "; they are kept as they are (not resolved)"))
     }
     rows <- a[a$locus == l, , drop = FALSE]
@@ -40,13 +51,23 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     if (length(miss)) add("error", paste0("locus ", l, ": tip(s) not in the allele table: ",
                                           paste(miss, collapse = ", ")))
   }
+  # loci without a gene tree are left out of the analysis
+  extra <- !a$locus %in% names(trees)
+  if (any(extra)) {
+    n <- table(factor(a$locus[extra], unique(a$locus[extra])))
+    add("note", paste0("locus ", names(n), " of the allele table has no gene tree; its ", n,
+                       " row(s) are not used"))
+    a <- a[!extra, , drop = FALSE]
+  }
   for (i in seq_len(nrow(a))) {
     l <- a$locus[i]
-    if (!(l %in% names(trees)) || !(a$allele[i] %in% trees[[l]]$tip.label)) {
+    if (!(a$allele[i] %in% trees[[l]]$tip.label)) {
       add("error", paste0("allele table row (locus ", l, ", allele ", a$allele[i],
                           ") is not in any tree"))
     }
   }
+  comma <- grepl(",", a$allele, fixed = TRUE)
+  if (any(comma)) add("error", paste0("allele name with a comma: ", unique(a$allele[comma])))
   # rows without an accession: report, then drop so the rest of the check runs
   noacc <- is.na(a$accession) | !nzchar(a$accession)
   if (any(noacc)) {
@@ -76,8 +97,6 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
       add("error", paste0("accession ", x, " has missing ploidy"))
     } else if (ps < 2L) {
       add("error", paste0("accession ", x, " has ploidy ", ps, " (must be at least 2)"))
-    } else if (ps %% 2L != 0L) {
-      add("error", paste0("accession ", x, " has ploidy ", ps, ", which is not even"))
     }
     if (length(ps) == 1L) pl[[x]] <- ps
   }
@@ -88,9 +107,9 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
                         " has no species"))
   }
   # pseudo-diploid labels <accession>_<j> must not clash with species labels
-  poly <- names(pl)[!is.na(pl) & pl > 2L & pl %% 2L == 0L]
-  owner <- rep(poly, pl[poly] %/% 2L)
-  pseudo <- paste0(owner, "_", sequence(pl[poly] %/% 2L))
+  poly <- names(pl)[!is.na(pl) & pl > 2L]
+  owner <- rep(poly, n_subgenomes(pl[poly]))
+  pseudo <- paste0(owner, "_", sequence(n_subgenomes(pl[poly])))
   dip_sp <- unique(a$species[!is.na(a$ploidy) & a$ploidy == 2L & !nosp])
   for (i in which(pseudo %in% c(dip_sp, pseudo[duplicated(pseudo)]))) {
     add("error", paste0("subgenome label ", pseudo[i], " (polyploid accession ", owner[i],
@@ -127,12 +146,30 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     }
   }
   if (!is.null(outgroup) && !all(outgroup %in% a$species)) {
-    add("error", paste0("outgroup not a species in the allele table: ",
-                        paste(setdiff(outgroup, a$species), collapse = ", ")))
+    add("error", outgroup_error(setdiff(outgroup, a$species), a))
   }
   problems <- data.frame(level = lv, message = msg, stringsAsFactors = FALSE)
   structure(list(ok = !any(lv == "error"), problems = problems, counts = counts),
             class = "allele_check")
+}
+
+# `outgroup` has to be a species; codes of accessions are a common mix-up.
+outgroup_error <- function(bad, a) {
+  k <- match(bad[1L], a$accession)
+  paste0("outgroup is not a species in the allele table: ", paste(bad, collapse = ", "),
+         if (!is.na(k)) paste0(" (this is an accession; its species is ", a$species[k], ")"))
+}
+
+# Warn once per analysis if unrooted gene trees are used as if they were rooted.
+warn_unrooted <- function(sets, gene_trees = "rooted") {
+  if (gene_trees != "rooted") return(invisible())
+  ur <- vapply(unclass(sets), function(s) sum(!vapply(unclass(s), ape::is.rooted, TRUE)), 1L)
+  if (any(ur > 0L)) {
+    warning(sum(ur), " of ", sum(lengths(sets)), " gene trees are unrooted but are used as if they were ",
+            "rooted, which can give wrong results. Root them with root_gene_trees(), or use ",
+            "gene_trees = \"unrooted\".", call. = FALSE)
+  }
+  invisible()
 }
 
 # Number of internal nodes with > 2 children; the root of an unrooted tree

@@ -16,11 +16,10 @@ A list of partitions; each partition is a list of \code{ploidy / 2}
 character vectors (length 0 to 2; empty pairs are \code{character(0)}).
 }
 \description{
-Alleles are padded with \code{NA} up to \code{ploidy} slots. All perfect matchings of
-the slots are enumerated recursively: the first slot is paired with each
-later slot in turn, then the remaining slots are processed. \code{NA} padding is
-then dropped, and partitions that become identical as sets of pairs (ignoring
-the order of pairs and the order within a pair) are removed, keeping the
-first occurrence. Alleles keep their input order within each pair.
+All ways to split the alleles into \code{ploidy / 2} pairs, of which some can be
+incomplete or empty if there are fewer alleles than the ploidy. The first
+allele is paired with each later allele in turn and then with an empty
+place, and so on with the remaining alleles. Alleles keep their input order
+within each pair.
 }
 \keyword{internal}

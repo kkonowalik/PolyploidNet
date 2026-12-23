@@ -1,9 +1,87 @@
-# Leucanthemopsis: PolyploidNet compared with Oberprieler et al. (2017), Fig. 4a
+# *Leucanthemopsis*: PolyploidNet compared with Oberprieler et al. (2017), Fig. 4a
+
+Script: `inst/scripts/leucanthemopsis.R`. Input: four nuclear loci and one
+plastid tree of the paper, rooted on *Castrilanthemum* (IA2170); two
+tetraploids and two hexaploids. The codes are explained in the
+[table](#taxa) below.
+
+## Results with version 0.3.0 (built-in engine)
+
+| Analysis | Extra lineages of the MUL tree |
+|---|---|
+| Original pipeline with PhyloNet's search (version 0.2.0) | 190 |
+| Best tree like Fig. 4a, with the best assignment we found for it | 161 |
+| Permutation method, built-in engine | 133 |
+| **Search method** | **126** |
+| Search method, 2 subgenomes for the hexaploids, 1 for the tetraploids | 130 |
+
+All values are for the same rooted gene trees, so they can be compared.
+
+1. **PhyloNet's default search is far from the best tree on these data.** The
+   built-in engine gives every tree the same score as PhyloNet, but finds much
+   better trees (133 instead of 190 with the same method). The published tree
+   was probably affected in the same way: a tree like Fig. 4a needs about 161
+   extra lineages even with the best assignment for it.
+2. **With as many subgenomes as the ploidy allows, all four polyploids look
+   like allopolyploids.** This is the bias described in
+   [validation.md](validation.md), section 4.
+3. **How many parents do the data support?** Extra lineages saved by one more
+   subgenome (`compare_subgenomes()`):
+
+   | Polyploid | second subgenome | third subgenome | supported |
+   |---|---|---|---|
+   | LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 5 | -1 | 2 parents |
+   | LPS189 (*L. longipectinata*, 6x) | 7 | -2 | 2 parents |
+   | LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 1 | | 1 parent |
+   | LPS119_7 (*L. alpina*, 4x) | 2 | | 1 parent |
+
+4. **Compared with Fig. 4a**, three of the four polyploids are of the same type
+   (auto- or allopolyploid), but the closest relatives differ in part. For the
+   two tetraploids "auto" is not a result of this analysis: it follows from
+   giving them one subgenome, because a second one saves only 1 or 2 extra
+   lineages.
+
+   | Polyploid | Fig. 4a | Version 0.3.0 |
+   |---|---|---|
+   | LPS119_7 | autopolyploid, near *L. alpina* + subsp. *tomentosa* | autopolyploid, near *L. alpina* |
+   | LPS150_1 | autopolyploid, near the *pulverulenta* group | autopolyploid, near *L. pallida* var. *virescens* + *L. pectinata* |
+   | LPS168_9 | allopolyploid: *pulverulenta* + *bilbilitanum*, and the LPS189 lineage | allopolyploid: near var. *bilbilitanum*, and near var. *virescens* + *L. pectinata* |
+   | LPS189 | one parent, an early branch of *Leucanthemopsis* | allopolyploid: an early branch of *Leucanthemopsis*, and near subsp. *tomentosa* |
+
+5. **The support for the parents is low.** In a bootstrap of the five loci the
+   two hexaploids have two parents in 96% and 100% of the replicates, but
+   which ones they are is uncertain: the closest diploid of a subgenome is the
+   same in 28-61% of the replicates, and most clades within *Leucanthemopsis*
+   have 26-55%. Five loci are too few to settle the parents.
+6. **A polyploid as a parent?** In the best tree the hexaploid subsp. *cuneata*
+   (LPS168_9) has the tetraploid subsp. *spathulifolia* (LPS150_1) as one
+   parent, and a lineage near var. *bilbilitanum* as the other
+   (`polyploid_parents()`). The ploidies would fit (4x + 2x = 6x), and Fig. 4a
+   does not show it. The bootstrap support is only 54%, and
+   *spathulifolia* was given a single subgenome here, which is easier to match
+   than two. It is a hypothesis for more loci, not a result.
+
+Fig. 4a was transcribed by eye for this comparison (see below), so please check
+it against the paper before you rely on the table. The value 161 is the best of
+the four ways to resolve the LPS189 clade, each with a heuristic search for the
+best assignment; the true minimum may be slightly lower.
+
+PhyloNet's own network method (`infer_network_phylonet()`, PhyloNet 3.8.5) was
+tried as well. For one tetraploid or hexaploid at a time it takes 3-5 seconds.
+For LPS119_7 its network has two parents, near *L. alpina* and near var.
+*bilbilitanum*, as the search method gives it with two subgenomes. For all four
+polyploids together it did not finish within seven minutes.
+
+## Earlier analysis with PhyloNet (version 0.2.0)
+
+This analysis can be repeated with `engine = "phylonet"` and PhyloNet 3.8.2. It
+is kept because it explains the differences from the paper in detail. The
+result files it mentions are no longer part of the package.
 
 Date: 2026-12-15. PolyploidNet 0.1.0 (with the v1.1 fixes), PhyloNet 3.8.2,
 `Infer_ST_MDC` with default settings (`branch_lengths = FALSE`).
 
-## Run
+### Run
 
 Script: `inst/scripts/leucanthemopsis.R` (result saved as
 `inst/extdata/leucanthemopsis_result.rds`; the script also runs and prints,
@@ -16,7 +94,9 @@ mainz <- read_matlab_input(
   system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet"),
   polyploids = c(LPS119_7 = 4L, LPS150_1 = 4L, LPS168_9 = 6L, LPS189 = 6L)
 )
-res <- assign_homoeologs(mainz$trees, mainz$alleles, outgroup = "IA2170")
+# with version 0.3.0 add engine = "phylonet", which was the only one then
+res <- assign_homoeologs(mainz$trees, mainz$alleles, outgroup = "IA2170",
+                         engine = "phylonet")
 ```
 
 Input: five gene trees, read as `g1`..`g5` (nuclear B12, B20, C12, C16 and
@@ -42,7 +122,7 @@ rooted on IA2170" below.
   PhyloNet's score for its own rooting of the same tree: 195
   (`res$phylonet_extra_lineages`).
 
-### Changes from the v1 run of this document
+#### Changes from the v1 run of this document
 
 - Step 2 now runs each distinct allele mapping once. Each hexaploid has one
   plastid allele and two empty places at g5; swapping the two empty places
@@ -57,7 +137,7 @@ rooted on IA2170" below.
   use.edge.length = FALSE)` on the MUL trees). Run time fell from 47.6 s
   to 25.9 s.
 
-Taxa (codes as in the mapping line; the diploid codes lump several
+<a id="taxa"></a>Taxa (codes as in the mapping line; the diploid codes lump several
 accessions):
 
 | Code | Taxon | Ploidy |
@@ -76,7 +156,7 @@ accessions):
 | LPS168_9 | *L. alpina* subsp. *cuneata* | 6x |
 | LPS189 | *L. longipectinata* | 6x |
 
-## MUL tree obtained
+### MUL tree obtained
 
 ```
 ((LPS119_7_2:1,((LPS131:1,LPS135:1):3,((LPS189_3:1,LPS181:4):4,(((LPS138:3,
@@ -104,7 +184,7 @@ In words, rooted on *Castrilanthemum* (IA2170):
      subgenomes (LPS189_1, _2); and the other *L. alpina* 4x subgenome
      (LPS119_7_1) + *L. alpina* (LPS064).
 
-## Pairings
+### Pairings
 
 | Accession | Loci | Step-1 runs | Step-2 runs | Best step-2 score | Tie records |
 |---|---|---|---|---|---|
@@ -127,7 +207,7 @@ g5 = plastid):
 
 (Full table: `res$pairings`.)
 
-## Ties
+### Ties
 
 The first optimum was kept every time, with ties broken in the same order
 as the original MATLAB code; all are recorded in `res$ties`:
@@ -142,7 +222,7 @@ The step-2 counts are distinct allele mappings. (Label-swapped duplicates
 can remain only when the fixed first step-2 locus has two or more empty
 pairs; here that locus is g1, where no polyploid has an empty pair.)
 
-## Comparison with Fig. 4a
+### Comparison with Fig. 4a
 
 Fig. 4a, written with the same codes (x2 = both copies):
 `(IA2170, ((LPS131, LPS135), ([((((((LPS134, LPS138), LPS168x2), LPS150x2), LPS163), LPS166), ((LPS064, LPS181), LPS119x2))], [(LPS189x3, LPS168x1)])))`
@@ -170,7 +250,7 @@ structure and the autopolyploid-like grouping of the two LPS150_1 copies.
 The placements of LPS119_7, LPS150_1 and the third LPS189 copy, and the
 backbone among the *Leucanthemopsis* diploids, differ.
 
-## What plausibly explains the differences
+### What plausibly explains the differences
 
 No package code was changed to make the results agree with the paper. The
 following were checked:
@@ -278,7 +358,7 @@ following were checked:
 7. **Rooting of the gene trees: changes little here.** See the next
    section.
 
-## Rerun with gene trees rooted on IA2170
+### Rerun with gene trees rooted on IA2170
 
 This is an extra analysis, reported here and not asserted by the package
 tests. Same data, allele table, PhyloNet version and settings as above,

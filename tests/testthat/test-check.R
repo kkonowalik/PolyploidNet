@@ -4,7 +4,10 @@ test_that("check flags too many polyploid alleles and odd ploidy", {
   chk <- check_alleles(tr, tab)
   expect_false(chk$ok); expect_match(paste(chk$problems$message, collapse=" "), "more alleles than ploidy")
   tab$ploidy[1:5] <- 3L
-  expect_match(paste(check_alleles(tr, tab)$problems$message, collapse=" "), "even")
+  # an odd ploidy is fine, but not more alleles than it
+  expect_match(paste(check_alleles(tr, tab)$problems$message, collapse=" "), "more alleles than ploidy.*5 > 3")
+  tab$ploidy[1:5] <- 5L
+  expect_true(check_alleles(tr, tab)$ok)
 })
 test_that("check flags table/tree mismatches, NA ploidy, outgroup, warnings, notes", {
   tr <- read_gene_trees(c(L1 = "((T1,A1),(A2,(A3,Z)));"))
@@ -121,4 +124,38 @@ test_that("plot_alleles marks polyploids with unknown ploidy", {
   expect_no_error(plot_alleles(tr, tab, "L1"))
   expect_equal(plot_alleles_legend(tr[["L1"]], tab[tab$locus == "L1", ])$legend,
                c("T", "C (ploidy unknown)", "diploid"))
+})
+
+test_that("loci without a gene tree are noted and left out", {
+  ex <- example_data()
+  chk <- check_alleles(ex$trees[1:3], ex$alleles, "O")
+  expect_true(chk$ok)
+  expect_match(chk$problems$message, "locus g4 of the allele table has no gene tree; its 12 row", all = FALSE)
+  r <- assign_homoeologs(ex$trees[1:3], ex$alleles, "O")
+  expect_setequal(r$pairings$locus, c("g1", "g2", "g3"))
+})
+
+test_that("factors, tibble-like tables and ploidies as text are accepted", {
+  ex <- example_data()
+  a <- as.data.frame(lapply(as.data.frame(ex$alleles), factor), stringsAsFactors = TRUE)
+  expect_true(check_alleles(ex$trees, a, "O")$ok)
+  expect_equal(assign_homoeologs(ex$trees, a, "O")$extra_lineages, 33)
+  b <- as.data.frame(ex$alleles); b$ploidy <- b$ploidy + 0.5
+  expect_error(check_alleles(ex$trees, b), "whole number")
+  expect_error(check_alleles(ex$trees, b[1:3]), "no column species, ploidy")
+})
+
+test_that("an accession given as outgroup is explained", {
+  ex <- example_data()
+  a <- ex$alleles; a$species[a$species == "O"] <- "Outgroupia"
+  chk <- check_alleles(ex$trees, a, "O")
+  expect_match(chk$problems$message, "this is an accession; its species is Outgroupia", all = FALSE)
+})
+
+test_that("unrooted gene trees give a warning when used as rooted", {
+  ex <- example_data()
+  u <- ex$trees; for (i in seq_along(u)) u[[i]] <- ape::unroot(u[[i]])
+  expect_warning(assign_homoeologs(u, ex$alleles, "O"), "10 of 10 gene trees are unrooted")
+  expect_no_warning(assign_homoeologs(u, ex$alleles, "O", gene_trees = "unrooted"))
+  expect_warning(compare_subgenomes(u, ex$alleles, "O", starts = 1, iterations = 0), "unrooted")
 })

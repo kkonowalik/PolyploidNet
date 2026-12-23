@@ -7,7 +7,9 @@
 check_alleles(trees, alleles, outgroup = NULL)
 }
 \arguments{
-\item{trees}{Gene trees (see \code{\link[=read_gene_trees]{read_gene_trees()}}).}
+\item{trees}{Gene trees (see \code{\link[=read_gene_trees]{read_gene_trees()}}), or several per locus
+(\code{\link[=tree_sets]{tree_sets()}}; notes on rooting and polytomies then give the number of
+trees concerned).}
 
 \item{alleles}{An \code{\link[=allele_table]{allele_table()}}.}
 
@@ -25,5 +27,6 @@ Notes (not errors) are given for unrooted gene trees and for gene
 trees with polytomies. A polytomy is an internal node with more than two
 children. For an unrooted tree the basal trichotomy is not counted; the
 root is counted only if it has more than three children. Polytomies are
-never resolved by the package.
+never resolved by the package. An odd ploidy is allowed (see
+\code{\link[=assign_homoeologs]{assign_homoeologs()}}).
 }

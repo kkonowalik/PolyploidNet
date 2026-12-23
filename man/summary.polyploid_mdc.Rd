@@ -12,9 +12,10 @@
 \item{...}{Ignored.}
 }
 \value{
-A data frame with one row per polyploid accession: number of loci,
-PhyloNet runs in step 1 and step 2, best (chosen) step 2 score, and the
-number of ties.
+A data frame with one row per polyploid: number of loci, candidates
+tried in step 1 and step 2 (0 for the search method), best score of the
+polyploid with the diploids only, number of ties, and origin (see
+\code{\link[=polyploid_origins]{polyploid_origins()}}).
 }
 \description{
 Summarise a polyploid_mdc result

@@ -1,11 +1,10 @@
 #' Partition alleles into pairs (one pair per ploidy/2 slot)
 #'
-#' Alleles are padded with `NA` up to `ploidy` slots. All perfect matchings of
-#' the slots are enumerated recursively: the first slot is paired with each
-#' later slot in turn, then the remaining slots are processed. `NA` padding is
-#' then dropped, and partitions that become identical as sets of pairs (ignoring
-#' the order of pairs and the order within a pair) are removed, keeping the
-#' first occurrence. Alleles keep their input order within each pair.
+#' All ways to split the alleles into `ploidy / 2` pairs, of which some can be
+#' incomplete or empty if there are fewer alleles than the ploidy. The first
+#' allele is paired with each later allele in turn and then with an empty
+#' place, and so on with the remaining alleles. Alleles keep their input order
+#' within each pair.
 #'
 #' @param alleles Character vector of unique allele names (at most `ploidy`).
 #' @param ploidy Even integer >= 2.
@@ -28,90 +27,58 @@ pair_partitions <- function(alleles, ploidy) {
     stop("There are more alleles than ploidy (", length(alleles), " > ",
          ploidy, ").", call. = FALSE)
   }
-  slots <- c(alleles, rep(NA_character_, ploidy - length(alleles)))
-
-  # matchings of slot indices, as lists of 2-element integer vectors
-  matchings <- function(idx) {
-    if (length(idx) == 0L) return(list(list()))
-    first <- idx[1]
+  p <- ploidy / 2
+  # pairs of the alleles `idx` with `free` empty places left
+  splits <- function(idx, free) {
+    if (!length(idx)) return(list(list()))
     out <- list()
-    for (j in seq_along(idx)[-1]) {
-      rest <- matchings(idx[-c(1L, j)])
-      for (m in rest) out[[length(out) + 1L]] <- c(list(c(first, idx[j])), m)
+    for (j in idx[-1L]) for (m in splits(setdiff(idx[-1L], j), free)) {
+      out[[length(out) + 1L]] <- c(list(alleles[c(idx[1L], j)]), m)
+    }
+    if (free > 0L) for (m in splits(idx[-1L], free - 1L)) {
+      out[[length(out) + 1L]] <- c(list(alleles[idx[1L]]), m)
     }
     out
   }
-
-  parts <- lapply(matchings(seq_len(ploidy)), function(m) {
-    lapply(m, function(p) {
-      a <- slots[p]
-      a[!is.na(a)]
-    })
+  lapply(splits(seq_along(alleles), ploidy - length(alleles)), function(x) {
+    c(x, rep(list(character(0)), p - length(x)))
   })
-
-  keys <- vapply(parts, function(part) {
-    pk <- vapply(part, function(p) paste(sort(p), collapse = "\r"), "")
-    paste(sort(pk), collapse = "\n")
-  }, "")
-  parts[!duplicated(keys)]
 }
 
-#' All permutations of 1:p, identity first, then lexicographic
+#' Permutations of 1:p, identity first, then lexicographic
+#'
+#' Row `r` of the result gives subgenome `j` the pair number `m[r, j]` of a
+#' partition. Empty pairs are all the same, so permutations that differ only
+#' in their order lead to the same assignment, and only the first of them is
+#' given.
 #'
 #' @param p Positive integer.
-#' @return Integer matrix with `factorial(p)` rows and `p` columns.
+#' @param empty Numbers of the empty pairs.
+#' @return Integer matrix with `p` columns and `factorial(p)` rows, divided by
+#'   `factorial(length(empty))`.
 #' @keywords internal
-subgenome_permutations <- function(p) {
+subgenome_permutations <- function(p, empty = integer()) {
   if (!is.numeric(p) || length(p) != 1L || is.na(p) || p < 1) {
     stop("`p` must be a positive integer.", call. = FALSE)
   }
   perms <- function(v) {
-    if (length(v) == 1L) return(matrix(v, 1L, 1L))
-    do.call(rbind, lapply(seq_along(v), function(i) {
-      cbind(v[i], perms(v[-i]))
+    if (!length(v)) return(matrix(0L, 1L, 0L))
+    first <- v[!v %in% empty[-match(TRUE, empty %in% v, nomatch = length(empty) + 1L)]]
+    do.call(rbind, lapply(first, function(x) {
+      rest <- perms(v[v != x])
+      cbind(rep(x, nrow(rest)), rest)
     }))
   }
+  empty <- sort(as.integer(empty))
   m <- perms(seq_len(p))
+  dimnames(m) <- NULL
   storage.mode(m) <- "integer"
   m
 }
 
-#' Number of step-2 combinations
-#'
-#' @param p Ploidy.
-#' @param n_loci Number of loci.
-#' @return `factorial(p)^(n_loci - 1)`.
-#' @keywords internal
-n_step2_combinations <- function(p, n_loci) {
-  factorial(p)^(n_loci - 1)
-}
-
-#' Permutation rows that give distinct assignments of pairs to subgenomes
-#'
-#' Row `r` of `perms` gives subgenome `j` the pair `part[[perms[r, j]]]`. Two
-#' rows are equivalent when every subgenome gets the same set of alleles
-#' (empty pairs are all the same, the order within a pair is irrelevant). The
-#' first row of each class is kept, so the order of `perms` is preserved.
-#'
-#' @param part A partition: list of `p` character vectors (pairs, possibly
-#'   empty), as from [pair_partitions()].
-#' @param perms Permutation matrix, as from [subgenome_permutations()].
-#' @return Integer vector of the kept row indices of `perms`.
-#' @keywords internal
-distinct_assignments <- function(part, perms = subgenome_permutations(length(part))) {
-  pk <- vapply(part, function(x) paste(sort(x), collapse = "\r"), "")
-  keys <- apply(perms, 1L, function(r) paste(pk[r], collapse = "\n"))
-  which(!duplicated(keys))
-}
-
-#' Number of distinct assignments of a partition's pairs to subgenomes
-#'
-#' `factorial(p) / factorial(e)`, where `e` is the number of empty pairs; the
-#' length of [distinct_assignments()] without enumerating the permutations.
-#'
-#' @param part A partition (list of `p` character vectors).
-#' @return A number.
-#' @keywords internal
-n_distinct_assignments <- function(part) {
-  factorial(length(part)) / factorial(sum(lengths(part) == 0L))
+# The first `most` rows of expand.grid(1:n[1], 1:n[2], ...) as a matrix.
+first_combinations <- function(n, most) {
+  k <- seq_len(min(prod(n), most)) - 1
+  before <- cumprod(c(1, n))[seq_along(n)]
+  matrix(vapply(seq_along(n), function(i) (k %/% before[i]) %% n[i] + 1, k), length(k))
 }

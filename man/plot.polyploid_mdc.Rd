@@ -4,16 +4,12 @@
 \alias{plot.polyploid_mdc}
 \title{Plot the MUL tree of a polyploid_mdc result}
 \usage{
-\method{plot}{polyploid_mdc}(
-  x,
-  main = sprintf("MUL tree (\%s extra lineages)", fmt_num(x$extra_lineages)),
-  ...
-)
+\method{plot}{polyploid_mdc}(x, main = NA, ...)
 }
 \arguments{
 \item{x}{A \code{polyploid_mdc} object.}
 
-\item{main}{Title. By default it gives the number of extra lineages;
+\item{main}{Title. By default (\code{NA}) it gives the number of extra lineages;
 \code{main = NULL} draws no title.}
 
 \item{...}{Passed to \code{\link[ape:plot.phylo]{ape::plot.phylo()}}.}
@@ -22,6 +18,6 @@
 \code{x}, invisibly.
 }
 \description{
-Pseudo-diploid tips (\verb{<accession>_<j>}) are coloured per accession;
+The subgenomes (\verb{<accession>_<j>}) are coloured per polyploid;
 diploid tips are black.
 }

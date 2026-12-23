@@ -2,17 +2,23 @@
 % Please edit documentation in R/combinatorics.R
 \name{subgenome_permutations}
 \alias{subgenome_permutations}
-\title{All permutations of 1:p, identity first, then lexicographic}
+\title{Permutations of 1:p, identity first, then lexicographic}
 \usage{
-subgenome_permutations(p)
+subgenome_permutations(p, empty = integer())
 }
 \arguments{
 \item{p}{Positive integer.}
+
+\item{empty}{Numbers of the empty pairs.}
 }
 \value{
-Integer matrix with \code{factorial(p)} rows and \code{p} columns.
+Integer matrix with \code{p} columns and \code{factorial(p)} rows, divided by
+\code{factorial(length(empty))}.
 }
 \description{
-All permutations of 1:p, identity first, then lexicographic
+Row \code{r} of the result gives subgenome \code{j} the pair number \code{m[r, j]} of a
+partition. Empty pairs are all the same, so permutations that differ only
+in their order lead to the same assignment, and only the first of them is
+given.
 }
 \keyword{internal}

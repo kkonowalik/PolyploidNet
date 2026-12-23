@@ -1,7 +1,29 @@
 # Plan: improvements for PolyploidNet after 0.2.0
 
-Date: 2026-12-15. Status: proposal for discussion. Each item becomes its own
-design and implementation plan once agreed.
+Date: 2026-12-15. Status: **done in version 0.3.0** (2026-12-23), except where
+noted. The plan is kept as it was written; what changed:
+
+- **A** (tree sets): `tree_sets()`, `read_tree_sets()`, `homoeolog_support()`
+  (replicates and consensus) and `sets = "average"` / `"best"`. With the
+  built-in engine 100 replicates take minutes on one core, not hours.
+- **B** (unrooted): `gene_trees = "unrooted"`, built-in engine only.
+- **C** (ties, label twins, jackknife): `ties = "all"`, `equal_trees`,
+  `homoeolog_support(type = "jackknife")`.
+- **D** (scalability): `method = "search"`; tested up to 22x.
+- **E** (several accessions): `pool_accessions = TRUE`.
+- **F** (network): `mul_to_network()`, `write_network()`. Polyphest's folding
+  with a tolerance was not added.
+- **G** (back-ends): **two statements below were wrong.** PhyloNet 3.8.5 with
+  `InferNetwork_MP_Allopp` can be downloaded from
+  <https://github.com/NakhlehLab/PhyloNet/releases>; only the page at Rice
+  University still has 3.8.2. It is supported by `infer_network_phylonet()`.
+  PhyNetPy does state a licence (MIT, on PyPI). It was tested (version 0.7.0):
+  with two alleles per diploid it gave a wrong network after two minutes, with
+  one allele per species and subgenome the right one in a second. It would only
+  be useful after our assignment, and is still an alpha version, so it was not
+  added. The scorer in C++ became the built-in engine.
+- **H** (odd ploidy): treated as the next even ploidy with one allele missing.
+- **I** (housekeeping): done.
 
 ## Starting point
 

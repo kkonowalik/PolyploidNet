@@ -2,20 +2,25 @@
 % Please edit documentation in R/phylonet.R
 \name{phylonet_jar}
 \alias{phylonet_jar}
-\title{Resolve the PhyloNet jar path}
+\title{Find the PhyloNet jar}
 \usage{
-phylonet_jar(jar = NULL)
+phylonet_jar(jar = NULL, need = c("any", "mdc", "network"))
 }
 \arguments{
 \item{jar}{Optional path to the jar.}
+
+\item{need}{What the jar is needed for: \code{"mdc"} (\code{engine = "phylonet"}; not
+version 3.8.5), \code{"network"} (\code{\link[=infer_network_phylonet]{infer_network_phylonet()}}; version 3.8.3 or
+later) or \code{"any"}.}
 }
 \value{
 The normalised jar path.
 }
 \description{
-Order: the argument, then \code{getOption("PolyploidNet.phylonet")}, then the
-environment variable \code{PHYLONET_JAR}. The first of these that is set is
-used: if the argument or the option points to a file that does not exist,
-that is an error (the later sources are not tried). Also checks that Java
-is on the PATH.
+Order: the argument, then \code{getOption("PolyploidNet.phylonet")} (see
+\code{\link[=set_phylonet]{set_phylonet()}}), then the environment variable \code{PHYLONET_JAR}, then the
+jars downloaded by \code{\link[=install_phylonet]{install_phylonet()}}. If one of the first three points
+to a file that does not exist, that is an error. If it is a version that
+cannot do what is needed, a suitable downloaded version is used instead, if
+there is one. Also checks that Java is on the PATH.
 }

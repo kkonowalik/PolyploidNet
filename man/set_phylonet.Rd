@@ -14,5 +14,6 @@ The normalised path, invisibly.
 }
 \description{
 Checks that the file exists and stores its path in the option
-\code{PolyploidNet.phylonet}.
+\code{PolyploidNet.phylonet}. PhyloNet is only needed for \code{engine = "phylonet"}
+and for \code{\link[=infer_network_phylonet]{infer_network_phylonet()}}.
 }

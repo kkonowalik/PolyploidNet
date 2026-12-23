@@ -1,15 +1,25 @@
 .pn_state <- new.env(parent = emptyenv())
 
-.pn_md5 <- c("24548ecd3ebeb9a51824a5176010fb16" = "3.8.2",
-             "6ba994bdaf48a953bbb6410b5967af14" = "3.5.0")
+# Known PhyloNet releases. `mdc`: usable for engine = "phylonet"; `network`:
+# has InferNetwork_MP_Allopp. Infer_ST_MDC of 3.8.5 stops with a
+# ClassCastException when the best tree is not fully resolved.
+.pn_versions <- data.frame(
+  version = c("3.8.5", "3.8.2", "3.5.0"),
+  md5 = c("e7238ffc7f760fa6296f7636c68622a6", "24548ecd3ebeb9a51824a5176010fb16",
+          "6ba994bdaf48a953bbb6410b5967af14"),
+  mdc = c(FALSE, TRUE, TRUE), network = c(TRUE, FALSE, FALSE),
+  url = c("https://github.com/NakhlehLab/PhyloNet/releases/download/3.8.5/PhyloNet.jar",
+          "https://phylogenomics.rice.edu/media/PhyloNet.jar", NA),
+  stringsAsFactors = FALSE)
 
-.pn_jar_error <- paste0("PhyloNet jar not found. Download it from ",
+.pn_jar_error <- paste0("PhyloNet jar not found. Download it with install_phylonet(), or from ",
   "https://phylogenomics.rice.edu/html/phylonet.html and call set_phylonet('<path>').")
 
 #' Set the location of the PhyloNet jar
 #'
 #' Checks that the file exists and stores its path in the option
-#' `PolyploidNet.phylonet`.
+#' `PolyploidNet.phylonet`. PhyloNet is only needed for `engine = "phylonet"`
+#' and for [infer_network_phylonet()].
 #'
 #' @param path Path to the PhyloNet jar file.
 #' @return The normalised path, invisibly.
@@ -23,31 +33,129 @@ set_phylonet <- function(path) {
   invisible(path)
 }
 
-#' Resolve the PhyloNet jar path
+#' Download PhyloNet
 #'
-#' Order: the argument, then `getOption("PolyploidNet.phylonet")`, then the
-#' environment variable `PHYLONET_JAR`. The first of these that is set is
-#' used: if the argument or the option points to a file that does not exist,
-#' that is an error (the later sources are not tried). Also checks that Java
-#' is on the PATH.
+#' Downloads a PhyloNet jar (about 40 MB) from its authors, checks it, and keeps
+#' it in the user's data folder for R packages, where PolyploidNet finds it.
+#' PhyloNet is free software (GPL >= 3) by the Nakhleh lab, Rice University,
+#' and is not part of this package; it needs Java 8 or later.
+#'
+#' Version 3.8.5 has the network method for allopolyploids
+#' ([infer_network_phylonet()]), but its `Infer_ST_MDC` stops with an error on
+#' some data sets, so `engine = "phylonet"` needs version 3.8.2. Both can be
+#' installed next to each other.
+#'
+#' @param version `"3.8.5"` or `"3.8.2"`; several are allowed.
+#' @param dir Folder for the jars. In a folder of your own, PolyploidNet finds
+#'   them only until R is closed; use [set_phylonet()] in later sessions.
+#' @return The paths of the jars, invisibly.
+#' @export
+install_phylonet <- function(version = "3.8.5", dir = phylonet_dir()) {
+  ok <- .pn_versions$version[!is.na(.pn_versions$url)]
+  if (!is.character(version) || !length(version) || !all(version %in% ok)) {
+    stop("`version` must be one of: ", paste(ok, collapse = ", "), call. = FALSE)
+  }
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  out <- vapply(version, function(v) {
+    r <- .pn_versions[.pn_versions$version == v, ]
+    file <- file.path(normalizePath(dir), paste0("PhyloNet_", v, ".jar"))
+    if (file.exists(file) && unname(tools::md5sum(file)) == r$md5) return(file)
+    tmp <- tempfile(fileext = ".jar")
+    on.exit(unlink(tmp), add = TRUE)
+    old <- options(timeout = max(600, getOption("timeout")))
+    on.exit(options(old), add = TRUE)
+    st <- tryCatch(suppressWarnings(utils::download.file(r$url, tmp, mode = "wb", quiet = TRUE)),
+                   error = function(e) conditionMessage(e))
+    if (!identical(st, 0L) || !file.exists(tmp)) {
+      stop("Could not download PhyloNet ", v, " from ", r$url, if (is.character(st)) paste0(": ", st), call. = FALSE)
+    }
+    if (unname(tools::md5sum(tmp)) != r$md5) {
+      stop("The file downloaded from ", r$url, " is not the PhyloNet ", v, " tested with this ",
+           "package (different MD5 sum), so it was not installed. Try again: the download may ",
+           "have been cut off. If a newer version has been released there, download it yourself ",
+           "and use set_phylonet().", call. = FALSE)
+    }
+    if (!file.copy(tmp, file, overwrite = TRUE)) stop("Cannot write to ", dir, call. = FALSE)
+    file
+  }, "")
+  .pn_state$dir <- dir
+  message("PhyloNet ", paste(version, collapse = " and "), " installed in ", dir)
+  invisible(unname(out))
+}
+
+phylonet_dir <- function() tools::R_user_dir("PolyploidNet", "data")
+
+# Undamaged jars downloaded by install_phylonet(), named by version.
+installed_jars <- function() {
+  f <- unlist(lapply(unique(c(.pn_state$dir, phylonet_dir())), function(d) {
+    stats::setNames(file.path(d, paste0("PhyloNet_", .pn_versions$version, ".jar")), .pn_versions$version)
+  }))
+  f <- f[file.exists(f)]
+  ok <- tools::md5sum(f) == .pn_versions$md5[match(names(f), .pn_versions$version)]
+  if (any(!ok)) {
+    warning("damaged file, not used: ", paste(f[!ok], collapse = ", "),
+            ". Run install_phylonet() again.", call. = FALSE)
+  }
+  f[ok]
+}
+
+#' Find the PhyloNet jar
+#'
+#' Order: the argument, then `getOption("PolyploidNet.phylonet")` (see
+#' [set_phylonet()]), then the environment variable `PHYLONET_JAR`, then the
+#' jars downloaded by [install_phylonet()]. If one of the first three points
+#' to a file that does not exist, that is an error. If it is a version that
+#' cannot do what is needed, a suitable downloaded version is used instead, if
+#' there is one. Also checks that Java is on the PATH.
 #'
 #' @param jar Optional path to the jar.
+#' @param need What the jar is needed for: `"mdc"` (`engine = "phylonet"`; not
+#'   version 3.8.5), `"network"` ([infer_network_phylonet()]; version 3.8.3 or
+#'   later) or `"any"`.
 #' @return The normalised jar path.
 #' @export
-phylonet_jar <- function(jar = NULL) {
-  if (is.null(jar)) jar <- getOption("PolyploidNet.phylonet")
+phylonet_jar <- function(jar = NULL, need = c("any", "mdc", "network")) {
+  need <- match.arg(need)
+  from <- "`jar`"
+  if (is.null(jar)) {
+    jar <- getOption("PolyploidNet.phylonet")
+    from <- "the option PolyploidNet.phylonet"
+  }
   if (is.null(jar)) {
     env <- Sys.getenv("PHYLONET_JAR")
     if (nzchar(env)) jar <- env
+    from <- "the environment variable PHYLONET_JAR"
   }
-  if (is.null(jar) || !is.character(jar) || length(jar) != 1L || is.na(jar) ||
-      !file.exists(jar)) {
-    stop(.pn_jar_error, call. = FALSE)
+  if (!is.null(jar) && (!is.character(jar) || length(jar) != 1L || is.na(jar) || !file.exists(jar))) {
+    stop(.pn_jar_error, " (", from, " points to a file that does not exist: ", format(jar), ")", call. = FALSE)
+  }
+  suits <- function(v) need == "any" || isTRUE(.pn_versions[[need]][match(v, .pn_versions$version)]) ||
+    v == "unknown"
+  usable <- function() {
+    f <- installed_jars()
+    f[vapply(names(f), suits, TRUE)]
+  }
+  if (is.null(jar)) {
+    jar <- usable()[1L]
+    if (is.na(jar)) stop(.pn_jar_error, call. = FALSE)
+  } else {
+    v <- phylonet_version(jar, warn = FALSE)
+    if (!suits(v)) {
+      mine <- usable()
+      if (!length(mine)) {
+        get <- if (need == "network") "3.8.5" else "3.8.2"
+        stop("PhyloNet ", v, " (", jar, ") cannot be used here: ",
+             if (need == "network") "it does not have InferNetwork_MP_Allopp" else
+               "its Infer_ST_MDC stops with an error on some data sets",
+             ". Use PhyloNet ", get, ": install_phylonet(\"", get, "\").", call. = FALSE)
+      }
+      jar <- mine[1L]
+    }
   }
   if (!nzchar(Sys.which("java"))) {
     stop("Java not found on PATH; install Java (>= 8).", call. = FALSE)
   }
-  normalizePath(jar)
+  normalizePath(unname(jar))
 }
 
 #' Identify the PhyloNet version of a jar
@@ -56,19 +164,18 @@ phylonet_jar <- function(jar = NULL) {
 #' once per session per jar.
 #'
 #' @param jar Path to the jar.
-#' @return `"3.8.2"`, `"3.5.0"` or `"unknown"`.
+#' @param warn Warn about unknown jars?
+#' @return `"3.8.5"`, `"3.8.2"`, `"3.5.0"` or `"unknown"`.
 #' @export
-phylonet_version <- function(jar) {
+phylonet_version <- function(jar, warn = TRUE) {
   md5 <- unname(tools::md5sum(jar))
-  v <- unname(.pn_md5[md5])
-  if (is.na(v)) {
-    if (is.null(.pn_state[[md5]])) {
-      .pn_state[[md5]] <- TRUE
-      warning("untested PhyloNet version (MD5 ", md5, "); continuing.", call. = FALSE)
-    }
-    return("unknown")
+  v <- .pn_versions$version[match(md5, .pn_versions$md5)]
+  if (!is.na(v)) return(v)
+  if (warn && is.null(.pn_state[[md5]])) {
+    .pn_state[[md5]] <- TRUE
+    warning("untested PhyloNet version (MD5 ", md5, "); continuing.", call. = FALSE)
   }
-  v
+  "unknown"
 }
 
 #' Build one PhyloNet MDC command
@@ -150,19 +257,23 @@ write_phylonet_nexus <- function(trees, commands, file, branch_lengths = FALSE,
 #'
 #' @param nexus_file Input file.
 #' @param jar Jar path (as returned by [phylonet_jar()]).
+#' @param timeout Seconds after which PhyloNet is stopped (0: no limit).
 #' @return Standard output as a character vector.
 #' @keywords internal
-run_phylonet <- function(nexus_file, jar) {
+run_phylonet <- function(nexus_file, jar, timeout = 0) {
   if (!file.exists(nexus_file)) {
     stop("NEXUS file not found: ", nexus_file, call. = FALSE)
   }
   errfile <- tempfile("phylonet_err")
   on.exit(unlink(errfile), add = TRUE)
   out <- suppressWarnings(system2("java", c("-jar", shQuote(jar), shQuote(nexus_file)),
-                                  stdout = TRUE, stderr = errfile))
+                                  stdout = TRUE, stderr = errfile, timeout = timeout))
   err <- if (file.exists(errfile)) readLines(errfile, warn = FALSE) else character(0)
   err <- err[!startsWith(err, "Picked up ")]
   status <- attr(out, "status")
+  if (timeout > 0 && identical(as.integer(status), 124L)) {
+    stop("PhyloNet did not finish within ", timeout, " seconds (timeout).", call. = FALSE)
+  }
   if (!is.null(status) && status != 0L) {
     stop("PhyloNet failed (exit status ", status, "):\n",
          paste(utils::head(c(err, out), 20), collapse = "\n"), call. = FALSE)
