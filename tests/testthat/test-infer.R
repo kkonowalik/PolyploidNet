@@ -188,7 +188,7 @@ test_that("the search finds the best of all trees, also with short branches", {
     expect_equal(r$models$score, c(max(score[n == 1]), max(score[n == 2])), tolerance = 1e-4)
     for (i in seq_len(nrow(r$parents))) {
       with <- vapply(all, function(a) r$parents$closest_diploids[i] %in% a$near, TRUE)
-      expect_equal(r$parents$support[i], stats::plogis(max(score[with]) - max(score[!with])), tolerance = 0.01)
+      expect_equal(r$parents$support[i], stats::plogis(max(score[with]) - max(score[!with])), tolerance = 0.03)
     }
   }
 })

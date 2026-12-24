@@ -18,9 +18,9 @@
 //   interchangeable as well;
 // * `eps`: a state is left out if it is much less probable (at the length `ref`
 //   of the branch) than another one with the same alleles that is at least as
-//   close to the root of the gene tree. `ref` has to be short: if several
-//   lineages enter a long branch it is improbable that none of them coalesces,
-//   but on a short branch this is the most probable state.
+//   close to the root of the gene tree. `ref` must not be much longer than the
+//   branch: if several lineages enter a long branch it is improbable that none of
+//   them coalesces, but on a short branch this is the most probable state.
 //
 // Branch lengths are in coalescent units (generations / 2N for diploids).
 #ifndef POLYPLOIDNET_COAL_H
@@ -143,9 +143,11 @@ struct Death {
 };
 
 struct Settings {
-  double eps, ref;           // see above; ref <= 0: half the length of every branch
+  // See above. ref = 0: half the length of every branch. ref < 0: the same in
+  // coarse steps, so that the states can be used again for other trees.
+  double eps, ref;
   size_t max_states;
-  Settings() : eps(1e-4), ref(1), max_states(3000000) {}
+  Settings() : eps(1e-4), ref(-1), max_states(3000000) {}
 };
 
 // What a fit needs from the data, whatever the size of the gene trees
@@ -520,6 +522,18 @@ class DataW : public Data {
       maxm.assign(V, 0);
       b.resize(D->trees.size());
       if (D->stored > 250e6) D->forget();             // bytes
+      const bool memory = D->set.ref != 0;
+      std::vector<double> ref(V, D->set.ref);
+      std::vector<std::string> steps(V);              // of all branches of the subtree
+      if (D->set.ref == 0) for (int v = 0; v < V; v++) ref[v] = std::max(0.02, 0.5 * std::min(T.length[v], 2.0));
+      if (D->set.ref < 0) for (int v = 0; v < V; v++) {
+        int k = 0;                                    // up to 0.1, 0.2, 0.4, 0.8, 1.6, longer
+        while (k < 5 && T.length[v] > 0.1 * (1 << k)) k++;
+        if (v == V - 1) k = 5;
+        ref[v] = 0.025 * (1 << k);                    // half the lower end of the step
+        if (T.tip[v] == -1) steps[v] = steps[T.left[v]] + steps[T.right[v]];
+        steps[v] += (char)('0' + k);
+      }
       for (size_t i = 0; i < D->trees.size(); i++) {
         const GeneTree &g = D->trees[i];
         for (size_t a = 0; a < g.npa.size(); a++) if (g.npa[a] > total) throw std::runtime_error("more alleles of the polyploid than genomes");
@@ -531,18 +545,16 @@ class DataW : public Data {
           else if (T.tip[v] == -1) for (size_t s = 0; s < g.dip.size(); s++) here[v][s] = here[T.left[v]][s] | here[T.right[v]][s];
           int need = 0;                                               // the other sources have no room for more
           for (size_t a = 0; a < g.npa.size(); a++) need += std::max(0, g.npa[a] - (total - capin[v]));
-          const bool local = D->set.ref <= 0;                         // then the states depend on the lengths
           std::string id;
-          if (!local) {
-            id = T.name[v] + "/" + std::to_string(need);
+          if (memory) {
+            id = T.name[v] + "/" + std::to_string(need) + "/" + steps[v];
             typename std::unordered_map<std::string, BranchPtr>::iterator f = D->memo[i].find(id);
             if (f != D->memo[i].end()) b[i][v] = f->second;
           }
           if (!b[i][v]) {
-            const double ref = local ? std::max(0.02, 0.5 * std::min(T.length[v], 2.0)) : D->set.ref;
             b[i][v] = D->build(g, T.tip[v], T.tip[v] <= -2 ? cap[-2 - T.tip[v]] : 0, need,
-                               T.tip[v] == -1 ? b[i][T.left[v]].get() : 0, T.tip[v] == -1 ? b[i][T.right[v]].get() : 0, here[v], ref);
-            if (!local) { D->memo[i][id] = b[i][v]; D->stored += b[i][v]->bytes(); }
+                               T.tip[v] == -1 ? b[i][T.left[v]].get() : 0, T.tip[v] == -1 ? b[i][T.right[v]].get() : 0, here[v], ref[v]);
+            if (memory) { D->memo[i][id] = b[i][v]; D->stored += b[i][v]->bytes(); }
           }
           maxm[v] = std::max(maxm[v], b[i][v]->maxm);
         }

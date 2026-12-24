@@ -112,7 +112,7 @@ class Search {
   std::unordered_map<std::string, Fit> fitted;
   std::unordered_map<std::string, double> screened;
   long evals;
-  Search(Data &d, const Options &o) : D(d), O(o), evals(0) {}
+  Search(Data &d, const Options &o) : D(d), O(o), evals(0), without(0) {}
 
   Fit fit(const Tree &T, int maxit) {
     const Flat f(T);
@@ -123,15 +123,27 @@ class Search {
     std::vector<double> x(n), lo(n, 1e-6), hi(n, O.longest);
     std::vector<int> bound(n, 2);
     for (int i = 0; i < n; i++) x[i] = std::min(std::max(o.t[m->free[i]], 0.02), O.longest);
-    double F = 0;
-    if (n && maxit > 0) {
-      int fail = 0, fc = 0, gc = 0;
-      char msg[61];
-      lbfgsb(n, 5, x.data(), lo.data(), hi.data(), bound.data(), &F, objective, gradient, &fail, &o, 1e8, O.tol, &fc, &gc, maxit, msg, 0, 10);
-    }
-    for (int i = 0; i < n; i++) o.t[m->free[i]] = x[i];
     Fit r;
-    r.loglik = m->eval(o.t, &r.locus, 0);
+    for (int round = 0; ; round++) {
+      double F = 0;
+      if (n && maxit > 0) {
+        int fail = 0, fc = 0, gc = 0;
+        char msg[61];
+        lbfgsb(n, 5, x.data(), lo.data(), hi.data(), bound.data(), &F, objective, gradient, &fail, &o, 1e8, O.tol, &fc, &gc, maxit, msg, 0, 10);
+      }
+      for (int i = 0; i < n; i++) o.t[m->free[i]] = x[i];
+      r.loglik = m->eval(o.t, &r.locus, 0);
+      if (!n || maxit < 1 || D.set.ref > 0 || round == 3) break;
+      // which states matter depends on the lengths, so once more with the new ones
+      Flat g(f);
+      g.length = o.t;
+      std::unique_ptr<Compiled> again = D.compile(g, capacity(T, O.per));
+      const double old = r.loglik;
+      r.loglik = again->eval(o.t, &r.locus, 0);
+      m.swap(again);
+      o.m = m.get();
+      if (std::fabs(r.loglik - old) < 0.01) break;
+    }
     r.score = r.loglik;
     for (int i = 0; i < n; i++) r.score -= O.prior * x[i];
     r.tree = T;
@@ -142,14 +154,19 @@ class Search {
     evals += o.evals;
     return r;
   }
-  // The likelihood can have several maxima, so this starts from other lengths, too.
-  Fit fit_again(const Tree &T) {
+  // The likelihood can have several maxima, so this starts from other lengths,
+  // too. `quick` looks where they lead to.
+  Fit fit_again(const Tree &T, Search &quick) {
     Fit best = fit(T, 60);
     const double start[] = {0.3, 2};
     for (int j = 0; j < 2; j++) {
       check_interrupt();
       Tree N = T;
       for (size_t i = 0; i < N.v.size(); i++) N.v[i].length = start[j];
+      N = quick.fit(N, 60).tree;
+      double change = 0;
+      for (size_t i = 0; i < N.v.size(); i++) if (best.known[i]) change = std::max(change, std::fabs(N.v[i].length - best.tree.v[i].length));
+      if (change < 0.02) continue;
       const Fit f = fit(N, 60);
       if (f.score > best.score + 1e-3) best = f;
     }
@@ -222,10 +239,15 @@ class Search {
     }
     return only(out, parents);
   }
-  static std::vector<Tree> only(const std::vector<Tree> &x, int parents) {
-    if (parents < 1) return x;
+  static bool has(const Tree &T, const Diploids &d) {
+    const std::vector<Diploids> c = closest(T);
+    return std::find(c.begin(), c.end(), d) != c.end();
+  }
+  const Diploids *without;                                         // only trees without this parent
+  std::vector<Tree> only(const std::vector<Tree> &x, int parents) const {
+    if (parents < 1 && !without) return x;
     std::vector<Tree> o;
-    for (size_t i = 0; i < x.size(); i++) if (count_parents(x[i]) == parents) o.push_back(x[i]);
+    for (size_t i = 0; i < x.size(); i++) if ((parents < 1 || count_parents(x[i]) == parents) && !(without && has(x[i], *without))) o.push_back(x[i]);
     return o;
   }
   Fit climb(Fit f, int parents) {
@@ -312,6 +334,26 @@ class Search {
     for (size_t i = 0; i < r.size(); i++) t.push_back(r[i] ? r[i]->tree : Tree());
     return t;
   }
+  // The best trees tried so far that do not have this parent.
+  std::vector<Tree> best_without(const Diploids &parent, size_t n) const {
+    std::vector<std::pair<double, std::string>> q;
+    for (std::unordered_map<std::string, Fit>::const_iterator f = fitted.begin(); f != fitted.end(); ++f) if (!has(f->second.tree, parent)) q.push_back(std::make_pair(-f->second.score, f->first));
+    std::sort(q.begin(), q.end());
+    std::vector<Tree> t;
+    for (size_t i = 0; i < q.size() && i < n; i++) t.push_back(fitted.find(q[i].second)->second.tree);
+    return t;
+  }
+  // The best tree without a parent, starting from the given trees.
+  Fit rival(const std::vector<Tree> &start, const Diploids &parent) {
+    without = &parent;
+    Fit f;
+    f.score = -1e300;
+    const std::vector<Tree> n = best_of(only(start, 0), O.top);
+    for (size_t i = 0; i < n.size(); i++) { const Fit &x = remember(n[i]); if (x.score > f.score) f = x; }
+    if (f.score > -1e299) f = climb(f, 0);
+    without = 0;
+    return f;
+  }
   double score(int parents) const {
     double x = -1e300;
     for (std::map<Class, std::vector<Fit>>::const_iterator f = best.begin(); f != best.end(); ++f) if (f->first.first == parents && !f->second.empty()) x = std::max(x, f->second[0].score);
@@ -319,11 +361,14 @@ class Search {
   }
   // Up to `most` parents; one more only if the last one gained more than `stop`.
   // One parent can be split in two sources (genomes that separated long ago).
+  bool extend(int p, const Tree &diploids, int genomes) {          // with p parents
+    for (int k = p; k <= std::min(genomes, p + 1); k++) improve(Class(p, k), starts(Class(p, k), diploids, genomes));
+    return score(p) > -1e299;
+  }
   int run(const Tree &diploids, int genomes, int most, double stop) {
     int top = 0;
     for (int p = 1; p <= most; p++) {
-      for (int k = p; k <= std::min(genomes, p + 1); k++) improve(Class(p, k), starts(Class(p, k), diploids, genomes));
-      if (score(p) < -1e299) break;
+      if (!extend(p, diploids, genomes)) break;
       top = p;
       if (p > 1 && !(score(p) > score(p - 1) + stop)) break;
     }
@@ -429,8 +474,8 @@ Fit polish(const std::vector<RawTree> &t, int ndip, const Settings &s, const Opt
   fine.eps = std::min(1e-5, s.eps / 10); fine.ref = 0; fine.max_states = 4 * s.max_states;
   std::unique_ptr<Data> D = make_data(t, ndip, fine);
   Search S(*D, o);
-  for (int i = 0; i < 4; i++) { check_interrupt(); const Fit g = S.fit(f.tree, 60); const bool done = i && std::fabs(g.score - f.score) < 0.01; f = g; if (done) break; }
-  return f;
+  check_interrupt();
+  return S.fit(f.tree, 60);
 }
 
 }  // namespace
@@ -451,41 +496,89 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
     const std::vector<RawTree> t = read_trees(trees, Rf_asInteger(ndip));
     const int nd = Rf_asInteger(ndip), genomes = Rf_asInteger(genomes_), most = std::min(genomes, Rf_asInteger(most_));
     std::vector<Fit> out;
-    {
-      std::unique_ptr<Data> D = make_data(t, nd, s);
-      Search S(*D, o);
-      Tree T0 = read_tree(start, nd);
-      if (most < 1) out.push_back(polish(t, nd, s, o, S.climb(S.remember(T0), 0)));
-      else {
-        const int top = S.run(T0, genomes, most, Rf_asReal(stop_));
-        std::vector<std::vector<Fit>> close(top + 1);              // nearly as good as the best of the class
-        for (int p = 1; p <= top; p++) for (int k = p; k <= p + 1; k++) {
-          const std::vector<Fit> &f = S.best[std::make_pair(p, k)];
-          for (size_t i = 0; i < f.size() && f[i].score > S.score(p) - 10; i++) { close[p].push_back(f[i]); close[p].back().rival = S.rivals(f[i].tree); }
-        }
-        S.fitted.clear();
-        std::unordered_map<std::string, Fit> done;
-        const auto polished = [&](const Tree &T) -> const Fit & {
-          const std::string key = Flat(T).name.back();
-          const std::unordered_map<std::string, Fit>::iterator f = done.find(key);
-          if (f != done.end()) return f->second;
-          return done[key] = polish(t, nd, s, o, S.fit_again(T));
-        };
+    // Two searches: a quick one that leaves out too many states if branches are
+    // short, so it can miss the best tree, and an exact one that starts from its
+    // trees. The exact one takes long for a number of parents that does not fit
+    // at all, so it is only used for those that are not much worse than the best.
+    Settings rough = s;
+    rough.ref = 1;
+    const std::unique_ptr<Data> Dq = make_data(t, nd, rough), De = make_data(t, nd, s);
+    Search quick(*Dq, o), exact(*De, o);
+    const Tree T0 = read_tree(start, nd);
+    if (most < 1) out.push_back(polish(t, nd, s, o, quick.climb(quick.remember(T0), 0)));
+    else {
+      const double stop = Rf_asReal(stop_), near = 12;
+      typedef Search::Class Class;
+      std::vector<char> searched(most + 2, 0);
+      std::vector<double> score(most + 2, -1e300);
+      int top = quick.run(T0, genomes, most, stop);
+      for (;;) {
+        double most_likely = -1e300;
         for (int p = 1; p <= top; p++) {
-          Fit b;
-          std::vector<Tree> rival;
-          bool have = false;
-          for (size_t i = 0; i < close[p].size(); i++) {
-            const Fit &x = polished(close[p][i].tree);
-            if (!have || x.score > b.score + 1e-6) { b = x; rival = close[p][i].rival; }
-            have = true;
+          if (score[p] < -1e299) for (int k = p; k <= p + 1; k++) {
+            const std::vector<Fit> &f = quick.best[Class(p, k)];
+            if (!f.empty()) score[p] = std::max(score[p], exact.remember(f[0].tree).score);
           }
-          for (size_t k = 0; k < rival.size() / 2; k++) {
-            const double with = rival[2 * k].v.empty() ? b.score : std::max(b.score, polished(rival[2 * k]).score);
-            b.lead.push_back(rival[2 * k + 1].v.empty() ? 1e300 : with - polished(rival[2 * k + 1]).score);
-          }
-          out.push_back(b);
+          most_likely = std::max(most_likely, score[p]);
         }
+        for (int p = 1; p <= top; p++) if (!searched[p] && score[p] > most_likely - near) {
+          for (int k = p; k <= p + 1; k++) {
+            std::vector<Tree> n;
+            const std::vector<Fit> &f = quick.best[Class(p, k)];
+            for (size_t i = 0; i < f.size(); i++) n.push_back(f[i].tree);
+            exact.improve(Class(p, k), n);
+          }
+          score[p] = std::max(score[p], exact.score(p));
+          searched[p] = 1;
+        }
+        // the quick search may have stopped too early
+        if (top == most || (top > 1 && !(score[top] > score[top - 1] + stop)) || !quick.extend(top + 1, T0, genomes)) break;
+        top++;
+      }
+      std::unordered_map<std::string, Fit> done;
+      const auto polished = [&](const Tree &T) -> const Fit & {
+        const std::string key = Flat(T).name.back();
+        const std::unordered_map<std::string, Fit>::iterator f = done.find(key);
+        if (f != done.end()) return f->second;
+        return done[key] = polish(t, nd, s, o, exact.fit_again(T, quick));
+      };
+      int best = 0;
+      for (int p = 1; p <= top; p++) {
+        Fit b;
+        b.score = -1e300;
+        for (int k = p; k <= p + 1; k++) {
+          const std::vector<Fit> &f = searched[p] ? exact.best[Class(p, k)] : quick.best[Class(p, k)];
+          for (size_t i = 0; i < f.size() && (searched[p] ? f[i].score > score[p] - 3 : i < 1); i++) {
+            const Fit x = searched[p] ? polished(f[i].tree) : exact.remember(f[i].tree);
+            if (x.score > b.score + 1e-6) b = x;
+          }
+        }
+        out.push_back(b);
+        if (b.score > out[best].score) best = p - 1;
+      }
+      // support for the parents of the best tree
+      Fit &b = out[best];
+      const std::vector<Diploids> own = closest(b.tree);
+      const std::vector<Tree> re = exact.rivals(b.tree), rq = quick.rivals(b.tree);
+      for (size_t k = 0; k < own.size(); k++) {
+        double x[2] = {b.score, -1e300};
+        for (int j = 0; j < 2; j++) { const Tree &T = (j ? rq : re)[2 * k]; if (!T.v.empty()) x[0] = std::max(x[0], polished(T).score); }
+        std::vector<Tree> n = quick.neighbours(b.tree, 0);
+        if (!re[2 * k + 1].v.empty()) n.push_back(re[2 * k + 1]);
+        if (!rq[2 * k + 1].v.empty()) n.push_back(rq[2 * k + 1]);
+        const Fit q = quick.rival(n, own[k]);
+        if (q.score > -1e299) {
+          n.assign(1, q.tree);
+          if (!re[2 * k + 1].v.empty()) n.push_back(re[2 * k + 1]);
+          Fit e = exact.remember(q.tree);
+          if (n.size() > 1) { const Fit &x2 = exact.remember(n[1]); if (x2.score > e.score) e = x2; }
+          if (e.score > x[0] - near) {                             // otherwise it is clear enough
+            exact.rival(n, own[k]);
+            n = exact.best_without(own[k], 8);
+          } else n.assign(1, e.tree);
+          for (size_t i = 0; i < n.size(); i++) x[1] = std::max(x[1], polished(n[i]).score);
+        }
+        b.lead.push_back(x[0] - x[1]);
       }
     }
     REPROTECT(ans = Rf_allocVector(VECSXP, out.size()), ipx);

@@ -353,7 +353,7 @@ phylo_to_coal <- function(tr, tips) {
 # outgroups can change places; a single one stays at the root.
 coal_control <- function(d, thorough = FALSE) {
   og <- if (length(d$outgroup) == 1L) d$outgroup - 1L else -1L
-  c(eps = 1e-4, ref = 0.1, prior = 0.05, longest = 8, per = d$sequences, outgroup = og,
+  c(eps = 1e-4, ref = -1, prior = 0.05, longest = 8, per = d$sequences, outgroup = og,
     top = if (thorough) 30 else 8, keep = if (thorough) 8 else 3, move = 1, max_states = 2e6)
 }
 
