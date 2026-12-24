@@ -45,6 +45,14 @@ kept.
 substitution a tiny length (1e-6 in IQ-TREE) instead of zero. \code{length = 1e-5} removes those. Use a value far below one substitution per sequence (1
 divided by the number of sites).
 
+\strong{Which threshold?} In simulations with trees estimated from short
+sequences, removing the branches without length was the most useful step: it
+raised the proportion of completely right MUL trees from 60\% to 77\% (200
+sites, five loci). Removing branches with less than 50\% support as well made
+no difference, a threshold of 70\% was slightly worse, and with 95\% most of
+the information was lost. Weak branches still count when many loci are
+combined.
+
 \strong{Roots}: collapse \emph{after} \code{\link[=root_gene_trees]{root_gene_trees()}}. The two branches at the
 root of a tree are one branch of the unrooted tree. They count as one, their
 lengths are added, and a support value on one side holds for both. (Trees

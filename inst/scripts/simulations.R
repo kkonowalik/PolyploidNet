@@ -5,6 +5,7 @@
 #                                      al. (2017), 25 replicates per setting
 #   Rscript simulations.R ploidy 10    4x to 22x, 10 replicates each
 #   Rscript simulations.R auto 100     auto- against allotetraploids
+#   Rscript simulations.R sampling 100 the same with 1 or 2 sequences per genome
 #   Rscript simulations.R parents 50   polyploids as parents of polyploids
 #
 # An optional third argument is the number of processor cores.
@@ -150,6 +151,27 @@ if (part == "auto") {
   })
   a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
   cat("Proportion of data sets called allopolyploid\n")
+  print(cbind(d, round(a[-1], 2)))
+}
+
+# How much a second subgenome saves by chance depends on the number of sequences
+# per genome, in the polyploid (`poly`) and in the diploids (`dip`).
+if (part == "sampling") {
+  d <- expand.grid(origin = c("auto", "allo"), split = c(0.5, 1), loci = c(5, 10, 20), dip = 1:2, poly = 1:2, stringsAsFactors = FALSE)
+  jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
+  m <- run(seq_len(nrow(jobs)), function(j) {
+    x <- d[jobs$i[j], ]
+    set.seed(j)
+    s <- if (x$origin == "auto") "((((A:0.3,(T_1:0.15,T_2:0.15):0.15):0.7,B:1):1,C:2):2,O:4);" else
+      "((((A:0.3,T_1:0.3):0.7,(B:0.3,T_2:0.3):0.7):1,C:2):2,O:4);"
+    st <- ape::read.tree(text = s)
+    st$edge.length <- st$edge.length * x$split
+    g <- simulate_gene_trees(st, x$loci, alleles = c(A = x$dip, B = x$dip, C = x$dip, O = x$dip, T_1 = x$poly, T_2 = x$poly))
+    k <- compare_subgenomes(g, table_for(g, 4L), "O", starts = 4, iterations = 5)
+    c(saved = k$saved[2], over_2 = k$saved[2] > 2, over_loci = k$saved[2] > x$loci, over_by_chance = k$saved[2] > k$by_chance[2])
+  })
+  a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
+  cat("Mean number of extra lineages saved, and proportion of data sets above each limit\n")
   print(cbind(d, round(a[-1], 2)))
 }
 

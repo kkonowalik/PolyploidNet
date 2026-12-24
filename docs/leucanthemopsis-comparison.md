@@ -26,11 +26,12 @@ All values are for the same rooted gene trees, so they can be compared.
    like allopolyploids.** This is the bias described in
    [validation.md](validation.md), section 4.
 3. **How many parents do the data support?** Extra lineages saved by one more
-   subgenome (`compare_subgenomes()`):
+   subgenome (`compare_subgenomes()`). About 4 can be saved by chance, one
+   per locus with more than one allele:
 
    | Polyploid | second subgenome | third subgenome | supported |
    |---|---|---|---|
-   | LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 5 | -1 | 2 parents |
+   | LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 5 | -1 | 2 parents, only just |
    | LPS189 (*L. longipectinata*, 6x) | 7 | -2 | 2 parents |
    | LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 1 | | 1 parent |
    | LPS119_7 (*L. alpina*, 4x) | 2 | | 1 parent |

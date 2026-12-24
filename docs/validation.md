@@ -1,9 +1,11 @@
-# How well does it work? Checks and simulations for PolyploidNet 0.3.0
+# How well does it work? Checks and simulations for PolyploidNet 0.4.0
 
-Sections 2 to 5 can be repeated with `inst/scripts/simulations.R`, and most
-checks of section 1 are package tests (`tests/testthat`). The comparison of
-3,284 PhyloNet trees and the times were done once and have no script. Simulated
-gene trees are true trees without estimation error, so real data will do worse.
+Sections 2 to 5 can be repeated with `inst/scripts/simulations.R`, section 6
+with `inst/scripts/estimated-trees.R`, and most checks of section 1 are package
+tests (`tests/testthat`). The comparison of 3,284 PhyloNet trees and the times
+were done once and have no script. The gene trees of sections 2 to 5 are true
+trees without estimation error, so real data will do worse; section 6 shows how
+much. Other programs are compared in [tool-comparison.md](tool-comparison.md).
 
 ## 1. The built-in engine against PhyloNet
 
@@ -110,6 +112,34 @@ different subgenomes, which then attach to different relatives. This holds for
 the published method as well. Use `compare_subgenomes()` before you call a
 polyploid an allopolyploid.
 
+**The limit of 2 holds only for two sequences per genome**, as in the table
+above. The following simulation (100 data sets per line; median number of extra
+lineages saved by a second subgenome) varies the number of sequences:
+
+| Sequences per genome | Split | Loci | auto: median | auto: > 2 | auto: > 1 per locus | allo: median | allo: > 2 | allo: > 1 per locus |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.5 | 5 | 2 | 0.46 | 0.03 | 5 | 0.98 | 0.32 |
+| 1 | 0.5 | 10 | 4 | 0.65 | 0.02 | 10 | 1.00 | 0.34 |
+| 1 | 0.5 | 20 | 6 | 0.89 | 0.00 | 20 | 1.00 | 0.38 |
+| 1 | 1 | 5 | 2 | 0.43 | 0.01 | 6 | 0.99 | 0.67 |
+| 1 | 1 | 10 | 3 | 0.69 | 0.01 | 13 | 1.00 | 0.92 |
+| 1 | 1 | 20 | 7 | 0.97 | 0.00 | 26 | 1.00 | 0.98 |
+| 2 | 0.5 | 5 | -1 | 0.04 | 0.00 | 5 | 0.78 | 0.40 |
+| 2 | 0.5 | 10 | -3 | 0.05 | 0.00 | 10 | 0.98 | 0.45 |
+| 2 | 0.5 | 20 | -7 | 0.03 | 0.00 | 21 | 1.00 | 0.55 |
+| 2 | 1 | 5 | -2 | 0.02 | 0.00 | 7 | 0.96 | 0.73 |
+| 2 | 1 | 10 | -5 | 0.02 | 0.00 | 15 | 1.00 | 0.96 |
+| 2 | 1 | 20 | -9 | 0.02 | 0.00 | 31 | 1.00 | 0.98 |
+
+(Sequences per genome of the tetraploid. The diploid species always have two;
+with only one, up to 35% of the autotetraploids saved more than one per
+locus.) With a single sequence per genome, the two copies of an autotetraploid
+can be swapped freely at every locus, and that alone saves up to about one
+extra lineage per locus. With two, sequences of the same genome have to stay
+together. Since version 0.4.0 `compare_subgenomes()` shows the limit that fits
+the data in the column `by_chance`. Two sequences per genome, and of the
+diploid species, make the answer much clearer.
+
 ## 5. Polyploids as parents of polyploids
 
 T is a tetraploid from the diploids A and B. Three other polyploids come from
@@ -151,3 +181,103 @@ data. If A and B (or close relatives) are extinct or were not sampled, two
 polyploids that arose independently from them have the same gene trees as a
 parent and its descendant, and no analysis of gene trees can separate them.
 The same holds for the true parent and a close relative with the same genomes.
+
+## 6. Gene trees estimated from sequences
+
+Real gene trees are estimates. Here sequences were simulated along the gene
+trees, trees were estimated from them, and the analysis was repeated with every
+kind of tree.
+
+- **Data:** 260 data sets of 10 loci. Allotetraploid, autotetraploid and
+  allohexaploid with 200, 500 or 1500 bp per locus, and an allo- and an
+  autotetraploid with closer relatives (200 and 500 bp); 20 data sets each. Four
+  or five diploid species and an outgroup, two sequences per genome.
+- **Sequences:** HKY model, 0.005 substitutions per site in one coalescent
+  unit, which gives on average 33, 81 and 264 variable sites per locus.
+- **Trees:** maximum likelihood with 1000 ultrafast bootstrap trees (IQ-TREE
+  2), MrBayes (2 runs, 200,000 generations; the runs agreed in all cases), and
+  all equally parsimonious trees found by a parsimony ratchet (phangorn).
+
+**Wrong branches.** Number of internal branches per gene tree that are not in
+the true tree, and of true branches that are missing:
+
+| Gene trees | wrong, 200 bp | 500 bp | 1500 bp | missing, 200 bp | 500 bp | 1500 bp |
+|---|---|---|---|---|---|---|
+| Maximum likelihood (ML) | 3.73 | 1.73 | 0.48 | 3.73 | 1.73 | 0.48 |
+| ML, zero-length branches removed | 0.29 | 0.21 | 0.14 | 4.79 | 2.34 | 0.63 |
+| ML, also support < 70% removed | 0.11 | 0.09 | 0.05 | 5.38 | 2.97 | 0.97 |
+| ML, also support < 95% removed | 0.00 | 0.00 | 0.00 | 9.49 | 6.64 | 2.35 |
+| MrBayes consensus | 0.23 | 0.19 | 0.12 | 4.81 | 2.35 | 0.65 |
+| One parsimony tree | 3.43 | 1.62 | 0.44 | 3.43 | 1.62 | 0.44 |
+
+Most wrong branches of ML trees have no length: no character supports them,
+and the program resolved the node in any order.
+
+**Allopolyploids.** Proportion of data sets with the whole MUL tree right (60
+per column; differences below about 0.1 can be chance):
+
+| Gene trees | 200 bp, 5 loci | 200 bp, 10 loci | 500 bp, 5 loci | 500 bp, 10 loci |
+|---|---|---|---|---|
+| True gene trees | 0.87 | 0.97 | 0.87 | 0.97 |
+| ML | 0.60 | 0.83 | 0.80 | 0.97 |
+| **ML, zero-length branches removed** | **0.77** | **0.95** | **0.90** | **1.00** |
+| ... and support < 50% | 0.75 | 0.95 | 0.92 | 1.00 |
+| ... and support < 70% | 0.67 | 0.95 | 0.90 | 1.00 |
+| ... and support < 95% | 0.13 | 0.32 | 0.53 | 0.78 |
+| 100 bootstrap trees per locus | 0.68 | 0.93 | 0.90 | 1.00 |
+| ... zero-length branches removed | 0.75 | 0.95 | 0.90 | 1.00 |
+| **MrBayes consensus** | **0.78** | **0.98** | **0.92** | **1.00** |
+| ... only branches with 0.95 or more | 0.58 | 0.93 | 0.90 | 0.98 |
+| 100 trees of the MrBayes sample | 0.72 | 0.95 | 0.85 | 0.97 |
+| One parsimony tree | 0.62 | 0.87 | 0.80 | 0.95 |
+| All parsimony trees | 0.68 | 0.87 | 0.82 | 0.98 |
+| ... zero-length branches removed | 0.78 | 0.95 | 0.92 | 0.98 |
+| Strict consensus of these | 0.73 | 0.92 | 0.85 | 1.00 |
+
+With 1500 bp all kinds of trees gave practically the same result as the true
+trees.
+
+**Autopolyploids.** Proportion of data sets called allopolyploid (40 per
+column) by the MUL tree, and by the MUL tree *and* a saving of more than 2 extra
+lineages in `compare_subgenomes()` (the limit for two sequences per genome):
+
+| Gene trees | 200 bp, 5 loci | 200 bp, 10 loci | 500 bp, 5 loci | 500 bp, 10 loci |
+|---|---|---|---|---|
+| True gene trees | 0.12 / 0.00 | 0.05 / 0.00 | 0.12 / 0.00 | 0.05 / 0.00 |
+| ML | 0.57 / 0.12 | 0.55 / 0.17 | 0.28 / 0.05 | 0.10 / 0.00 |
+| ML, zero-length branches removed | 0.17 / 0.03 | 0.15 / 0.05 | 0.23 / 0.03 | 0.12 / 0.00 |
+| MrBayes consensus | 0.17 / 0.03 | 0.12 / 0.05 | 0.25 / 0.05 | 0.12 / 0.00 |
+| 100 trees of the MrBayes sample | 0.33 / 0.00 | 0.33 / 0.00 | 0.20 / 0.00 | 0.10 / 0.00 |
+| All parsimony trees, zero-length branches removed | 0.25 / 0.03 | 0.17 / 0.05 | 0.23 / 0.00 | 0.07 / 0.03 |
+
+All allotetraploids were still recognised with both criteria, except when
+branches below 95% support were removed.
+
+**Support values.** `homoeolog_support()` with 50 replicates, for all data sets
+with 200 and 500 bp. How often was the parent (the closest diploid) of a
+subgenome right, if it had this support?
+
+| Support | bootstrap of the loci | loci and MrBayes sample (`type = "both"`) |
+|---|---|---|
+| below 0.5 | 0.61 (28 subgenomes) | 0.60 (70) |
+| 0.5 to 0.7 | 0.78 (100) | 0.86 (161) |
+| 0.7 to 0.9 | 0.95 (193) | 0.99 (253) |
+| 0.9 or more | 1.00 (559) | 1.00 (396) |
+
+**What to do.**
+
+- **MrBayes consensus trees**, as in the 2017 study, can be used as they are.
+- **Maximum likelihood, bootstrap and parsimony trees:** first remove the
+  branches without length, `collapse_branches(trees, length = 1e-5)`.
+- **Do not remove everything that is not well supported.** The method adds up
+  weak signal from many loci. Up to about 50% it does no harm, at 95% most of
+  the information is lost.
+- **More loci help more than anything else**: ten loci of 200 bp were better
+  than five of 500 bp.
+- **Tree samples** did not give better trees than one consensus tree per locus.
+  Their benefit is that the support values include the uncertainty of the gene
+  trees.
+
+Limits: 20 data sets per setting, the same substitution model for simulation
+and inference, no rate variation, no recombination, no missing alleles. Real
+data are harder.

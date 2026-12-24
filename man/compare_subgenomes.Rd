@@ -30,7 +30,8 @@ but at most ploidy / 2.}
 \value{
 A data frame of class \code{subgenome_comparison}: \code{polyploid},
 \code{subgenomes}, \code{extra_lineages}, \code{saved} (compared with one subgenome
-less), and \code{parents} (from \code{\link[=polyploid_origins]{polyploid_origins()}}).
+less), \code{by_chance} (what that can save without another parent, see
+below), and \code{parents} (from \code{\link[=polyploid_origins]{polyploid_origins()}}).
 }
 \description{
 Analyses every polyploid (with the diploids only) with 1, 2, 3, ...
@@ -42,15 +43,8 @@ saves many extra lineages, the polyploid needs a second parent
 \details{
 This is a useful check of every result, because the best assignment into a
 fixed number of subgenomes also tends to pull the genomes of an
-autopolyploid apart when its relatives diverged recently. In simulations
-with 10 loci, the MUL tree alone suggested two parents for 79\% of the
-autotetraploids when the two closest diploids had split 0.25 coalescent
-units ago, for 28\% at 0.5 and 2\% at 1 unit. Asking for a saving of more than
-2 extra lineages reduced this to 22\%, 8\% and 1\%, and still recognised 82\%,
-95\% and 100\% of the allotetraploids (\code{inst/scripts/simulations.R}). This
-limit is a rule of thumb, not a test: it depends on the number of loci and
-alleles. \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} can be used to examine it for a data set
-like yours.
+autopolyploid apart when its relatives diverged recently. The MUL tree then
+shows two parents although there was only one.
 
 For high polyploids, the number of subgenomes after which there is little
 further saving, or after which a further subgenome only goes to a parent
@@ -59,6 +53,31 @@ number of different parents. It can be given to \code{\link[=assign_homoeologs]{
 \code{subgenomes}. More subgenomes can also need more extra lineages, because each
 of them is one more tip that the gene trees have to fit.
 }
+\section{How much is a lot?}{
+
+Another subgenome can save extra lineages without another parent, because
+the alleles of every locus are arranged so that they fit best. The column
+\code{by_chance} says how much this is, roughly:
+\itemize{
+\item \strong{about one per locus} (loci with at least two alleles of the
+polyploid) in general, and
+\item \strong{2}, if the polyploid has all its subgenomes (ploidy / 2) and about two
+sequences for each of them, for example four sequences of a tetraploid.
+Alleles of the same genome then have to stay together, which leaves less
+to chance.
+}
+
+More than that is evidence for another parent; less is not evidence
+against it. In simulated tetraploids whose closest diploids had split 0.5 or
+1 coalescent units ago, 5 to 20 loci and two sequences per diploid species,
+0-5\% of the autotetraploids were above the limit. With one sequence per
+genome, a limit of 2 would have been wrong for 43-97\% of them.
+\strong{Two sequences per genome are much better than one}: they recognise
+closely related parents more often (\code{docs/validation.md}, section 4). The
+limits are rules of thumb, not a test; \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} can be used to
+examine them for a data set like yours.
+}
+
 \examples{
 ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),

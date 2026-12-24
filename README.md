@@ -71,6 +71,7 @@ allele_table_template(trees, accessions = c("Acc1", "Acc2", "Poly1"),
 tab <- read_allele_table("alleles.csv")
 # `outgroup` is the name in the column `species`
 trees <- root_gene_trees(trees, tab, outgroup = "Species1")
+trees <- collapse_branches(trees, length = 1e-5)   # for maximum likelihood trees
 check_alleles(trees, tab, outgroup = "Species1")   # fix any errors reported
 res <- assign_homoeologs(trees, tab, outgroup = "Species1")
 ```
@@ -90,12 +91,22 @@ res <- assign_homoeologs(trees, tab, outgroup = "Species1")
   `assign_homoeologs(..., gene_trees = "unrooted")`, which ignores the roots.
 - **Polytomies** are kept and never resolved at random: each one counts as
   its best resolution for the species tree.
+- **Branches without support**: maximum likelihood programs and bootstrap
+  trees resolve every node, even if no character supports it. Such branches
+  have (almost) no length, and their order is arbitrary. Remove them with
+  `collapse_branches(trees, length = 1e-5)`; with short sequences this made
+  the biggest difference in our
+  [simulations](docs/validation.md#6-gene-trees-estimated-from-sequences).
+  Consensus trees of MrBayes do not have them. Do not collapse much more:
+  `support = 50` does no harm, but without all branches below 95% most of the
+  information is gone.
 
 ## Several gene trees per locus
 
 Gene trees are estimates. Instead of one tree per locus you can use a sample
 from a Bayesian analysis or all equally parsimonious trees, with the same
-allele table:
+allele table. The best result is usually the same as with a consensus tree, but
+the support values then include the uncertainty of the gene trees:
 
 ```r
 # MrBayes or BEAST: the trees after the burn-in, 100 per locus
@@ -168,7 +179,9 @@ across the loci, and the search only assigns the rest.
 - **Allopolyploid or autopolyploid?** The best assignment puts alleles that
   differ by chance into different subgenomes. The MUL tree therefore often
   shows two parents, also for an autopolyploid, when the possible parents are
-  closely related. Check with `compare_subgenomes()`.
+  closely related. Check with `compare_subgenomes()`: another parent has to save
+  more extra lineages than can be saved by chance. This works best with two
+  sequences per genome (four of a tetraploid) and two per diploid species.
 - **A low score is not support.** Use `homoeolog_support()`, and simulate data
   like yours with `simulate_gene_trees()`.
 - Up to 12 taxa and subgenomes (16 for the final tree) the best tree is found
@@ -181,6 +194,42 @@ across the loci, and the search only assigns the rest.
 
 The *Leucanthemopsis* data of the paper are analysed again in
 [`docs/leucanthemopsis-comparison.md`](docs/leucanthemopsis-comparison.md).
+
+## Comparison with other programs
+
+Six programs on the same simulated gene trees, with one sequence per genome.
+The numbers say in how many of 20 data sets all parents of the polyploid were
+right. ML: 10 loci, maximum likelihood trees from sequences of 500 bp. True: 10
+true gene trees.
+
+| | 4x allo, ML | 4x auto, ML | 6x allo, ML | 4x allo with closely related parents, true | Seconds (4x) |
+|---|---|---|---|---|---|
+| **PolyploidNet** with `compare_subgenomes()` | 19 | 20 | 20 | 20 | 0.25 |
+| PolyploidNet, best MUL tree only | 19 | 10 | 20 | 20 | 0.06 |
+| [AllCoPol](https://github.com/AGOberprieler/allcopol) | 19 | 13 | 20 | 20 | 136 |
+| [MPAllopp](https://github.com/NakhlehLab/PhyloNet) (PhyloNet) | 19 | 10 | 20 | 20 | 3 |
+| [Polyphest](https://github.com/NakhlehLab/Polyphest) | 19 | 20 | 20 | 18 | 0.6 |
+| [GRAMPA](https://github.com/gwct/grampa) | 18 | 11 | - | 20 | 1.2 |
+| PADRE | 13 | 9 | 14 | 17 | 0.7 |
+
+Differences of up to three data sets can easily be chance. With 50 loci all
+programs were right in 19 or 20 of 20 data sets (AllCoPol was not run). We know our own
+program best, and the simulation suits methods that count extra lineages, so
+please read the details, the results on real data and the limits in
+[`docs/tool-comparison.md`](docs/tool-comparison.md).
+
+**Which tool when?**
+
+| You want to ... | Use |
+|---|---|
+| know which allele belongs to which parental genome, with support values | **PolyploidNet** (or AllCoPol, slower) |
+| analyse a high polyploid, up to 22x, or a polyploid that is itself a parent | **PolyploidNet** |
+| use several sequences per genome or species, incomplete data, or several gene trees per locus | **PolyploidNet**, AllCoPol, MPAllopp |
+| analyse many loci with exactly one sequence per genome and several polyploids | **Polyphest**, or PolyploidNet with `compare_subgenomes()` |
+| estimate a network with hybridisation among the diploid species as well | **MPAllopp**, from R with `infer_network_phylonet()` |
+| find out where a genome duplication happened, and count gene duplications and losses | **GRAMPA** |
+| look at conflicts between a few gene trees in a graphical program | **PADRE** |
+| use all the information in the alignments of a few loci, or date the origin | [homologizer](https://github.com/wf8/homologizer), AlloppNET |
 
 ## PhyloNet
 

@@ -37,7 +37,7 @@ test_that("compare_subgenomes separates one parent from two", {
   expect_lte(y$saved[2], 2)
   expect_equal(y$parents[1], "A")
   expect_true(is.na(y$saved[1]))
-  expect_output(print(x), "saved")
+  expect_output(print(x), "by_chance")
   grDevices::pdf(NULL); on.exit(grDevices::dev.off())
   expect_no_error(plot(x))
   expect_error(compare_subgenomes(allo$trees, allo$alleles, "O", polyploids = "Q"), "Q")
@@ -48,4 +48,24 @@ test_that("compare_subgenomes separates one parent from two", {
 test_that("impossible numbers of subgenomes are explained", {
   ex <- example_data()
   expect_error(compare_subgenomes(ex$trees, ex$alleles, "O", k = 5), "T has 1 to 4 subgenomes")
+})
+
+test_that("compare_subgenomes says how much can be saved by chance", {
+  tree <- "(O:9,((A:1,(T_1:0.5,T_2:0.5):0.5):1,B:2):5);"
+  two <- simulated_data(tree, 8, 4L)
+  expect_equal(compare_subgenomes(two$trees, two$alleles, "O", starts = 2, iterations = 2)$by_chance, c(NA, 2))
+  # one sequence per genome: the copies are arranged anew at every locus
+  first <- function(t) ape::keep.tip(t, grep("_a1$", t$tip.label))
+  one <- two
+  one$trees[] <- lapply(two$trees, first)
+  one$alleles <- two$alleles[grepl("_a1$", two$alleles$allele), ]
+  x <- compare_subgenomes(one$trees, one$alleles, "O", starts = 2, iterations = 2)
+  expect_equal(x$by_chance, c(NA, 8))
+  # only loci with at least two alleles of the polyploid count
+  one$trees[[1]] <- ape::drop.tip(one$trees[[1]], "T_1_a1")
+  one$alleles <- one$alleles[!(one$alleles$locus == names(one$trees)[1] & one$alleles$allele == "T_1_a1"), ]
+  expect_equal(compare_subgenomes(one$trees, one$alleles, "O", starts = 2, iterations = 2)$by_chance, c(NA, 7))
+  # fewer subgenomes than the ploidy allows
+  six <- simulated_data("(O:9,((A:1,(T_1:0.5,T_2:0.5,T_3:0.5):0.5):1,B:2):5);", 5, 6L)
+  expect_equal(compare_subgenomes(six$trees, six$alleles, "O", starts = 2, iterations = 2)$by_chance, c(NA, 5, 2))
 })

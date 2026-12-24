@@ -18,6 +18,15 @@
   already had another root. (Support values were not used before this version,
   so earlier results are not affected.)
 
+## Autopolyploid or allopolyploid
+
+* `compare_subgenomes()` has a new column `by_chance`: how many extra lineages
+  another subgenome can save without another parent. **The limit of 2 that was
+  recommended before is right only for polyploids with about two sequences per
+  genome.** With a single one it is about one per locus, and the old limit
+  would have taken many autopolyploids for allopolyploids. Please check
+  such results of version 0.3.0 again.
+
 ## Tests of the method
 
 * Simulations with gene trees estimated from sequences (maximum likelihood,

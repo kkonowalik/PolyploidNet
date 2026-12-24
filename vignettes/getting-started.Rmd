@@ -81,9 +81,12 @@ autopolyploid, when the possible parents are closely related.
 compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")
 ```
 
-A second subgenome saves 14 extra lineages here, which is a lot. If it saves
-only one or two, there is no evidence for a second parent. It can even cost
-some, because every subgenome is one more tip that the gene trees have to fit.
+A second subgenome saves 14 extra lineages here, much more than the 2 that it
+could save by chance (`by_chance`), so there are two parents. That limit depends
+on the data: with a single sequence per genome, about one extra lineage per
+locus can be saved without another parent. Two sequences per genome therefore
+give a clearer answer. More subgenomes can even cost some, because each of them
+is one more tip that the gene trees have to fit.
 
 ## 3. Support
 
@@ -103,9 +106,9 @@ plot(s, "alleles")             # how often each allele was in each subgenome
 
 ## 4. Several gene trees per locus
 
-A gene tree is an estimate. It is better to use a sample of trees per locus:
-from the posterior distribution of a Bayesian analysis, or all equally
-parsimonious trees.
+A gene tree is an estimate. To see how much the result depends on it, use a
+sample of trees per locus: from the posterior distribution of a Bayesian
+analysis, or all equally parsimonious trees.
 
 ```{r sets, eval = FALSE}
 # MrBayes or BEAST: 100 trees per locus after the burn-in
@@ -133,6 +136,11 @@ ways to use such sets:
 
 Trees from Bayesian and from parsimony analyses can be analysed separately and
 compared.
+
+In simulations, the assignment from a sample of trees was not better than that
+from a good single tree per locus (a consensus tree, or a maximum likelihood
+tree without branches of zero length, see section 7). The gain is in the
+support values.
 
 ## 5. High and odd ploidies
 
@@ -332,15 +340,35 @@ then gets the root that fits the species tree best.
 Polytomies are never resolved at random. Each one counts as its best
 resolution for the species tree, as in PhyloNet.
 
+### Branches without support
+
+Maximum likelihood programs (IQ-TREE, RAxML) and bootstrap trees resolve every
+node, even where the sequences say nothing. Such branches have almost no
+length, and their order is arbitrary. The analysis would take them at face
+value, so remove them; a message reminds you if there are any:
+
+```{r collapse}
+ml <- read_gene_trees(c(g1 = "(O:1,((A:1,B:1)12:0.000001,(C:1,D:1)98:0.4)90:0.3);"))
+ape::write.tree(collapse_branches(ml, length = 1e-5)$g1)
+```
+
+`collapse_branches(trees, support = 50)` removes branches with low support as
+well (use `0.5` if the values are proportions). Do not set the threshold high:
+weak branches still carry information when many loci are combined. In our
+simulations 50% did no harm, 70% was slightly worse, and with 95% most MUL trees
+from short sequences were wrong. The trees above are consensus trees of MrBayes, in
+which unsupported branches are polytomies already.
+
 ### The analysis
 
 ```{r leuc-compare}
 compare_subgenomes(trees, tab, outgroup = "IA2170")
 ```
 
-A second parent saves 5 and 7 extra lineages for the two hexaploids, a third
-one none, and a second one only 1 or 2 for the two tetraploids. So we use two
-subgenomes for the hexaploids and one for the tetraploids:
+About 4 extra lineages can be saved by chance. A second parent saves 5 and 7 for
+the two hexaploids (the first only just more), a third one none, and a second
+one only 1 or 2 for the two tetraploids. So we use two subgenomes for the
+hexaploids and one for the tetraploids:
 
 ```{r leuc-run, fig.width = 7, fig.height = 6}
 few <- c(LPS119_7 = 1, LPS150_1 = 1, LPS168_9 = 2, LPS189 = 2)
@@ -388,6 +416,16 @@ lineages.
   with certainty, above that by a heuristic, as always for the assignment with
   `method = "search"`. If only few starts reach the best score, increase
   `starts` and `iterations`.
+
+## 10. Other programs
+
+AllCoPol, MPAllopp (PhyloNet), Polyphest, GRAMPA and PADRE answer similar
+questions. They were run on the same data as PolyploidNet; the results and a table
+"Which tool when?" are in the
+[README](https://github.com/kkonowalik/PolyploidNet#comparison-with-other-programs)
+and in `docs/tool-comparison.md` of the package repository. If you have one
+sequence per genome, a second analysis with a program that works differently, such
+as Polyphest, is a good check.
 
 ## Reference
 
