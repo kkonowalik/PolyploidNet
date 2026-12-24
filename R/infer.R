@@ -44,7 +44,8 @@
 #' one parent less, for the same loci and numbers of alleles. The p-value is the
 #' share of simulated data sets in which one more parent improves the score as
 #' much as in the real data. This is slow, because the whole analysis is repeated
-#' for each of them.
+#' for each of them. The simulated gene trees have no errors; if yours have (short
+#' sequences), the p-values are too small.
 #'
 #' Neither can find a parent that has no living close relative in the data set.
 #' Such a parent appears at the place in the tree where its lineage branched off.
@@ -168,13 +169,13 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
 
   dat <- lapply(polyploids, function(p) coal_data(ctx, ctx$plans[[match(p, all_names)]], sequences, max_alleles))
   control <- function(d) coal_control(d, thorough)
-  one <- function(d) coal_analysis(d, control(d), max_parents)
+  one <- function(d) too_large(d$name, coal_analysis(d, control(d), max_parents))
   fits <- par_lapply(dat, one, cores)
   tests <- lapply(seq_along(dat), function(i) {
     if (!bootstrap) return(NULL)
     coal_bootstrap(dat[[i]], fits[[i]], control(dat[[i]]), bootstrap, cores)
   })
-  out <- lapply(seq_along(dat), function(i) coal_result(dat[[i]], fits[[i]], control(dat[[i]]), tests[[i]], ctx))
+  out <- lapply(seq_along(dat), function(i) too_large(dat[[i]]$name, coal_result(dat[[i]], fits[[i]], control(dat[[i]]), tests[[i]], ctx)))
   part <- function(x) rbind_all(lapply(out, `[[`, x))
   structure(list(parents = part("parents"), models = part("models"), alleles = part("alleles"),
                  trees = structure(lapply(out, `[[`, "tree"), names = polyploids, class = "multiPhylo"),
@@ -184,6 +185,15 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
                                  sequences = stats::setNames(vapply(dat, `[[`, 1, "sequences"), polyploids),
                                  ploidy = stats::setNames(vapply(dat, `[[`, 1L, "ploidy"), polyploids), call = match.call())),
             class = "parent_inference")
+}
+
+# Errors of the engine about the size of the data, in the user's terms.
+too_large <- function(name, expr) {
+  tryCatch(expr, error = function(e) {
+    if (!grepl("too many states|gene tree is too large|too many alleles of", conditionMessage(e))) stop(e)
+    stop(name, ": the gene trees are too large for an exact calculation. Use a smaller `max_alleles`, fewer alleles ",
+         "per diploid species, or only the diploids that may be parents.", call. = FALSE)
+  })
 }
 
 # Everything the engine needs for one polyploid: gene trees without the other
@@ -519,7 +529,7 @@ plot.parent_inference <- function(x, polyploid = NULL, n_parents = NULL, ...) {
     stop("`n_parents` must be a number from 1 to ", length(all), " (the numbers that were tried).", call. = FALSE)
   }
   tr <- all[[n_parents]]
-  or <- origins_table(tr, stats::setNames(sum(startsWith(tr$tip.label, paste0(polyploid, "_"))), polyploid))
+  or <- origins_table(tr, stats::setNames(length(attr(tr, "genomes")), polyploid))
   tips <- strsplit(or$subgenomes, ", ", fixed = TRUE)
   col <- rep("black", length(tr$tip.label))
   parent <- rep(seq_along(tips), lengths(tips))[match(tr$tip.label, unlist(tips))]

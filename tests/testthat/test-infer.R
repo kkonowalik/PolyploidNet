@@ -256,6 +256,11 @@ test_that("print, plot and wrong input", {
   expect_error(run(max_alleles = 40), "max_alleles")
   u <- ex$trees; u[] <- lapply(u, ape::unroot)
   expect_warning(infer_parents(u, ex$alleles, "O"), "unrooted")
+  local({
+    real <- coal_control
+    local_mocked_bindings(coal_control = function(...) replace(real(...), "max_states", 5))
+    expect_error(run(), "T: the gene trees are too large.*max_alleles")
+  })
   k <- ex$alleles; k$subgenome <- NA; k$subgenome[k$species == "T"][1] <- "A"
   expect_match(infer_parents(ex$trees, k, "O")$notes, "subgenome", all = FALSE)
 })
