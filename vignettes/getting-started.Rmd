@@ -199,18 +199,14 @@ high$search       # did the starts agree?
 
 The three parents are found, with the right number of genomes from each.
 Genomes of the same parent (`A` and `C` twice) are interchangeable, so only the
-number of *different* parents can be inferred:
-
-```{r high-infer}
-infer_parents(trees, tab, outgroup = "O")
-```
-
-The number of parents, and how many chromosome sets came from each, need not be
-known before. If you want a MUL tree with one subgenome per parent, give that
-number to `assign_homoeologs()`:
+number of *different* parents can be inferred. The number of parents, and how many chromosome sets came from each, need not be
+known before. For a MUL tree with one subgenome per parent, give the result to
+`assign_homoeologs()`:
 
 ```{r high-few}
-few <- assign_homoeologs(trees, tab, outgroup = "O", subgenomes = c(T = 3))
+who10 <- infer_parents(trees, tab, outgroup = "O")
+who10
+few <- assign_homoeologs(trees, tab, outgroup = "O", subgenomes = who10)
 polyploid_origins(few)
 ```
 

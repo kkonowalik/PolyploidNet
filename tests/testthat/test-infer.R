@@ -173,6 +173,12 @@ test_that("the number of genomes from every parent is found", {
   truth <- ifelse(grepl("^T_4", r$alleles$allele), "C", "A")
   expect_gte(mean(r$alleles$parent == truth), 0.9)
   expect_equal(nrow(r$alleles), sum(k))
+  # one subgenome per parent for the MUL tree
+  m <- assign_homoeologs(d$trees, d$alleles, "O", subgenomes = r)
+  expect_equal(polyploid_origins(m)$n_subgenomes, c(1L, 1L))
+  expect_equal(m$mul_tree, assign_homoeologs(d$trees, d$alleles, "O", subgenomes = c(T = 2))$mul_tree)
+  s <- homoeolog_support(d$trees, d$alleles, "O", replicates = 2, subgenomes = r)
+  expect_s3_class(s, "homoeolog_support")
 })
 
 test_that("triploids are analysed by chromosome sets", {

@@ -91,7 +91,8 @@
 #'   locus. A larger one (at most the ploidy) is for crosses between ploidies,
 #'   in which some genomes are present only once: a triploid with the genomes
 #'   ABC needs three subgenomes, a hexaploid AABBCD four. Uses the search
-#'   method.
+#'   method. The result of [infer_parents()] can be given here, too: every
+#'   polyploid in it gets one subgenome per parent.
 #' @param pool_accessions If `TRUE`, polyploid accessions with the same
 #'   `species` in the allele table are analysed together and share their
 #'   subgenomes, `<species>_1 ...`. Uses the search method. By default every
@@ -152,7 +153,7 @@ assign_homoeologs <- function(trees, alleles, outgroup,
   cl <- match.call()
   opt <- list(method = match.arg(method), engine = match.arg(engine),
               gene_trees = match.arg(gene_trees), sets = match.arg(sets),
-              ties = match.arg(ties), subgenomes = subgenomes,
+              ties = match.arg(ties), subgenomes = subgenome_numbers(subgenomes),
               pool_accessions = pool_accessions, refine = refine, starts = starts,
               iterations = iterations, max_runs = max_runs, max_ties = max_ties,
               cores = cores, branch_lengths = branch_lengths, jar = jar,
@@ -234,10 +235,18 @@ run_options <- function(args) {
     stop("Unknown argument(s): ", paste(unknown, collapse = ", "), call. = FALSE)
   }
   o[names(args)] <- args
+  o$subgenomes <- subgenome_numbers(o$subgenomes)
   for (x in c("method", "engine", "gene_trees", "sets", "ties")) {
     o[[x]] <- match.arg(o[[x]], eval(f[[x]]))
   }
   o
+}
+
+# One subgenome per parent, if the argument is a result of infer_parents()
+subgenome_numbers <- function(x) {
+  if (!inherits(x, "parent_inference")) return(x)
+  p <- unique(x$parents$polyploid)
+  stats::setNames(as.integer(table(factor(x$parents$polyploid, p))), p)
 }
 
 validate_options <- function(outgroup, o) {

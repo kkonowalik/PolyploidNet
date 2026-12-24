@@ -64,7 +64,8 @@ the same parent; a subgenome may then hold more than two alleles per
 locus. A larger one (at most the ploidy) is for crosses between ploidies,
 in which some genomes are present only once: a triploid with the genomes
 ABC needs three subgenomes, a hexaploid AABBCD four. Uses the search
-method.}
+method. The result of \code{\link[=infer_parents]{infer_parents()}} can be given here, too: every
+polyploid in it gets one subgenome per parent.}
 
 \item{pool_accessions}{If \code{TRUE}, polyploid accessions with the same
 \code{species} in the allele table are analysed together and share their
