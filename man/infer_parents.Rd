@@ -46,7 +46,7 @@ this are collapsed; \code{NULL} keeps them.}
 \item{bootstrap}{Number of simulated data sets for the test of every further
 parent, e.g. 100. 0: no test.}
 
-\item{thorough}{Search more thoroughly (about 5 times slower).}
+\item{thorough}{Search more thoroughly (2 to 5 times slower).}
 
 \item{max_alleles}{Alleles of a polyploid that are analysed together at a locus.}
 
@@ -101,8 +101,8 @@ it does so, which is why it can tell close parents apart.
 Parents are \emph{different} if their closest diploids are different: the diploids
 in the smallest clade that contains the parental lineage and any diploid.
 Genomes that come from the same parent but separated long ago (an old
-autopolyploid, or a cross between populations) may form two lineages in the
-tree; they count as one parent.
+autopolyploid, or a cross between populations) may form two or more lineages in
+the tree; they count as one parent.
 }
 
 \section{How sure is the result?}{
@@ -110,15 +110,18 @@ tree; they count as one parent.
 The column \code{support} of \code{models} compares the numbers of parents: 1 means that
 all others are much less probable, 0.5 that two of them explain the gene trees
 equally well. It is the share of \code{exp(score)} of each model. The best model is
-the result, but look at \code{support}: with few loci (5 or less) and close parents
-about every tenth autopolyploid looks like an allopolyploid, almost always
-with low support.
+the result, but look at \code{support}. In simulations with 5 or 10 loci and possible
+parents that are sister species, 12\% of the autopolyploids looked like
+allopolyploids, nearly always with low support; of hexaploids with missing
+alleles it was up to half. Of the results with a support above 0.8, 99\% were right.
 
 The number of parents can be clear although it is not clear \emph{who} they are, e.g.
 which of two sister species is closest to a parental genome. The column
 \code{support} of \code{parents} shows this. It compares the best tree in which these
 diploids are the closest to a parental genome with the best tree in which they are
-not.
+not (both with any number of parents up to \code{max_parents}). The trees are found step by step, not by trying all of them, so a support
+value can be a little too high if a better alternative was missed (usually by less
+than 0.01); \code{thorough = TRUE} looks further.
 
 \code{bootstrap} tests the number of parents with data that are simulated under the
 model with one parent less, for the same loci and numbers of alleles. The p-value is the
@@ -171,8 +174,9 @@ of each genome.
 All alleles of a locus are analysed together, up to \code{max_alleles}. More than
 that (several accessions, or two sequences per genome at 14x and above) are
 divided at random into parts, which are analysed as separate gene trees and
-share the weight of the locus. A 12x with one sequence per genome takes a few
-seconds, a 22x a few minutes.
+share the weight of the locus. A 12x with one sequence per genome takes about
+20 seconds, a 22x about six minutes. Many diploid species, and gene trees with
+many polytomies, take longer.
 }
 
 \examples{

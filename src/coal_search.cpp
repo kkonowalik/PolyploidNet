@@ -25,7 +25,6 @@ struct Fit {
   std::vector<double> locus;
   std::vector<char> known;      // node of the tree -> do the data say anything about the length of its branch?
   std::vector<double> lead;     // source -> how much better is the best tree with its parent than the best one without it?
-  std::vector<Tree> rival;      // two trees per source: the best ones with and without its parent (empty: none)
   Tree tree;
 };
 
@@ -113,7 +112,8 @@ class Search {
   std::unordered_map<std::string, double> screened;
   long evals;
   Search *rough;                                                   // a quicker one that makes a first selection
-  Search(Data &d, const Options &o) : D(d), O(o), evals(0), rough(0), without(0) {}
+  int most;                                                        // largest number of parents (0: no limit)
+  Search(Data &d, const Options &o) : D(d), O(o), evals(0), rough(0), most(0), without(0) {}
 
   Fit fit(const Tree &T, int maxit) {
     const Flat f(T);
@@ -227,6 +227,22 @@ class Search {
         renumber(N); out.push_back(N);
       }
     }
+    if (K > 1) {                                                  // move two sources of one parent together
+      const std::vector<Diploids> c = closest(T);
+      std::vector<int> at(K, -1);
+      for (int v = 0; v < V; v++) if (T.v[v].tip <= -2) at[-2 - T.v[v].tip] = v;
+      for (int a = 0; a < K; a++) for (int b = a + 1; b < K; b++) if (c[a] == c[b]) {
+        Tree B = T;
+        remove_leaf(B, at[a]); remove_leaf(B, at[b]);
+        for (int e = 0; e < V; e++) if (e != at[a] && e != at[b] && place(B, e)) for (int first = 0; first < 2; first++) {
+          Tree N = B;
+          const int x = first ? at[b] : at[a], y = first ? at[a] : at[b];
+          insert_leaf(N, e, T.v[x].tip, T.v[x].length);
+          insert_leaf(N, N.v[e].parent, T.v[y].tip, T.v[y].length); // one after the other, x is closer
+          renumber(N); out.push_back(N);
+        }
+      }
+    }
     if (O.move_diploids) for (int v = 0; v < V; v++) {            // nearest neighbour interchange
       const int p = T.v[v].parent;
       if (T.v[v].left < 0 || p < 0) continue;
@@ -253,9 +269,12 @@ class Search {
   }
   const Diploids *without;                                         // only trees without this parent
   std::vector<Tree> only(const std::vector<Tree> &x, int parents) const {
-    if (parents < 1 && !without) return x;
+    if (parents < 1 && !without && most < 1) return x;
     std::vector<Tree> o;
-    for (size_t i = 0; i < x.size(); i++) if ((parents < 1 || count_parents(x[i]) == parents) && !(without && has(x[i], *without))) o.push_back(x[i]);
+    for (size_t i = 0; i < x.size(); i++) {
+      const int p = count_parents(x[i]);
+      if ((parents < 1 || p == parents) && (most < 1 || p <= most) && !(without && has(x[i], *without))) o.push_back(x[i]);
+    }
     return o;
   }
   Fit climb(Fit f, int parents) {
@@ -367,10 +386,18 @@ class Search {
     for (std::map<Class, std::vector<Fit>>::const_iterator f = best.begin(); f != best.end(); ++f) if (f->first.first == parents && !f->second.empty()) x = std::max(x, f->second[0].score);
     return x;
   }
+  double score(Class c) const {
+    const std::map<Class, std::vector<Fit>>::const_iterator f = best.find(c);
+    return f == best.end() || f->second.empty() ? -1e300 : f->second[0].score;
+  }
+  // Genomes of one parent that separated long ago are different sources. One
+  // source more than parents is always tried, and more as long as this helps.
+  bool more(int p, int k, int genomes) const {
+    return k <= genomes && (k <= p + 1 || score(Class(p, k)) > -1e299 || score(Class(p, k - 1)) > score(Class(p, k - 2)) + 0.5);
+  }
   // Up to `most` parents; one more only if the last one gained more than `stop`.
-  // One parent can be split in two sources (genomes that separated long ago).
   bool extend(int p, const Tree &diploids, int genomes) {          // with p parents
-    for (int k = p; k <= std::min(genomes, p + 1); k++) improve(Class(p, k), starts(Class(p, k), diploids, genomes));
+    for (int k = p; more(p, k, genomes); k++) improve(Class(p, k), starts(Class(p, k), diploids, genomes));
     return score(p) > -1e299;
   }
   int run(const Tree &diploids, int genomes, int most, double stop) {
@@ -384,7 +411,7 @@ class Search {
       bool any = false;
       for (int j = 1; j < 2 * top; j++) {
         const int p = j < top ? top - j : j - top + 1;
-        for (int k = p; k <= std::min(genomes, p + 1); k++) any = improve(Class(p, k), starts(Class(p, k), diploids, genomes)) || any;
+        for (int k = p; more(p, k, genomes); k++) any = improve(Class(p, k), starts(Class(p, k), diploids, genomes)) || any;
       }
       if (!any) break;
     }
@@ -513,6 +540,7 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
     const std::unique_ptr<Data> Dq = make_data(t, nd, rough), De = make_data(t, nd, s);
     Search quick(*Dq, o), exact(*De, o);
     exact.rough = &quick;
+    quick.most = exact.most = most;
     const Tree T0 = read_tree(start, nd);
     if (most < 1) out.push_back(polish(t, nd, s, o, quick.climb(quick.remember(T0), 0)));
     else {
@@ -524,38 +552,44 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
       for (;;) {
         double most_likely = -1e300;
         for (int p = 1; p <= top; p++) {
-          if (score[p] < -1e299) for (int k = p; k <= p + 1; k++) {
+          if (score[p] < -1e299) for (int k = p; k <= genomes; k++) {
             const std::vector<Fit> &f = quick.best[Class(p, k)];
             if (!f.empty()) score[p] = std::max(score[p], exact.remember(f[0].tree).score);
           }
           most_likely = std::max(most_likely, score[p]);
         }
+        bool any = false;
         for (int p = 1; p <= top; p++) if (!searched[p] && score[p] > most_likely - near) {
-          for (int k = p; k <= p + 1; k++) {
+          for (int k = p; k <= genomes; k++) {
             std::vector<Tree> n;
             const std::vector<Fit> &f = quick.best[Class(p, k)];
             for (size_t i = 0; i < f.size(); i++) n.push_back(f[i].tree);
             exact.improve(Class(p, k), n);
           }
-          score[p] = std::max(score[p], exact.score(p));
           searched[p] = 1;
+          any = true;
         }
+        // the best trees with other numbers of parents or sources can lead to better ones
+        if (any) for (int j = 1; j < 2 * top; j++) {                // up and down
+          const int p = j <= top ? j : 2 * top - j;
+          if (searched[p]) for (int k = p; exact.more(p, k, genomes); k++) exact.improve(Class(p, k), exact.starts(Class(p, k), T0, genomes));
+        }
+        for (int p = 1; p <= top; p++) if (searched[p]) score[p] = std::max(score[p], exact.score(p));
         // the quick search may have stopped too early
         if (top == most || (top > 1 && !(score[top] > score[top - 1] + stop)) || !quick.extend(top + 1, T0, genomes)) break;
         top++;
       }
-      std::unordered_map<std::string, Fit> done;
+      std::map<std::string, Fit> done;                             // sorted, so that ties do not depend on the computer
       const auto polished = [&](const Tree &T) -> const Fit & {
         const std::string key = Flat(T).name.back();
-        const std::unordered_map<std::string, Fit>::iterator f = done.find(key);
+        const std::map<std::string, Fit>::iterator f = done.find(key);
         if (f != done.end()) return f->second;
         return done[key] = polish(t, nd, s, o, exact.fit_again(T, quick));
       };
-      int best = 0;
       for (int p = 1; p <= top; p++) {
         Fit b;
         b.score = -1e300;
-        for (int k = p; k <= p + 1; k++) {
+        for (int k = p; k <= genomes; k++) {
           const std::vector<Fit> &f = searched[p] ? exact.best[Class(p, k)] : quick.best[Class(p, k)];
           for (size_t i = 0; i < f.size() && (searched[p] ? f[i].score > score[p] - 3 : i < 1); i++) {
             const Fit x = searched[p] ? polished(f[i].tree) : exact.remember(f[i].tree);
@@ -563,31 +597,45 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
           }
         }
         out.push_back(b);
-        if (b.score > out[best].score) best = p - 1;
       }
-      // support for the parents of the best tree
-      Fit &b = out[best];
-      const std::vector<Diploids> own = closest(b.tree);
-      const std::vector<Tree> re = exact.rivals(b.tree), rq = quick.rivals(b.tree);
-      for (size_t k = 0; k < own.size(); k++) {
-        double x[2] = {b.score, -1e300};
-        for (int j = 0; j < 2; j++) { const Tree &T = (j ? rq : re)[2 * k]; if (!T.v.empty()) x[0] = std::max(x[0], polished(T).score); }
-        std::vector<Tree> n = quick.neighbours(b.tree, 0);
-        if (!re[2 * k + 1].v.empty()) n.push_back(re[2 * k + 1]);
-        if (!rq[2 * k + 1].v.empty()) n.push_back(rq[2 * k + 1]);
-        const Fit q = quick.rival(n, own[k]);
-        if (q.score > -1e299) {
-          n.assign(1, q.tree);
+      // Support for the parents of the best tree. This tries many other trees; if
+      // one of them is better than the best one so far, it takes its place.
+      for (int round = 0; ; round++) {
+        size_t best = 0;
+        for (size_t i = 1; i < out.size(); i++) if (out[i].score > out[best].score) best = i;
+        Fit &b = out[best];
+        const std::vector<Diploids> own = closest(b.tree);
+        const std::vector<Tree> re = exact.rivals(b.tree), rq = quick.rivals(b.tree);
+        b.lead.clear();
+        for (size_t k = 0; k < own.size(); k++) {
+          double x[2] = {b.score, -1e300};
+          for (int j = 0; j < 2; j++) { const Tree &T = (j ? rq : re)[2 * k]; if (!T.v.empty()) x[0] = std::max(x[0], polished(T).score); }
+          std::vector<Tree> n = quick.neighbours(b.tree, 0);
           if (!re[2 * k + 1].v.empty()) n.push_back(re[2 * k + 1]);
-          Fit e = exact.remember(q.tree);
-          if (n.size() > 1) { const Fit &x2 = exact.remember(n[1]); if (x2.score > e.score) e = x2; }
-          if (e.score > x[0] - near) {                             // otherwise it is clear enough
-            exact.rival(n, own[k]);
-            n = exact.best_without(own[k], 8);
-          } else n.assign(1, e.tree);
-          for (size_t i = 0; i < n.size(); i++) x[1] = std::max(x[1], polished(n[i]).score);
+          if (!rq[2 * k + 1].v.empty()) n.push_back(rq[2 * k + 1]);
+          const Fit q = quick.rival(n, own[k]);
+          if (q.score > -1e299) {
+            n.assign(1, q.tree);
+            if (!re[2 * k + 1].v.empty()) n.push_back(re[2 * k + 1]);
+            Fit e = exact.remember(q.tree);
+            if (n.size() > 1) { const Fit &x2 = exact.remember(n[1]); if (x2.score > e.score) e = x2; }
+            if (e.score > x[0] - near) {                           // otherwise it is clear enough
+              exact.rival(n, own[k]);
+              n = exact.best_without(own[k], 8);
+            } else n.assign(1, e.tree);
+            for (size_t i = 0; i < n.size(); i++) x[1] = std::max(x[1], polished(n[i]).score);
+          }
+          b.lead.push_back(x[0] - x[1]);
         }
-        b.lead.push_back(x[0] - x[1]);
+        if (round == 4) break;
+        const double had = b.score;
+        double now = had;
+        for (std::map<std::string, Fit>::const_iterator f = done.begin(); f != done.end(); ++f) {
+          const size_t p = (size_t)f->second.parents;
+          if (p == out.size() + 1 && (int)p <= most) { out.push_back(f->second); now = std::max(now, f->second.score); }
+          else if (p >= 1 && p <= out.size() && f->second.score > out[p - 1].score + 1e-6) { out[p - 1] = f->second; now = std::max(now, f->second.score); }
+        }
+        if (!(now > had + 1e-6)) break;
       }
     }
     REPROTECT(ans = Rf_allocVector(VECSXP, out.size()), ipx);

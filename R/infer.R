@@ -29,22 +29,25 @@
 #' Parents are *different* if their closest diploids are different: the diploids
 #' in the smallest clade that contains the parental lineage and any diploid.
 #' Genomes that come from the same parent but separated long ago (an old
-#' autopolyploid, or a cross between populations) may form two lineages in the
-#' tree; they count as one parent.
+#' autopolyploid, or a cross between populations) may form two or more lineages in
+#' the tree; they count as one parent.
 #'
 #' @section How sure is the result?:
 #' The column `support` of `models` compares the numbers of parents: 1 means that
 #' all others are much less probable, 0.5 that two of them explain the gene trees
 #' equally well. It is the share of `exp(score)` of each model. The best model is
-#' the result, but look at `support`: with few loci (5 or less) and close parents
-#' about every tenth autopolyploid looks like an allopolyploid, almost always
-#' with low support.
+#' the result, but look at `support`. In simulations with 5 or 10 loci and possible
+#' parents that are sister species, 12% of the autopolyploids looked like
+#' allopolyploids, nearly always with low support; of hexaploids with missing
+#' alleles it was up to half. Of the results with a support above 0.8, 99% were right.
 #'
 #' The number of parents can be clear although it is not clear *who* they are, e.g.
 #' which of two sister species is closest to a parental genome. The column
 #' `support` of `parents` shows this. It compares the best tree in which these
 #' diploids are the closest to a parental genome with the best tree in which they are
-#' not.
+#' not (both with any number of parents up to `max_parents`). The trees are found step by step, not by trying all of them, so a support
+#' value can be a little too high if a better alternative was missed (usually by less
+#' than 0.01); `thorough = TRUE` looks further.
 #'
 #' `bootstrap` tests the number of parents with data that are simulated under the
 #' model with one parent less, for the same loci and numbers of alleles. The p-value is the
@@ -91,8 +94,9 @@
 #' All alleles of a locus are analysed together, up to `max_alleles`. More than
 #' that (several accessions, or two sequences per genome at 14x and above) are
 #' divided at random into parts, which are analysed as separate gene trees and
-#' share the weight of the locus. A 12x with one sequence per genome takes a few
-#' seconds, a 22x a few minutes.
+#' share the weight of the locus. A 12x with one sequence per genome takes about
+#' 20 seconds, a 22x about six minutes. Many diploid species, and gene trees with
+#' many polytomies, take longer.
 #'
 #' @param trees,alleles,outgroup As in [assign_homoeologs()]: rooted gene trees,
 #'   the allele table, and the outgroup species. Each polyploid is analysed with
@@ -110,7 +114,7 @@
 #'   this are collapsed; `NULL` keeps them.
 #' @param bootstrap Number of simulated data sets for the test of every further
 #'   parent, e.g. 100. 0: no test.
-#' @param thorough Search more thoroughly (about 5 times slower).
+#' @param thorough Search more thoroughly (2 to 5 times slower).
 #' @param max_alleles Alleles of a polyploid that are analysed together at a locus.
 #' @param cores Number of processor cores.
 #' @param seed Random seed; the state of R's generator is not changed.
@@ -257,6 +261,8 @@ coal_data <- function(ctx, pl, sequences, max_alleles, consensus) {
     # more alleles than can be analysed together: random parts
     n_parts <- max(1L, ceiling(length(here) / max_alleles))
     part <- if (n_parts > 1L) split(sample(here), rep_len(seq_len(n_parts), length(here))) else list(here)
+    # a single allele without diploids says nothing
+    part <- part[lengths(part) + length(setdiff(set[[1L]]$tip.label, c(other, here))) > 1L]
     for (a in part) {
       id <- id + 1L
       trees <- lapply(set, function(t) {

@@ -92,7 +92,15 @@ test_that("leaving out improbable states changes nothing that matters", {
   set.seed(5)
   g <- simulate_gene_trees(ape::read.tree(text = ALLO), 8, 2)
   t <- species_tree_for(ALLO, c(1, 1))
-  expect_equal(loglik(g, t, 2, eps = 1e-5)$fit$loglik, loglik(g, t, 2)$fit$loglik, tolerance = 1e-3)
+  all <- loglik(g, t, 2)$fit$loglik
+  expect_equal(loglik(g, t, 2, eps = 1e-5)$fit$loglik, all, tolerance = 1e-3)
+  # by the fitted lengths (0) or by steps of them (-1), as infer_parents() does, also with short branches
+  short <- t
+  short$length <- t$length / 20
+  for (x in list(t, short)) for (ref in c(0, -1)) {
+    l <- function(eps, ref) .Call(C_coal_tree, coal_data_for(g), 4L, x, FALSE, c(eps, ref, 0.05, 8, 2, 3, 8, 3, 1, 2e6))$fit$loglik
+    expect_equal(l(1e-5, ref), l(0, 1), tolerance = 1e-4)
+  }
 })
 
 test_that("fitting the branch lengths finds a maximum", {
@@ -191,6 +199,41 @@ test_that("the search finds the best of all trees, also with short branches", {
       expect_equal(r$parents$support[i], stats::plogis(max(score[with]) - max(score[!with])), tolerance = 0.03)
     }
   }
+})
+
+test_that("one parent can have more than two lineages", {
+  # an old autohexaploid: its three genomes separated one after the other
+  nw <- "(O:7,(((((A:.5,T_1:.5):1.2,T_2:1.7):1.2,T_3:2.9):.3,B:3.2):1,C:4.2):1);"
+  d <- simulated_data(nw, 20, 6L, alleles = c(O = 1, A = 2, B = 2, C = 2, T_1 = 1, T_2 = 1, T_3 = 1), seed = 3)
+  r <- infer_parents(d$trees, d$alleles, "O")
+  expect_equal(r$parents$closest_diploids, "A")
+  expect_equal(r$parents$lineages, "T_1, T_2, T_3")
+  expect_gt(r$models$score[1], -129.7)                     # -134.67 with two lineages
+  expect_gt(r$models$score[1], r$models$score[2] + 1)
+})
+
+test_that("two lineages of one parent can move to another place together", {
+  nw <- "(O:4,(((A:0.05,(T_1:.03,T_2:.03):.02):.05,B:.1):0.05,C:.15):3.85);"
+  d <- simulated_data(nw, 8, 6L, alleles = c(O = 1, A = 2, B = 2, C = 2, T_1 = 2, T_2 = 2), seed = 8)
+  r <- infer_parents(d$trees, d$alleles, "O")
+  expect_gt(r$models$score[1], -123.15)                    # the best of all 330 trees; -123.95 if they move one by one
+})
+
+test_that("the support of a parent is compared with trees that `max_parents` allows", {
+  nw <- "(O:6,(((A:.5,T_1:.5):.5,(B:.5,T_2:.5):.5):.5,(C:.5,T_3:.5):1):4.5);"
+  d <- simulated_data(nw, 20, 6L, alleles = 1L, seed = 1)
+  r <- infer_parents(d$trees, d$alleles, "O", max_parents = 1)
+  expect_equal(nrow(r$models), 1L)
+  expect_gte(r$parents$support, 0.5)
+})
+
+test_that("a single allele without diploids does not stop the analysis", {
+  d <- simulated_data("(O:7,(((A:1,T_1:1):1,B:2):2,(C:1,T_2:1):3):3);", 4, 4L, alleles = c(O = 1, A = 1, B = 1, C = 1, T_1 = 2, T_2 = 2), seed = 1)
+  g <- d$trees
+  g[[1]] <- ape::keep.tip(g[[1]], c("T_1_a1", "T_1_a2", "T_2_a1"))
+  a <- d$alleles[d$alleles$locus != names(g)[1] | d$alleles$allele %in% g[[1]]$tip.label, ]
+  r <- infer_parents(g, a, "O", max_alleles = 2)
+  expect_equal(sum(r$models$best), 1L)
 })
 
 test_that("parental lineages can be placed everywhere with several outgroups", {
