@@ -193,9 +193,9 @@ if (part == "infer") {
   files <- file.path(out, paste0(settings$id, ".rds"))
   use <- which(file.exists(files) & settings$sites < 1500)
   kinds <- c("true trees", "ML, as they are", "ML", "ML, support < 70% removed", "ML, support < 95% removed", "MrBayes consensus",
-             "consensus of 100 posterior trees", "average of 10 posterior trees", "average of 25 posterior trees", "consensus of all MP trees",
-             "average of up to 10 MP trees")
+             "consensus of 100 posterior trees", "average of 10 posterior trees", "consensus of all MP trees", "average of up to 10 MP trees")
   jobs <- expand.grid(kind = kinds, loci = c(5, 10), i = use, stringsAsFactors = FALSE)
+  jobs <- jobs[!(grepl("average", jobs$kind) & grepl("6x", settings$case[jobs$i])), ]        # these take long
   r <- parallel::mclapply(seq_len(nrow(jobs)), function(j) {
     x <- settings[jobs$i[j], ]; case <- cases[[x$case]]
     d <- readRDS(files[jobs$i[j]])[seq_len(jobs$loci[j])]
@@ -208,14 +208,14 @@ if (part == "infer") {
     g <- switch(jobs$kind[j], "true trees" = get("true"), "ML, as they are" = , "ML" = get("ml"),
                 "ML, support < 70% removed" = collapse_branches(get("ml"), support = 70), "ML, support < 95% removed" = collapse_branches(get("ml"), support = 95),
                 "MrBayes consensus" = get("bayes"), "consensus of 100 posterior trees" = get("posterior", 100),
-                "average of 10 posterior trees" = get("posterior", 10), "average of 25 posterior trees" = get("posterior", 25),
+                "average of 10 posterior trees" = get("posterior", 10),
                 "consensus of all MP trees" = get("mp", 1000), "average of up to 10 MP trees" = get("mp", 10))
     time <- system.time(q <- infer_parents(g, tab, "O", min_length = if (jobs$kind[j] != "ML, as they are") 1e-5,
                                           sets = if (grepl("average", jobs$kind[j])) "average" else "consensus"))[[3]]
     truth <- polyploid_origins(ape::read.tree(text = case$tree), "T")
     data.frame(case = x$case, sites = x$sites, rep = x$rep, loci = jobs$loci[j], trees = jobs$kind[j],
                right = setequal(q$parents$closest_diploids, truth$closest_diploids) && nrow(q$parents) == nrow(truth),
-               support = max(q$models$support), seconds = time)
+               support = min(max(q$models$support), q$parents$support), seconds = time)
   }, mc.cores = cores, mc.preschedule = FALSE)
   bad <- vapply(r, inherits, TRUE, "try-error")
   if (any(bad)) print(unique(unlist(r[bad])))

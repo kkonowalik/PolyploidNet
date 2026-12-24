@@ -11,12 +11,12 @@ tetraploids and two hexaploids. The codes are explained in the
 parents. `support` compares these numbers; 0.5 means that two of them explain the
 data equally well.
 
-| Polyploid | 1 parent | 2 parents | 3 parents | Closest diploids with two parents (support of each) |
+| Polyploid | 1 parent | 2 parents | 3 parents | Closest diploids of the best tree (support of each) |
 |---|---|---|---|---|
-| LPS189 (*L. longipectinata*, 6x) | 0.02 | **0.94** | 0.04 | 4x: an early branch of *Leucanthemopsis* (0.97); 2x: subsp. *tomentosa* (0.48) |
-| LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 0.47 | 0.51 | 0.02 | 4x: *L. pallida* var. *virescens* (0.60); 2x: var. *bilbilitanum* (0.60) |
-| LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 0.45 | 0.55 | | *L. pectinata* (0.91); var. *virescens* (0.57) |
-| LPS119_7 (*L. alpina*, 4x) | 0.48 | 0.52 | | *L. alpina* (0.62); *L. alpina* + subsp. *tomentosa* (0.60) |
+| LPS189 (*L. longipectinata*, 6x) | 0.04 | **0.92** | 0.04 | 4x: an early branch of *Leucanthemopsis* (0.96); 2x: subsp. *tomentosa* (0.53) |
+| LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 0.43 | 0.55 | 0.02 | 4x: *L. pallida* var. *virescens* (0.55); 2x: the ancestor of *L. pallida*, *L. pectinata* and *L. pulverulenta* (0.51) |
+| LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 0.51 | 0.49 | | 4x: *L. pectinata* (0.55); with two parents also var. *virescens* |
+| LPS119_7 (*L. alpina*, 4x) | 0.48 | 0.52 | | 2x: *L. alpina* (0.52); 2x: *L. alpina* + subsp. *tomentosa* (0.52) |
 
 - **Only *L. longipectinata* is clearly an allopolyploid.** One parent is certain,
   an early branch of the genus as in Fig. 4a. The second one is somewhere near
@@ -27,8 +27,9 @@ data equally well.
   as an allopolyploid of the *pulverulenta* / *bilbilitanum* lineage and the
   *longipectinata* lineage, which is possible, but not shown by these gene trees
   alone.
-- More loci would help most. All four polyploids together took 51 seconds on four
-  cores.
+- More loci would help most. All four polyploids together took about eight minutes
+  of computing time (less with `cores = 4`). The many polytomies and the two
+  hexaploids with up to six alleles make these data slower than most.
 
 ## Assignment of the alleles: results with version 0.3.0 (built-in engine)
 

@@ -111,9 +111,9 @@ The column \code{support} of \code{models} compares the numbers of parents: 1 me
 all others are much less probable, 0.5 that two of them explain the gene trees
 equally well. It is the share of \code{exp(score)} of each model. The best model is
 the result, but look at \code{support}. In simulations with 5 or 10 loci and possible
-parents that are sister species, 12\% of the autopolyploids looked like
-allopolyploids, nearly always with low support; of hexaploids with missing
-alleles it was up to half. Of the results with a support above 0.8, 99\% were right.
+parents that are sister species, 11\% of the autopolyploids looked like
+allopolyploids, mostly with low support; of hexaploids with missing alleles it
+was up to a third. Of the results with a support above 0.8, 99\% were right.
 
 The number of parents can be clear although it is not clear \emph{who} they are, e.g.
 which of two sister species is closest to a parental genome. The column
@@ -175,8 +175,9 @@ All alleles of a locus are analysed together, up to \code{max_alleles}. More tha
 that (several accessions, or two sequences per genome at 14x and above) are
 divided at random into parts, which are analysed as separate gene trees and
 share the weight of the locus. A 12x with one sequence per genome takes about
-20 seconds, a 22x about six minutes. Many diploid species, and gene trees with
-many polytomies, take longer.
+20 seconds, a 22x about 13 minutes. Many diploid species (2.5 minutes for a
+tetraploid with 25 of them and ten loci) and gene trees with many polytomies take
+longer.
 }
 
 \examples{
