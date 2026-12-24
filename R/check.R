@@ -192,7 +192,8 @@ short_branches <- function(set) {
 
 # Say once per analysis if the gene trees should have been prepared: unrooted
 # trees that are used as if they were rooted, or branches without any support.
-warn_gene_trees <- function(sets, gene_trees = "rooted") {
+# `unrooted_ok`: the function has an argument for unrooted gene trees.
+warn_gene_trees <- function(sets, gene_trees = "rooted", unrooted_ok = TRUE) {
   short <- vapply(unclass(sets), short_branches, c(0, 0))
   if (any(short[1L, ] > 0)) {
     message(sum(short[1L, ]), " of ", sum(short[2L, ]), " internal branches of the gene trees have (almost) zero ",
@@ -203,8 +204,8 @@ warn_gene_trees <- function(sets, gene_trees = "rooted") {
   ur <- vapply(unclass(sets), function(s) sum(!vapply(unclass(s), ape::is.rooted, TRUE)), 1L)
   if (any(ur > 0L)) {
     warning(sum(ur), " of ", sum(lengths(sets)), " gene trees are unrooted but are used as if they were ",
-            "rooted, which can give wrong results. Root them with root_gene_trees(), or use ",
-            "gene_trees = \"unrooted\".", call. = FALSE)
+            "rooted, which can give wrong results. Root them with root_gene_trees()",
+            if (unrooted_ok) ", or use gene_trees = \"unrooted\"", ".", call. = FALSE)
   }
   invisible()
 }

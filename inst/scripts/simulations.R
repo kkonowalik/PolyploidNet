@@ -5,7 +5,7 @@
 #                                      al. (2017), 25 replicates per setting
 #   Rscript simulations.R ploidy 10    4x to 22x, 10 replicates each
 #   Rscript simulations.R auto 100     auto- against allotetraploids
-#   Rscript simulations.R sampling 100 the same with 1 or 2 sequences per genome
+#   Rscript simulations.R chance 100   the rule of compare_subgenomes(), 4x to 12x
 #   Rscript simulations.R parents 50   polyploids as parents of polyploids
 #
 # An optional third argument is the number of processor cores.
@@ -154,25 +154,45 @@ if (part == "auto") {
   print(cbind(d, round(a[-1], 2)))
 }
 
-# How much a second subgenome saves by chance depends on the number of sequences
-# per genome, in the polyploid (`poly`) and in the diploids (`dip`).
-if (part == "sampling") {
-  d <- expand.grid(origin = c("auto", "allo"), split = c(0.5, 1), loci = c(5, 10, 20), dip = 1:2, poly = 1:2, stringsAsFactors = FALSE)
+# Is the column `another_parent` of compare_subgenomes() right? Polyploids with
+# `genomes` genomes from A alone (auto) or about half from A and half from its
+# sister species B (allo), with 1 or 2 sequences per genome (`poly`), 1, 2 or 4
+# pooled accessions, and some missing alleles. A third subgenome (`k` = 3) never
+# has a parent of its own.
+if (part == "chance") {
+  full <- function(...) expand.grid(origin = c("auto", "allo"), split = c(0.5, 1), loci = c(5, 10, 20), ..., stringsAsFactors = FALSE)
+  d <- rbind(full(genomes = c(2, 3, 4, 6), poly = 1:2, accessions = 1, missing = 0),
+             full(genomes = 2, poly = 1, accessions = c(2, 4), missing = 0),
+             full(genomes = 2:3, poly = 2, accessions = 1, missing = 0.25))
   jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
-  m <- run(seq_len(nrow(jobs)), function(j) {
+  jobs <- jobs[order(jobs$rep), ]                       # spread the slow ones over the cores
+  clade <- function(v) if (length(v) > 1) paste0("(", paste0(v, ":0.15", collapse = ","), "):0.15") else paste0(v, ":0.3")
+  m <- parallel::mclapply(seq_len(nrow(jobs)), function(j) {
     x <- d[jobs$i[j], ]
-    set.seed(j)
-    s <- if (x$origin == "auto") "((((A:0.3,(T_1:0.15,T_2:0.15):0.15):0.7,B:1):1,C:2):2,O:4);" else
-      "((((A:0.3,T_1:0.3):0.7,(B:0.3,T_2:0.3):0.7):1,C:2):2,O:4);"
-    st <- ape::read.tree(text = s)
+    set.seed(1000 * jobs$i[j] + jobs$rep[j])
+    tips <- paste0("T_", seq_len(x$genomes)); a <- seq_len(ceiling(x$genomes / 2))
+    st <- ape::read.tree(text = if (x$origin == "auto") paste0("((((A:0.3,", clade(tips), "):0.7,B:1):1,C:2):2,O:4);") else
+      paste0("((((A:0.3,", clade(tips[a]), "):0.7,(B:0.3,", clade(tips[-a]), "):0.7):1,C:2):2,O:4);"))
     st$edge.length <- st$edge.length * x$split
-    g <- simulate_gene_trees(st, x$loci, alleles = c(A = x$dip, B = x$dip, C = x$dip, O = x$dip, T_1 = x$poly, T_2 = x$poly))
-    k <- compare_subgenomes(g, table_for(g, 4L), "O", starts = 4, iterations = 5)
-    c(saved = k$saved[2], over_2 = k$saved[2] > 2, over_loci = k$saved[2] > x$loci, over_by_chance = k$saved[2] > k$by_chance[2])
-  })
-  a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
-  cat("Mean number of extra lineages saved, and proportion of data sets above each limit\n")
-  print(cbind(d, round(a[-1], 2)))
+    g <- simulate_gene_trees(st, x$loci, alleles = c(A = 2, B = 2, C = 2, O = 2, stats::setNames(rep(x$poly * x$accessions, x$genomes), tips)))
+    if (x$missing > 0) g[] <- lapply(g, function(t) {
+      p <- grep("^T_", t$tip.label, value = TRUE)
+      gone <- utils::head(p[stats::runif(length(p)) < x$missing], length(p) - 2)       # at least 2 stay
+      if (length(gone)) ape::drop.tip(t, gone) else t
+    })
+    tab <- as.data.frame(table_for(g, 2L * as.integer(x$genomes)))
+    p <- tab$species == "T"
+    tab$accession[p] <- paste0("T", (as.integer(sub(".*_a", "", tab$allele[p])) - 1) %% x$accessions)
+    k <- compare_subgenomes(g, tab, "O", k = seq_len(min(3, x$genomes)), starts = 3, iterations = 5, pool_accessions = x$accessions > 1)[-1, ]
+    data.frame(x, k = k$subgenomes, saved = k$saved, by_chance = k$by_chance, more_saved = k$saved > k$by_chance,
+               another_parent = k$another_parent, row.names = NULL)
+  }, mc.cores = cores)
+  m <- do.call(rbind, m)
+  a <- stats::aggregate(m[c("saved", "by_chance", "more_saved", "another_parent")],
+                        m[c("origin", "k", "genomes", "poly", "accessions", "missing", "split", "loci")], mean)
+  cat("Means and proportions of data sets\n")
+  print(cbind(a[1:8], round(a[-(1:8)], 2))[do.call(order, a[1:8]), ], row.names = FALSE)
+  if (length(args) >= 4) saveRDS(m, args[4])
 }
 
 ## Polyploids as parents of polyploids ------------------------------------

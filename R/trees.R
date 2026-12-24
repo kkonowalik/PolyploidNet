@@ -209,20 +209,25 @@ parse_trees <- function(idx, which = seq_along(idx$newick)) {
   quoted <- character()
   q <- grepl("'", x, fixed = TRUE)
   if (any(q)) {
-    m <- gregexpr(paste0(COMMENT, "|", QUOTED), x[q], perl = TRUE)
+    # a quoted name starts after a bracket, comma, comment or space, not inside
+    # a name such as B's
+    m <- gregexpr(paste0(COMMENT, "|(?<![^(),\\s\\]])", QUOTED), x[q], perl = TRUE)
     r <- regmatches(x[q], m)
     quoted <- unique(grep("^'", unlist(r), value = TRUE))
     regmatches(x[q], m) <- lapply(r, function(y) {
       k <- match(y, quoted)
       ifelse(is.na(k), y, paste0("QuOtEd", k, "_"))
     })
-    names(quoted) <- paste0("QuOtEd", seq_along(quoted), "_")
+    # (only comments or a name like B's may have had an apostrophe)
+    names(quoted) <- sprintf("QuOtEd%d_", seq_along(quoted))
     quoted <- unquote(quoted)
   }
   x <- gsub(COMMENT, "", clade_values(x), perl = TRUE)
   x <- paste0(gsub("\\s+", "", x), ";")
+  x <- gsub("'", "ApOsTrOpHe", x, fixed = TRUE)            # left: part of a name
   fail <- function(k, why) stop("cannot read tree ", which[k], " of ", idx$file, ": ", why, call. = FALSE)
   put <- function(lab, table) {
+    lab <- gsub("ApOsTrOpHe", "'", lab, fixed = TRUE)
     k <- match(lab, names(table))
     lab[!is.na(k)] <- table[k[!is.na(k)]]
     unname(lab)

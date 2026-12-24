@@ -30,8 +30,9 @@ but at most ploidy / 2.}
 \value{
 A data frame of class \code{subgenome_comparison}: \code{polyploid},
 \code{subgenomes}, \code{extra_lineages}, \code{saved} (compared with one subgenome
-less), \code{by_chance} (what that can save without another parent, see
-below), and \code{parents} (from \code{\link[=polyploid_origins]{polyploid_origins()}}).
+less), \code{by_chance} (what that can save without another parent),
+\code{another_parent} (is there evidence for one more parent? see below), and
+\code{parents} (from \code{\link[=polyploid_origins]{polyploid_origins()}}).
 }
 \description{
 Analyses every polyploid (with the diploids only) with 1, 2, 3, ...
@@ -55,27 +56,38 @@ of them is one more tip that the gene trees have to fit.
 }
 \section{How much is a lot?}{
 
-Another subgenome can save extra lineages without another parent, because
-the alleles of every locus are arranged so that they fit best. The column
-\code{by_chance} says how much this is, roughly:
+Another subgenome can save extra lineages without another parent, because the
+alleles of every locus are arranged so that they fit best. \code{another_parent}
+is therefore \code{TRUE} only if both are the case:
 \itemize{
-\item \strong{about one per locus} (loci with at least two alleles of the
-polyploid) in general, and
-\item \strong{2}, if the polyploid has all its subgenomes (ploidy / 2) and about two
-sequences for each of them, for example four sequences of a tetraploid.
-Alleles of the same genome then have to stay together, which leaves less
-to chance.
+\item \code{saved} is larger than \code{by_chance}, and
+\item \code{parents} names one more \emph{different} parent. (Two genomes from the same
+parent that separated long ago also save extra lineages.)
 }
 
-More than that is evidence for another parent; less is not evidence
-against it. In simulated tetraploids whose closest diploids had split 0.5 or
-1 coalescent units ago, 5 to 20 loci and two sequences per diploid species,
-0-5\% of the autotetraploids were above the limit. With one sequence per
-genome, a limit of 2 would have been wrong for 43-97\% of them.
-\strong{Two sequences per genome are much better than one}: they recognise
-closely related parents more often (\code{docs/validation.md}, section 4). The
-limits are rules of thumb, not a test; \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} can be used to
-examine them for a data set like yours.
+\code{by_chance} is a rule of thumb that was found with simulations. With \emph{L} loci
+that have at least two alleles of the polyploid, it is
+\itemize{
+\item \emph{L} plus the square root of \emph{L}, as long as there are fewer subgenomes than
+genomes (ploidy / 2), and
+\item 2 for the last subgenome, plus 1 for every locus with only one sequence per
+genome (0.5 for three sequences of a tetraploid, and so on), but not more
+than \emph{L}. Two sequences of the same genome have to stay together, which
+leaves less to chance.
+}
+
+With \code{pool_accessions = TRUE} the square root of \emph{L} is added in both cases.
+
+In simulations with 5 to 20 loci, two sequences per diploid species, and
+closest diploids that had split 0.5 or 1 coalescent units before, 0-9\% of the autopolyploids from 4x to 8x got
+\code{another_parent}, and up to 18\% at 12x. The price is that a second parent can
+be missed, above all if the two parents are close relatives and there is a
+single sequence per genome: only 20-29\% of such allotetraploids were
+recognised if the parents had split 0.5 units before, and 63-93\% after 1 unit
+(with two sequences per genome 81-100\% and 96-100\%). So \strong{\code{FALSE} means
+"not shown", not "autopolyploid"}, and two sequences per genome are much
+better than one. See \code{docs/validation.md}, section 4, and use
+\code{\link[=simulate_gene_trees]{simulate_gene_trees()}} to examine a data set like yours.
 }
 
 \examples{

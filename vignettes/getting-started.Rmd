@@ -82,11 +82,12 @@ compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")
 ```
 
 A second subgenome saves 14 extra lineages here, much more than the 2 that it
-could save by chance (`by_chance`), so there are two parents. That limit depends
-on the data: with a single sequence per genome, about one extra lineage per
-locus can be saved without another parent. Two sequences per genome therefore
-give a clearer answer. More subgenomes can even cost some, because each of them
-is one more tip that the gene trees have to fit.
+could save by chance, and it has another parent: `T` is an allopolyploid.
+`by_chance` depends on the data. With a single sequence per genome, about one
+extra lineage per locus can be saved without another parent, so two sequences per
+genome give a clearer answer. "Not shown" does not mean autopolyploid: closely
+related parents can be missed. More subgenomes can even cost some extra
+lineages, because each of them is one more tip that the gene trees have to fit.
 
 ## 3. Support
 
@@ -181,7 +182,7 @@ polyploid_origins(few)
 ```
 
 The second and the third subgenome save many extra lineages, and each has a new
-parent. The fourth goes to `A` again, so it is not another parent.
+parent. There is no evidence for a fourth one.
 
 An odd ploidy is treated as the next even one with one allele missing: a
 triploid has two subgenomes, and one of them has a single allele per locus.
@@ -365,10 +366,11 @@ which unsupported branches are polytomies already.
 compare_subgenomes(trees, tab, outgroup = "IA2170")
 ```
 
-About 4 extra lineages can be saved by chance. A second parent saves 5 and 7 for
-the two hexaploids (the first only just more), a third one none, and a second
-one only 1 or 2 for the two tetraploids. So we use two subgenomes for the
-hexaploids and one for the tetraploids:
+There is evidence for a second parent only for the hexaploid `LPS189`. For the other
+hexaploid, `LPS168_9`, a second one saves 5 extra lineages, which can still be
+chance with so few loci, and for the tetraploids only 1 or 2. In the paper
+`LPS168_9` is an allopolyploid, so we use two subgenomes for both hexaploids
+here, and one for the tetraploids:
 
 ```{r leuc-run, fig.width = 7, fig.height = 6}
 few <- c(LPS119_7 = 1, LPS150_1 = 1, LPS168_9 = 2, LPS189 = 2)

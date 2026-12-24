@@ -112,33 +112,61 @@ different subgenomes, which then attach to different relatives. This holds for
 the published method as well. Use `compare_subgenomes()` before you call a
 polyploid an allopolyploid.
 
-**The limit of 2 holds only for two sequences per genome**, as in the table
-above. The following simulation (100 data sets per line; median number of extra
-lineages saved by a second subgenome) varies the number of sequences:
+**A better rule since version 0.4.0.** The limit of 2 above is right only for
+two sequences per genome. With one, the two copies of an autotetraploid can be
+swapped freely at every locus, and that alone saves up to about one extra
+lineage per locus: 42-97% of the autotetraploids below saved more than 2.
+`compare_subgenomes()` therefore calculates how much can be saved by chance
+(`by_chance`), and says that there is evidence for `another_parent` only if more
+was saved *and* a different parent is named. The help page has the formula.
 
-| Sequences per genome | Split | Loci | auto: median | auto: > 2 | auto: > 1 per locus | allo: median | allo: > 2 | allo: > 1 per locus |
+Proportion of data sets with evidence for a second parent (100 data sets for each
+number). It should be near 0 for autopolyploids and 1 for allopolyploids. About
+half of the genomes of the allopolyploids come from each of two sister species,
+which had split the given time (coalescent units) before. The diploid species
+have two sequences each. The formula was found with other simulated data sets
+of the same kind.
+
+| Ploidy | Sequences per genome | Split | auto, 5 loci | 10 | 20 | allo, 5 loci | 10 | 20 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 0.5 | 5 | 2 | 0.46 | 0.03 | 5 | 0.98 | 0.32 |
-| 1 | 0.5 | 10 | 4 | 0.65 | 0.02 | 10 | 1.00 | 0.34 |
-| 1 | 0.5 | 20 | 6 | 0.89 | 0.00 | 20 | 1.00 | 0.38 |
-| 1 | 1 | 5 | 2 | 0.43 | 0.01 | 6 | 0.99 | 0.67 |
-| 1 | 1 | 10 | 3 | 0.69 | 0.01 | 13 | 1.00 | 0.92 |
-| 1 | 1 | 20 | 7 | 0.97 | 0.00 | 26 | 1.00 | 0.98 |
-| 2 | 0.5 | 5 | -1 | 0.04 | 0.00 | 5 | 0.78 | 0.40 |
-| 2 | 0.5 | 10 | -3 | 0.05 | 0.00 | 10 | 0.98 | 0.45 |
-| 2 | 0.5 | 20 | -7 | 0.03 | 0.00 | 21 | 1.00 | 0.55 |
-| 2 | 1 | 5 | -2 | 0.02 | 0.00 | 7 | 0.96 | 0.73 |
-| 2 | 1 | 10 | -5 | 0.02 | 0.00 | 15 | 1.00 | 0.96 |
-| 2 | 1 | 20 | -9 | 0.02 | 0.00 | 31 | 1.00 | 0.98 |
+| 4x | 1 | 0.5 | 0.08 | 0.03 | 0.00 | 0.29 | 0.20 | 0.28 |
+| 4x | 1 | 1 | 0.03 | 0.00 | 0.00 | 0.63 | 0.85 | 0.93 |
+| 4x | 1, 2 accessions pooled | 0.5 | 0.07 | 0.03 | 0.01 | 0.50 | 0.69 | 0.91 |
+| 4x | 1, 2 accessions pooled | 1 | 0.01 | 0.00 | 0.00 | 0.73 | 0.91 | 0.99 |
+| 4x | 1, 4 accessions pooled | 0.5 | 0.09 | 0.06 | 0.04 | 0.63 | 0.73 | 0.85 |
+| 4x | 1, 4 accessions pooled | 1 | 0.03 | 0.00 | 0.00 | 0.79 | 0.95 | 0.97 |
+| 4x | 2 | 0.5 | 0.06 | 0.05 | 0.02 | 0.81 | 0.97 | 1.00 |
+| 4x | 2 | 1 | 0.00 | 0.01 | 0.00 | 0.96 | 1.00 | 1.00 |
+| 4x | 2, a quarter missing | 0.5 | 0.06 | 0.07 | 0.03 | 0.64 | 0.87 | 0.98 |
+| 4x | 2, a quarter missing | 1 | 0.03 | 0.00 | 0.00 | 0.83 | 0.95 | 1.00 |
+| 6x | 1 | 0.5 | 0.03 | 0.02 | 0.00 | 0.21 | 0.40 | 0.70 |
+| 6x | 1 | 1 | 0.01 | 0.00 | 0.00 | 0.46 | 0.78 | 0.97 |
+| 6x | 2 | 0.5 | 0.07 | 0.01 | 0.00 | 0.49 | 0.71 | 0.88 |
+| 6x | 2 | 1 | 0.01 | 0.00 | 0.00 | 0.70 | 0.96 | 1.00 |
+| 6x | 2, a quarter missing | 0.5 | 0.03 | 0.02 | 0.00 | 0.56 | 0.63 | 0.82 |
+| 6x | 2, a quarter missing | 1 | 0.00 | 0.00 | 0.00 | 0.64 | 0.86 | 0.98 |
+| 8x | 1 | 0.5 | 0.04 | 0.06 | 0.02 | 0.63 | 0.76 | 0.94 |
+| 8x | 1 | 1 | 0.00 | 0.00 | 0.00 | 0.78 | 0.97 | 1.00 |
+| 8x | 2 | 0.5 | 0.09 | 0.01 | 0.01 | 0.59 | 0.69 | 0.85 |
+| 8x | 2 | 1 | 0.00 | 0.01 | 0.00 | 0.78 | 0.94 | 0.98 |
+| 12x | 1 | 0.5 | 0.18 | 0.13 | 0.09 | 0.83 | 0.90 | 0.97 |
+| 12x | 1 | 1 | 0.03 | 0.01 | 0.00 | 0.92 | 1.00 | 1.00 |
+| 12x | 2 | 0.5 | 0.17 | 0.11 | 0.00 | 0.54 | 0.59 | 0.74 |
+| 12x | 2 | 1 | 0.02 | 0.00 | 0.00 | 0.89 | 0.89 | 0.95 |
 
-(Sequences per genome of the tetraploid. The diploid species always have two;
-with only one, up to 35% of the autotetraploids saved more than one per
-locus.) With a single sequence per genome, the two copies of an autotetraploid
-can be swapped freely at every locus, and that alone saves up to about one
-extra lineage per locus. With two, sequences of the same genome have to stay
-together. Since version 0.4.0 `compare_subgenomes()` shows the limit that fits
-the data in the column `by_chance`. Two sequences per genome, and of the
-diploid species, make the answer much clearer.
+- **Autopolyploids:** 0-9% are wrong up to 8x, and up to 18% for 12x with
+  closely related species and few loci.
+- **Allopolyploids:** the rule is careful, so a second parent is often missed if
+  the parents are close relatives and there is one sequence per genome or few
+  loci. "Not shown" therefore does not mean autopolyploid.
+- **One sequence of each diploid species** is not enough: in the first simulation
+  17-34% of the autotetraploids with one sequence per genome were then wrong if
+  the closest species had split 0.5 units before, and 0-10% after 1 unit.
+- **Two sequences per genome** (four of a tetraploid) help tetraploids more than
+  twice as many loci.
+- **A third parent that does not exist** was suggested for at most 2% of the
+  autopolyploids and for 0-17% of the allopolyploids (more than 3% only with
+  5 to 10 loci at 8x and 12x).
 
 ## 5. Polyploids as parents of polyploids
 
@@ -221,7 +249,7 @@ per column; differences below about 0.1 can be chance):
 | True gene trees | 0.87 | 0.97 | 0.87 | 0.97 |
 | ML | 0.60 | 0.83 | 0.80 | 0.97 |
 | **ML, zero-length branches removed** | **0.77** | **0.95** | **0.90** | **1.00** |
-| ... and support < 50% | 0.75 | 0.95 | 0.92 | 1.00 |
+| ... and ultrafast bootstrap support < 50% | 0.75 | 0.95 | 0.92 | 1.00 |
 | ... and support < 70% | 0.67 | 0.95 | 0.90 | 1.00 |
 | ... and support < 95% | 0.13 | 0.32 | 0.53 | 0.78 |
 | 100 bootstrap trees per locus | 0.68 | 0.93 | 0.90 | 1.00 |
@@ -238,8 +266,11 @@ With 1500 bp all kinds of trees gave practically the same result as the true
 trees.
 
 **Autopolyploids.** Proportion of data sets called allopolyploid (40 per
-column) by the MUL tree, and by the MUL tree *and* a saving of more than 2 extra
-lineages in `compare_subgenomes()` (the limit for two sequences per genome):
+column) by the MUL tree / by the MUL tree *and* a saving of more than 2 extra
+lineages (both are needed for `another_parent` in `compare_subgenomes()`; 2 is the
+limit for two sequences per genome). The saving alone is not enough: with the true
+trees it was more than 2 in 0.10 of these data sets, because the two genomes had
+separated long ago, but both went to the same parent.
 
 | Gene trees | 200 bp, 5 loci | 200 bp, 10 loci | 500 bp, 5 loci | 500 bp, 10 loci |
 |---|---|---|---|---|
@@ -253,9 +284,9 @@ lineages in `compare_subgenomes()` (the limit for two sequences per genome):
 All allotetraploids were still recognised with both criteria, except when
 branches below 95% support were removed.
 
-**Support values.** `homoeolog_support()` with 50 replicates, for all data sets
-with 200 and 500 bp. How often was the parent (the closest diploid) of a
-subgenome right, if it had this support?
+**Support values of the parents.** `homoeolog_support()` with 50 replicates, for all data sets
+with 200 and 500 bp. How often was the closest diploid of a subgenome really one of
+the parents, if it had this support?
 
 | Support | bootstrap of the loci | loci and MrBayes sample (`type = "both"`) |
 |---|---|---|

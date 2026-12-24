@@ -64,3 +64,15 @@ test_that("unreadable trees are errors, not wrong trees", {
   expect_warning(read_gene_trees(tree_file("(A,B);", "something else;")), "ignored")
   expect_error(read_gene_trees(list(1, 2)), "tree_sets")
 })
+
+test_that("apostrophes inside names and comments are not quotes", {
+  tips <- function(x) {
+    f <- tempfile(fileext = ".tre"); on.exit(unlink(f))
+    writeLines(x, f)
+    read_gene_trees(c(g = f))[[1]]$tip.label
+  }
+  expect_equal(tips("(O:2,(B's:1,A:1):1);"), c("O", "B's", "A"))
+  expect_equal(tips("(O:2,(B's:1,C's:1):1);"), c("O", "B's", "C's"))
+  expect_equal(tips("(O:2,(B[&note=\"d'Arcy\"]:1,A:1):1);"), c("O", "B", "A"))
+  expect_equal(tips("(O:2,('B''s x':1,A:1):1);"), c("O", "B's x", "A"))
+})

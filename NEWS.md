@@ -20,11 +20,12 @@
 
 ## Autopolyploid or allopolyploid
 
-* `compare_subgenomes()` has a new column `by_chance`: how many extra lineages
-  another subgenome can save without another parent. **The limit of 2 that was
-  recommended before is right only for polyploids with about two sequences per
-  genome.** With a single one it is about one per locus, and the old limit
-  would have taken many autopolyploids for allopolyploids. Please check
+* `compare_subgenomes()` has two new columns: `by_chance`, how many extra
+  lineages another subgenome can save without another parent, and
+  `another_parent`, whether there is evidence for one. **The limit of 2 that was
+  recommended before is right only for the last subgenome of polyploids with
+  about two sequences per genome.** Otherwise it is about one per locus or more,
+  and the old limit took many autopolyploids for allopolyploids. Please check
   such results of version 0.3.0 again.
 
 ## Tests of the method
@@ -40,6 +41,7 @@
   GitHub, so that no compiler is needed.
 * `infer_network_phylonet()` shows PhyloNet's own message if it returns no
   network.
+* Names with an apostrophe that are not in quotes (`B's`) can be read.
 
 # PolyploidNet 0.3.0
 

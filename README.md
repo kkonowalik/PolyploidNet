@@ -181,7 +181,8 @@ across the loci, and the search only assigns the rest.
   shows two parents, also for an autopolyploid, when the possible parents are
   closely related. Check with `compare_subgenomes()`: another parent has to save
   more extra lineages than can be saved by chance. This works best with two
-  sequences per genome (four of a tetraploid) and two per diploid species.
+  sequences per genome (four of a tetraploid) and two per diploid species. It is
+  a careful check, so very closely related parents can be missed.
 - **A low score is not support.** Use `homoeolog_support()`, and simulate data
   like yours with `simulate_gene_trees()`.
 - Up to 12 taxa and subgenomes (16 for the final tree) the best tree is found

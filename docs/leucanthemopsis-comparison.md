@@ -26,21 +26,26 @@ All values are for the same rooted gene trees, so they can be compared.
    like allopolyploids.** This is the bias described in
    [validation.md](validation.md), section 4.
 3. **How many parents do the data support?** Extra lineages saved by one more
-   subgenome (`compare_subgenomes()`). About 4 can be saved by chance, one
-   per locus with more than one allele:
+   subgenome, and in brackets how many can be saved by chance
+   (`compare_subgenomes()`, version 0.4.0):
 
-   | Polyploid | second subgenome | third subgenome | supported |
+   | Polyploid | second subgenome | third subgenome | evidence for |
    |---|---|---|---|
-   | LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 5 | -1 | 2 parents, only just |
-   | LPS189 (*L. longipectinata*, 6x) | 7 | -2 | 2 parents |
-   | LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 1 | | 1 parent |
-   | LPS119_7 (*L. alpina*, 4x) | 2 | | 1 parent |
+   | LPS189 (*L. longipectinata*, 6x) | 7 (6) | -2 (4) | 2 parents |
+   | LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 5 (6) | -1 (3) | 1 parent; a second one is possible |
+   | LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 1 (4) | | 1 parent |
+   | LPS119_7 (*L. alpina*, 4x) | 2 (4) | | 1 parent |
+
+   Only four loci have more than one allele of each polyploid, so a second
+   parent could easily be missed. Version 0.3.0 used a limit of 2, which was too
+   low; with it subsp. *cuneata* seemed to have two parents as well. It still
+   gets two subgenomes below, as in Fig. 4a, but these data alone do not show
+   that it is an allopolyploid.
 
 4. **Compared with Fig. 4a**, three of the four polyploids are of the same type
-   (auto- or allopolyploid), but the closest relatives differ in part. For the
-   two tetraploids "auto" is not a result of this analysis: it follows from
-   giving them one subgenome, because a second one saves only 1 or 2 extra
-   lineages.
+   (auto- or allopolyploid), but the closest relatives differ in part. The type
+   mostly follows from the number of subgenomes that they were given (one for
+   the tetraploids, two for the hexaploids).
 
    | Polyploid | Fig. 4a | Version 0.3.0 |
    |---|---|---|
@@ -50,8 +55,8 @@ All values are for the same rooted gene trees, so they can be compared.
    | LPS189 | one parent, an early branch of *Leucanthemopsis* | allopolyploid: an early branch of *Leucanthemopsis*, and near subsp. *tomentosa* |
 
 5. **The support for the parents is low.** In a bootstrap of the five loci the
-   two hexaploids have two parents in 96% and 100% of the replicates, but
-   which ones they are is uncertain: the closest diploid of a subgenome is the
+   two hexaploids, with two subgenomes each, have two different parents in 96%
+   and 100% of the replicates, but which ones they are is uncertain: the closest diploid of a subgenome is the
    same in 28-61% of the replicates, and most clades within *Leucanthemopsis*
    have 26-55%. Five loci are too few to settle the parents.
 6. **A polyploid as a parent?** In the best tree the hexaploid subsp. *cuneata*

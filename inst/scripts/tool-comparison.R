@@ -4,6 +4,7 @@
 #   Rscript tool-comparison.R run 20 4 est out     20 data sets per setting on 4
 #                                                  cores; saved in folder out
 #   Rscript tool-comparison.R show 20 4 est out    prints the tables
+#   Rscript tool-comparison.R padre 20 4 est out   PADRE with other thresholds
 #   Rscript tool-comparison.R real 1 4 - out       the published example and the
 #                                                  Leucanthemopsis data
 #
@@ -33,7 +34,10 @@ cases <- list(
   "4x auto" = list(ploidy = 4L, tree = "(O:7,(((A:1,T_1:1,T_2:1):1,B:2):2,(C:2,D:2):2):3);"),
   "6x allo" = list(ploidy = 6L, tree = "(O:7,(((A:1,T_1:1):1,B:2):2,(((C:1,T_2:1):1,D:2):1,(E:1,T_3:1):2):1):3);"),
   # the parents are sister species: easily taken for an autopolyploid
-  "4x allo, close parents" = list(ploidy = 4L, tree = "(O:7,(((A:1,T_1:1):1,(B:1,T_2:1):1):2,(C:2,D:2):2):3);"))
+  "4x allo, close parents" = list(ploidy = 4L, tree = "(O:7,(((A:1,T_1:1):1,(B:1,T_2:1):1):2,(C:2,D:2):2):3);"),
+  # ... and had split only half a coalescent unit before the polyploid formed
+  "4x allo, very close parents" = list(ploidy = 4L, tree = "(O:7,(((A:1,T_1:1):0.5,(B:1,T_2:1):0.5):2.5,(C:2,D:2):2):3);"))
+simulated <- c("4x allo, close parents", "4x allo, very close parents")   # not in estimated-trees.R
 
 ## Input: gene trees with tips A, B, ..., O and T_1, T_2, ... --------------
 one <- function(l) structure(l, class = "multiPhylo", names = paste0("g", seq_along(l)))
@@ -49,6 +53,10 @@ newick <- function(g) vapply(unclass(g), ape::write.tree, "")
 ## The programs: each returns a MUL tree with tips T_1, T_2, ... ------------
 number_copies <- function(t, label = "T") {
   i <- which(t$tip.label == label)
+  if (length(i) == 1L) {            # not doubled: both copies are in one place
+    t$tip.label[i] <- "both"
+    return(ape::read.tree(text = sub("both", "(T_1,T_2)", ape::write.tree(plain(t)))))
+  }
   t$tip.label[i] <- paste0("T_", seq_along(i))
   t
 }
@@ -58,13 +66,13 @@ species_table <- function(g, ploidy) {
 }
 polyploidnet <- function(g, binary, ploidy, dir, ...) assign_homoeologs(g, species_table(g, ploidy), "O", ...)
 
-# As the guide recommends: another subgenome only if it saves more extra lineages
-# than can be expected by chance. Otherwise the copies are left together
+# As the guide recommends: another subgenome only if compare_subgenomes() finds
+# evidence for another parent. Otherwise the copies are left together
 # (autopolyploid).
 checked <- function(g, binary, ploidy, dir) {
   tab <- species_table(g, ploidy)
   x <- compare_subgenomes(g, tab, "O")
-  k <- 1L + sum(cumprod(x$saved[-1] > x$by_chance[-1]))
+  k <- 1L + sum(cumprod(x$another_parent[-1]))
   r <- assign_homoeologs(g, tab, "O", subgenomes = c(T = k))
   t <- ape::write.tree(plain(r$mul_tree))
   if (k == 1L) t <- sub("T_1", paste0("(", paste0("T_", seq_len(ploidy / 2), collapse = ","), ")"), t)
@@ -124,13 +132,14 @@ polyphest <- function(g, binary, ploidy, dir) {
   list(mul_tree = ape::root(t, "O", resolve.root = TRUE))
 }
 
-padre <- function(g, binary, ploidy, dir) {
+padre <- function(g, binary, ploidy, dir, at_least = ceiling(length(g) / 2)) {
   # fully resolved trees: with polytomies it often crashes
   writeLines(newick(labels_to(binary, function(x) sub("_.*", "", x))), file.path(dir, "g.nw"))
-  # clusters that are in more than half of the gene trees, and of all resolved
-  # trees with them the one with the fewest hybridisations (its option "-o b"
-  # does the same, but often crashes)
-  x <- quiet("java", c("-jar", env("PADRE"), "-i g.nw -t", length(g) %/% 2 + 1, "-o a"), dir)
+  # clusters that are in at least half of the gene trees (the manual recommends no
+  # number; "padre" below tries others), and of all resolved trees with them the
+  # one with the fewest hybridisations (its option "-o b" does the same, but
+  # often crashes)
+  x <- quiet("java", c("-jar", env("PADRE"), "-i g.nw -t", at_least, "-o a"), dir)
   f <- file.path(dir, "g.nw-result")
   if (!file.exists(f)) stop("PADRE crashed")
   t <- lapply(readLines(f, warn = FALSE), function(y) number_copies(ape::read.tree(text = y)))
@@ -173,6 +182,7 @@ if (nzchar(env("ALLCOPOL"))) tools[["AllCoPol"]] <- allcopol
 if (nzchar(env("PHYLONET_NETWORK_JAR"))) tools[["MPAllopp"]] <- function(...) {
   options(PolyploidNet.phylonet = env("PHYLONET_NETWORK_JAR")); mpallopp(...)
 }
+if (nzchar(env("PHYLONET_NETWORK_JAR"))) tools[["MPAllopp, 2 sequences"]] <- tools[["MPAllopp"]]
 if (nzchar(env("POLYPHEST"))) tools[["Polyphest"]] <- polyphest
 if (nzchar(env("GRAMPA"))) tools[["GRAMPA"]] <- grampa
 if (nzchar(env("PADRE"))) tools[["PADRE"]] <- padre
@@ -232,48 +242,77 @@ if (part == "real") {
   quit()
 }
 
+# Gene trees of one data set: `g` with polytomies, `binary` fully resolved.
+input_trees <- function(case, input, rep, two = FALSE) {
+  # one sequence per genome, because not all programs can use more
+  pick <- if (two) identity else first_allele
+  truth <- ape::read.tree(text = cases[[case]]$tree)
+  if (input == "true, 50 loci") {
+    set.seed(5000 + 10 * rep + match(case, names(cases)))
+    g <- one(lapply(unclass(simulate_gene_trees(ape::multi2di(truth), 50, alleles = 1)), pick))
+  } else if (case %in% simulated) {
+    set.seed(7000 + 1000 * (match(case, simulated) - 1) + rep)
+    g <- one(lapply(unclass(simulate_gene_trees(truth, 10, alleles = 1)), pick))
+  } else {
+    d <- readRDS(file.path(est, sprintf("%s_500_%03d.rds", sub(" ", "_", case), rep)))
+    if (input != "true, 10 loci") {
+      binary <- one(lapply(d, function(y) pick(ape::root(y$ml, c("O_a1", "O_a2"), resolve.root = TRUE, edgelabel = TRUE))))
+      # branches without any substitution are arbitrary: polytomies for the
+      # programs that can use them
+      return(list(g = collapse_branches(binary, length = 1e-5), binary = binary))
+    }
+    g <- one(lapply(d, function(y) pick(y$true)))
+  }
+  list(g = g, binary = g)
+}
+same_parents <- function(t, truth) {
+  o <- polyploid_origins(t, "T"); p <- polyploid_origins(truth, "T")
+  identical(sort(rep(o$closest_diploids, o$n_subgenomes)), sort(rep(p$closest_diploids, p$n_subgenomes)))
+}
+
+## PADRE with other thresholds ----------------------------------------------
+if (part == "padre") {
+  jobs <- expand.grid(at_least = 2:7, input = c("true, 10 loci", "ML, 10 loci"), case = names(cases), rep = seq_len(reps),
+                      stringsAsFactors = FALSE)
+  jobs <- jobs[!(jobs$case %in% simulated & jobs$input == "ML, 10 loci"), ]
+  jobs$result <- unlist(parallel::mclapply(seq_len(nrow(jobs)), function(i) {
+    x <- jobs[i, ]; y <- input_trees(x$case, x$input, x$rep)
+    dir <- tempfile("tool"); dir.create(dir); on.exit(unlink(dir, recursive = TRUE))
+    t <- tryCatch(padre(y$g, y$binary, cases[[x$case]]$ploidy, dir, x$at_least)$mul_tree, error = function(e) NULL)
+    if (is.null(t)) "crashed" else if (same_parents(t, ape::read.tree(text = cases[[x$case]]$tree))) "right" else "wrong"
+  }, mc.cores = cores))
+  jobs$case <- factor(jobs$case, names(cases))
+  for (k in c("right", "crashed")) {
+    cat("\n", k, ", by the number of gene trees that must have a cluster\n", sep = "")
+    print(stats::ftable(tapply(jobs$result == k, jobs[c("case", "input", "at_least")], sum)))
+  }
+  quit()
+}
+
 if (part == "run") {
   jobs <- expand.grid(tool = names(tools), input = c("true, 10 loci", "ML, 10 loci", "true, 50 loci"), case = names(cases),
                       rep = seq_len(reps), stringsAsFactors = FALSE)
   # GRAMPA knows one doubling; AllCoPol would need about 10 minutes for 50 loci
   jobs <- jobs[!(jobs$tool == "GRAMPA" & jobs$case == "6x allo") & !(jobs$tool == "AllCoPol" & jobs$input == "true, 50 loci") &
-                 !(jobs$case == "4x allo, close parents" & jobs$input == "ML, 10 loci") &
-                 !(jobs$tool == "PolyploidNet, 2 sequences" & (jobs$case == "4x allo, close parents" | jobs$input == "true, 50 loci")), ]
+                 !(jobs$case %in% simulated & jobs$input == "ML, 10 loci") &
+                 !(grepl("2 sequences", jobs$tool) & (jobs$case %in% simulated | jobs$input == "true, 50 loci")), ]
   jobs$file <- file.path(out, sprintf("%s-%s-%s-%03d.rds", gsub("[^A-Za-z0-9]", "", jobs$tool), gsub("[^A-Za-z0-9]", "", jobs$input),
                                       gsub("[ ,]+", "_", jobs$case), jobs$rep))
   jobs <- jobs[!file.exists(jobs$file), ]
   x <- parallel::mclapply(seq_len(nrow(jobs)), function(i) {
     x <- jobs[i, ]; case <- cases[[x$case]]
     truth <- ape::read.tree(text = case$tree)
-    if (x$input == "true, 50 loci") {
-      set.seed(5000 + 10 * x$rep + match(x$case, names(cases)))
-      g <- binary <- one(lapply(unclass(simulate_gene_trees(ape::multi2di(truth), 50, alleles = 1)), first_allele))
-    } else if (x$case == "4x allo, close parents") {
-      set.seed(7000 + x$rep)
-      g <- binary <- one(lapply(unclass(simulate_gene_trees(truth, 10, alleles = 1)), first_allele))
-    } else {
-      d <- readRDS(file.path(est, sprintf("%s_500_%03d.rds", sub(" ", "_", x$case), x$rep)))
-      # one sequence per genome, because not all programs can use more
-      if (x$tool == "PolyploidNet, 2 sequences") first_allele <- identity
-      if (x$input == "true, 10 loci") g <- binary <- one(lapply(d, function(y) first_allele(y$true))) else {
-        ml <- lapply(d, function(y) ape::root(y$ml, c("O_a1", "O_a2"), resolve.root = TRUE, edgelabel = TRUE))
-        binary <- one(lapply(ml, first_allele))
-        # branches without any substitution are arbitrary: polytomies for the
-        # programs that can use them
-        g <- collapse_branches(binary, length = 1e-5)
-      }
-    }
+    y <- input_trees(x$case, x$input, x$rep, two = grepl("2 sequences", x$tool))
     dir <- tempfile("tool"); dir.create(dir)
     on.exit(unlink(dir, recursive = TRUE))
-    time <- system.time(r <- tryCatch(suppressMessages(tools[[x$tool]](g, binary, case$ploidy, dir)), error = identity))[[3]]
+    time <- system.time(r <- tryCatch(suppressMessages(tools[[x$tool]](y$g, y$binary, case$ploidy, dir)), error = identity))[[3]]
     res <- cbind(x[c("tool", "input", "case", "rep")], seconds = time, failed = inherits(r, "error"), parents = NA, mul_tree = NA,
                  allo = NA, extra_lineages = NA, message = if (inherits(r, "error")) conditionMessage(r) else "")
     if (!res$failed) {
-      o <- polyploid_origins(r$mul_tree, "T"); p <- polyploid_origins(truth, "T")
-      res$parents <- identical(sort(rep(o$closest_diploids, o$n_subgenomes)), sort(rep(p$closest_diploids, p$n_subgenomes)))
+      res$parents <- same_parents(r$mul_tree, truth)
       # (the order of three equally old branches cannot be right or wrong)
       if (x$case != "4x auto") res$mul_tree <- topology(r$mul_tree) == topology(truth)
-      res$allo <- o$origin[1] == "allo"
+      res$allo <- polyploid_origins(r$mul_tree, "T")$origin[1] == "allo"
       if (!is.null(r$extra_lineages)) res$extra_lineages <- r$extra_lineages
       attr(res, "tree") <- ape::write.tree(plain(r$mul_tree))
     }
