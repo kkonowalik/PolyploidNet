@@ -290,7 +290,7 @@ coal_tree <- function(tr) {
 # order of their branches
 topology_key <- function(t, species) {
   n <- length(t$tips)
-  lab <- ifelse(is.na(species[t$tips]), t$tips, species[t$tips])
+  lab <- ifelse(is.na(species[t$tips]), t$tips, as.character(species[t$tips]))
   kids <- split(seq_along(t$parent), t$parent + 1L)
   go <- function(v) if (v <= n) lab[v] else paste0("(", paste(sort(vapply(kids[[as.character(v)]], go, ""), method = "radix"), collapse = ","), ")")
   go(which(t$parent < 0L))

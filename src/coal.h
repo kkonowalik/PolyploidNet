@@ -180,7 +180,29 @@ class DataW : public Data {
       return (size_t)h;
     }
   };
-  typedef std::unordered_map<Key, int, KeyHash> Index;
+  // Where is a state in a list of states? (Open addressing: much faster than
+  // std::unordered_map, and this is where most of the time is spent.)
+  class Index {
+    const std::vector<Key> &key;
+    std::vector<int> slot;
+    size_t used;
+   public:
+    explicit Index(const std::vector<Key> &k) : key(k), slot(256, -1), used(0) {}
+    // the position of k, or -1. Then the caller appends k to the list, puts its
+    // position in here, and calls added().
+    int &find(const Key &k) {
+      const size_t mask = slot.size() - 1;
+      size_t h = KeyHash()(k) & mask;
+      while (slot[h] >= 0 && !(key[slot[h]] == k)) h = (h + 1) & mask;
+      return slot[h];
+    }
+    void added() {
+      if (++used * 2 <= slot.size()) return;
+      std::vector<int> old(slot.size() * 2, -1);
+      old.swap(slot);
+      for (size_t i = 0; i < old.size(); i++) if (old[i] >= 0) find(key[old[i]]) = old[i];
+    }
+  };
 
   struct Field { int word, shift; u64 mask; };
   struct GeneTree {
@@ -290,10 +312,11 @@ class DataW : public Data {
   // Adds all states that can be reached by coalescence. `here`: leaves of every
   // diploid species that have entered below this branch.
   void close(const GeneTree &g, Branch &b, const std::vector<char> &here) {
-    Index idx;
+    Index idx(b.key);
     std::vector<std::vector<int>> level;
     for (int i = 0; i < b.nb; i++) {
-      idx[b.key[i]] = i;
+      idx.find(b.key[i]) = i;
+      idx.added();
       if ((int)level.size() <= b.m[i]) level.resize(b.m[i] + 1);
       level[b.m[i]].push_back(i);
     }
@@ -313,14 +336,13 @@ class DataW : public Data {
           for (int w = 0; w < W && done; w++) done = !(n.w[w] & g.below[p].w[w]);
           if (done) { g.add(n, p, -1); if (g.parent[p] >= 0) g.add(n, g.parent[p], 1); }
         }
-        typename Index::iterator f = idx.find(n);
-        int j;
-        if (f == idx.end()) {
-          j = (int)b.key.size();
+        int &at = idx.find(n), j = at;
+        if (j < 0) {
+          at = j = (int)b.key.size();
           room(b.key.size());
-          idx[n] = j;
           b.key.push_back(n); b.m.push_back(m - 1); level[m - 1].push_back(j);
-        } else j = f->second;
+          idx.added();
+        }
         b.edges.push_back(Edge{i, j, c * (c - 1.0) / (m * (m - 1.0))});
       }
     }
@@ -384,7 +406,7 @@ class DataW : public Data {
       }
       f = b.init;
     } else {
-      Index idx;
+      Index idx(b.key);
       std::vector<int> ia, ic;                     // the states that are used, by alleles
       std::vector<std::pair<int, int>> ra, rc;
       by_alleles(*a, ia, ra); by_alleles(*c, ic, rc);
@@ -405,14 +427,13 @@ class DataW : public Data {
           Key k;
           k.sub = sa + sc;
           for (int w = 0; w < W; w++) k.w[w] = ka.w[w] + kc.w[w];
-          typename Index::iterator it = idx.find(k);
-          int s;
-          if (it == idx.end()) {
-            s = (int)b.key.size();
+          int &at = idx.find(k), s = at;
+          if (s < 0) {
+            at = s = (int)b.key.size();
             room(b.key.size());
-            idx[k] = s;
             b.key.push_back(k); b.m.push_back(a->m[ia[p]] + c->m[ic[r]]); f.push_back(0);
-          } else s = it->second;
+            idx.added();
+          }
           f[s] += ways * a->top[ia[p]] * c->top[ic[r]];
           b.joins.push_back(Join{s, ia[p], ic[r], ways});
         }

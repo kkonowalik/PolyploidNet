@@ -232,6 +232,21 @@ test_that("sets of trees, collapsed trees and several polyploids can be used", {
   expect_equal(infer_parents(more, b, "O", polyploids = "U")$parents$closest_diploids, "D")
 })
 
+test_that("incomplete loci can be used", {
+  d <- simulated_data("(O:7,(((A:1,T_1:1):1,B:2):2,((C:1,T_2:1):1,D:2):2):3);", 9, 4L)
+  g <- d$trees
+  drop <- function(t, what) ape::drop.tip(t, grep(what, t$tip.label, value = TRUE))
+  g[[1]] <- drop(g[[1]], "^T_"); g[[2]] <- drop(g[[2]], "^O"); g[[3]] <- drop(g[[3]], "^A"); g[[4]] <- drop(g[[4]], "^T_1")
+  g[[5]] <- drop(g[[5]], "^[ABC]")
+  a <- as.data.frame(d$alleles)
+  a <- a[paste(a$locus, a$allele) %in% unlist(lapply(names(g), function(l) paste(l, g[[l]]$tip.label))), ]
+  r <- infer_parents(g, a, "O")
+  expect_equal(r$parents$closest_diploids, c("A", "C"))
+  expect_equal(nrow(r$alleles), sum(a$species == "T"))
+  expect_false(names(g)[1] %in% r$alleles$locus)
+  expect_error(infer_parents(g[1], a[a$locus == names(g)[1], ], "O"), "polyploid")
+})
+
 test_that("many alleles are analysed in parts and pooled accessions share the parents", {
   d <- simulated_data("(O:7,(((A:1,T_1:1):1,B:2):2,((C:1,T_2:1):1,D:2):2):3);", 6, 4L, alleles = c(A = 1, B = 1, C = 1, D = 1, O = 1, T_1 = 4, T_2 = 4))
   a <- as.data.frame(d$alleles)
