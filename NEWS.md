@@ -1,3 +1,31 @@
+# PolyploidNet 0.5.0
+
+## Auto- or allopolyploid, and how many parents?
+
+* **`infer_parents()`** finds from how many different parents the genomes of a
+  polyploid come, which diploids are closest to them, how many chromosome sets
+  each of them contributed, and from which parent every allele comes. All of these
+  have a support value or a probability. It uses the probability of the gene trees
+  under the multispecies coalescent, summed exactly over all ways to distribute the
+  alleles, instead of the number of extra lineages.
+* On 350 new simulated data sets it was right more often than
+  `compare_subgenomes()` and than every other program that we tried:
+  `docs/tool-comparison.md`.
+* It works up to 22x. Polytomies count as all their resolutions, several gene trees
+  per locus and several accessions can be used, and `bootstrap` tests the number of
+  parents with simulated data.
+* `assign_homoeologs()` and `homoeolog_support()` accept its result as
+  `subgenomes`, to get a MUL tree with one subgenome per parent.
+* The published permutation method and `compare_subgenomes()` are unchanged.
+
+## Tests of the method
+
+* The comparison with other programs was repeated with new data: 50 data sets for
+  each of seven cases, among them an allo-octoploid and an autotetraploid with a
+  very close relative.
+* New simulations of high ploidies, auto- and allopolyploids, and gene trees
+  estimated from sequences for `infer_parents()`: `docs/validation.md`.
+
 # PolyploidNet 0.4.0
 
 ## Weakly supported branches

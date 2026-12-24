@@ -5,7 +5,32 @@ plastid tree of the paper, rooted on *Castrilanthemum* (IA2170); two
 tetraploids and two hexaploids. The codes are explained in the
 [table](#taxa) below.
 
-## Results with version 0.3.0 (built-in engine)
+## How many parents? Results with version 0.5.0
+
+`infer_parents()` calculates how probable the gene trees are with one, two or three
+parents. `support` compares these numbers; 0.5 means that two of them explain the
+data equally well.
+
+| Polyploid | 1 parent | 2 parents | 3 parents | Closest diploids with two parents (support of each) |
+|---|---|---|---|---|
+| LPS189 (*L. longipectinata*, 6x) | 0.02 | **0.94** | 0.04 | 4x: an early branch of *Leucanthemopsis* (0.97); 2x: subsp. *tomentosa* (0.48) |
+| LPS168_9 (*L. alpina* subsp. *cuneata*, 6x) | 0.47 | 0.51 | 0.02 | 4x: *L. pallida* var. *virescens* (0.60); 2x: var. *bilbilitanum* (0.60) |
+| LPS150_1 (*L. pallida* subsp. *spathulifolia*, 4x) | 0.45 | 0.55 | | *L. pectinata* (0.91); var. *virescens* (0.57) |
+| LPS119_7 (*L. alpina*, 4x) | 0.48 | 0.52 | | *L. alpina* (0.62); *L. alpina* + subsp. *tomentosa* (0.60) |
+
+- **Only *L. longipectinata* is clearly an allopolyploid.** One parent is certain,
+  an early branch of the genus as in Fig. 4a. The second one is somewhere near
+  subsp. *tomentosa*, but could also be another lineage.
+- **For the other three, these five loci cannot decide** between one and two
+  parents. Where there are two, they are close relatives of each other. For
+  *cuneata* this agrees with what `compare_subgenomes()` says below. Fig. 4a shows it
+  as an allopolyploid of the *pulverulenta* / *bilbilitanum* lineage and the
+  *longipectinata* lineage, which is possible, but not shown by these gene trees
+  alone.
+- More loci would help most. All four polyploids together took 51 seconds on four
+  cores.
+
+## Assignment of the alleles: results with version 0.3.0 (built-in engine)
 
 | Analysis | Extra lineages of the MUL tree |
 |---|---|

@@ -3,7 +3,7 @@
 # hexaploids. Results and discussion: docs/leucanthemopsis-comparison.md in the
 # package repository.
 #
-#   Rscript leucanthemopsis.R            built-in engine (less than 1 minute)
+#   Rscript leucanthemopsis.R            built-in engine (about 3 minutes)
 #   Rscript leucanthemopsis.R phylonet   also the original pipeline with
 #                                        PhyloNet 3.8.2 (needs Java and
 #                                        install_phylonet("3.8.2"))
@@ -29,7 +29,12 @@ print(search)
 cat("\n### How many parents does each polyploid need?\n")
 print(compare_subgenomes(trees, d$alleles, outgroup = "IA2170"))
 
-cat("\n### Subgenomes reduced to the numbers supported above\n")
+cat("\n### The same question with the coalescent likelihood\n")
+who <- infer_parents(trees, d$alleles, outgroup = "IA2170",
+                     cores = if (.Platform$OS.type == "windows") 1L else 4L)
+print(who)
+
+cat("\n### Two subgenomes for the hexaploids, as in Fig. 4a, one for the tetraploids\n")
 few <- c(LPS119_7 = 1, LPS150_1 = 1, LPS168_9 = 2, LPS189 = 2)
 res <- assign_homoeologs(trees, d$alleles, outgroup = "IA2170", subgenomes = few)
 print(res)

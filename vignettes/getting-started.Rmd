@@ -161,6 +161,10 @@ ways to use such sets:
   This carries the uncertainty of the gene trees into the result
   (`type = "both"` also bootstraps the loci).
 
+`infer_parents(sets, ...)` first makes a majority-rule consensus tree for every
+polyploid and locus. With `sets = "average"` it uses the mean probability of the
+trees instead. This is slower, and it can be too sure if the sequences are short.
+
 Trees from Bayesian and from parsimony analyses can be analysed separately and
 compared.
 
@@ -199,9 +203,9 @@ high$search       # did the starts agree?
 
 The three parents are found, with the right number of genomes from each.
 Genomes of the same parent (`A` and `C` twice) are interchangeable, so only the
-number of *different* parents can be inferred. The number of parents, and how many chromosome sets came from each, need not be
-known before. For a MUL tree with one subgenome per parent, give the result to
-`assign_homoeologs()`:
+number of *different* parents can be inferred. `infer_parents()` finds it, together
+with the number of chromosome sets from each parent. For a MUL tree with one
+subgenome per parent, give the result to `assign_homoeologs()`:
 
 ```{r high-few}
 who10 <- infer_parents(trees, tab, outgroup = "O")
@@ -388,15 +392,24 @@ which unsupported branches are polytomies already.
 
 ### The analysis
 
-```{r leuc-compare}
-compare_subgenomes(trees, tab, outgroup = "IA2170")
+First the number of parents. This takes about a minute, so the code is not run
+here:
+
+```{r leuc-infer, eval = FALSE}
+infer_parents(trees, tab, outgroup = "IA2170", cores = 4)
 ```
 
-There is evidence for a second parent only for the hexaploid `LPS189`. For the other
-hexaploid, `LPS168_9`, a second one saves 5 extra lineages, which can still be
-chance with so few loci, and for the tetraploids only 1 or 2. In the paper
-`LPS168_9` is an allopolyploid, so we use two subgenomes for both hexaploids
-here, and one for the tetraploids:
+| Polyploid | Support for 1 parent | 2 parents | 3 parents |
+|---|---|---|---|
+| `LPS189` (6x) | 0.02 | **0.94** | 0.04 |
+| `LPS168_9` (6x) | 0.47 | 0.51 | 0.02 |
+| `LPS150_1` (4x) | 0.45 | 0.55 | |
+| `LPS119_7` (4x) | 0.48 | 0.52 | |
+
+Only the hexaploid `LPS189` is clearly an allopolyploid. For the others, five loci
+are not enough to decide, and "not decided" is the right answer. In the paper
+`LPS168_9` is an allopolyploid as well, so we use two subgenomes for both
+hexaploids here, and one for the tetraploids:
 
 ```{r leuc-run, fig.width = 7, fig.height = 6}
 few <- c(LPS119_7 = 1, LPS150_1 = 1, LPS168_9 = 2, LPS189 = 2)

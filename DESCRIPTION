@@ -1,12 +1,14 @@
 Package: PolyploidNet
 Type: Package
 Title: Assign Polyploid Alleles to Parental Subgenomes by Minimising Deep Coalescences
-Version: 0.4.0
+Version: 0.5.0
 Authors@R: person("Kamil", "Konowalik", role = c("aut", "cre"), email = "kamil.konowalik@gmail.com")
 Description: Assigns the alleles of polyploids to parental subgenomes with the
     permutation and minimising-deep-coalescences method of Oberprieler, Wagner,
     Tomasello and Konowalik (2017) <doi:10.1111/2041-210X.12694>, and builds a
-    multilabelled species tree and a species network. A built-in search engine
+    multilabelled species tree and a species network. The number of parents, their
+    contributions and the origin of every allele are inferred with the multispecies
+    coalescent. A built-in search engine
     handles any ploidy level, unrooted gene trees and several gene trees per
     locus (posterior samples or equally parsimonious trees), and gives support
     values. The program 'PhyloNet' can be used as an alternative engine.
