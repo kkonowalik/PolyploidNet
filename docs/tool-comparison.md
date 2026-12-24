@@ -170,6 +170,11 @@ is a good check: if they agree, the result does not depend on the method.
 - The gene trees were simulated under the coalescent without gene duplication,
   loss or gene flow. This suits the methods that count extra lineages. GRAMPA was
   made for a different kind of data.
+- MPAllopp and Polyphest choose at random among equally good results. When the 60
+  data sets with ML trees and one sequence per genome were run again, 4 results of
+  MPAllopp and 1 of Polyphest were different, which changes a number in the table
+  by one at most. PolyploidNet, GRAMPA and PADRE gave the same results again;
+  AllCoPol was not repeated. The table has the first runs.
 - Up to three hybridisations or parents, one polyploid at a time and at most 50
   loci. Hundreds of loci, for which Polyphest was made, were not tested.
 - **AllCoPol** 0.1.2: hill climbing with 100 iterations, as its manual recommends
