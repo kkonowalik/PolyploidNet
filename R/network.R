@@ -30,7 +30,7 @@
 #' @export
 mul_to_network <- function(x, polyploids = NULL) {
   origins <- polyploid_origins(x, polyploids)
-  attr(origins, "species") <- NULL
+  attr(origins, "species") <- attr(origins, "tips") <- NULL
   mdc <- inherits(x, "polyploid_mdc")
   tree <- if (mdc) x$mul_tree else x
   n_sub <- if (mdc) result_subgenomes(x) else guess_subgenomes(tree$tip.label, polyploids)

@@ -5,6 +5,7 @@
 #   Rscript estimated-trees.R simulate 20 4 out     20 data sets per setting on
 #                                                   4 cores, saved in folder out
 #   Rscript estimated-trees.R analyse 20 4 out      the analyses of these trees
+#   Rscript estimated-trees.R infer 20 4 out        infer_parents() with these trees
 #   Rscript estimated-trees.R support 20 4 out      are the support values right?
 #
 # Needs iqtree2 and mb (MrBayes) in the search path and the R package phangorn.
@@ -185,6 +186,49 @@ if (part == "analyse") {
   r <- rbind(old, do.call(rbind, r[!bad]))
   r$trees <- factor(r$trees, levels = unique(r$trees))
   saveRDS(r, file.path(out, "results.rds"))
+}
+
+## infer_parents() with every kind of tree ----------------------------------
+if (part == "infer") {
+  files <- file.path(out, paste0(settings$id, ".rds"))
+  use <- which(file.exists(files) & settings$sites < 1500)
+  kinds <- c("true trees", "ML, as they are", "ML", "ML, support < 70% removed", "ML, support < 95% removed", "MrBayes consensus",
+             "consensus of 100 posterior trees", "average of 10 posterior trees", "consensus of all MP trees", "average of up to 10 MP trees")
+  jobs <- expand.grid(kind = kinds, loci = c(5, 10), i = use, stringsAsFactors = FALSE)
+  jobs <- jobs[!(grepl("average", jobs$kind) & grepl("6x", settings$case[jobs$i])), ]        # these take long
+  r <- parallel::mclapply(seq_len(nrow(jobs)), function(j) {
+    x <- settings[jobs$i[j], ]; case <- cases[[x$case]]
+    d <- readRDS(files[jobs$i[j]])[seq_len(jobs$loci[j])]
+    tab <- table_for(d, case$ploidy)
+    get <- function(what, n = NULL) {
+      t <- lapply(d, `[[`, what)
+      if (!is.null(n)) t <- tree_sets(lapply(t, function(y) y[unique(round(seq(1, length(y), length.out = n)))])) else t <- one(t)
+      suppressMessages(root_gene_trees(t, tab, "O"))
+    }
+    g <- switch(jobs$kind[j], "true trees" = get("true"), "ML, as they are" = , "ML" = get("ml"),
+                "ML, support < 70% removed" = collapse_branches(get("ml"), support = 70), "ML, support < 95% removed" = collapse_branches(get("ml"), support = 95),
+                "MrBayes consensus" = get("bayes"), "consensus of 100 posterior trees" = get("posterior", 100),
+                "average of 10 posterior trees" = get("posterior", 10),
+                "consensus of all MP trees" = get("mp", 1000), "average of up to 10 MP trees" = get("mp", 10))
+    time <- system.time(q <- infer_parents(g, tab, "O", min_length = if (jobs$kind[j] != "ML, as they are") 1e-5,
+                                          sets = if (grepl("average", jobs$kind[j])) "average" else "consensus"))[[3]]
+    truth <- polyploid_origins(ape::read.tree(text = case$tree), "T")
+    data.frame(case = x$case, sites = x$sites, rep = x$rep, loci = jobs$loci[j], trees = jobs$kind[j],
+               right = setequal(q$parents$closest_diploids, truth$closest_diploids) && nrow(q$parents) == nrow(truth),
+               support = min(max(q$models$support), q$parents$support), seconds = time)
+  }, mc.cores = cores, mc.preschedule = FALSE)
+  bad <- vapply(r, inherits, TRUE, "try-error")
+  if (any(bad)) print(unique(unlist(r[bad])))
+  r <- do.call(rbind, r[!bad])
+  r$trees <- factor(r$trees, levels = kinds)
+  r$origin <- ifelse(grepl("auto", r$case), "auto", "allo")
+  saveRDS(r, file.path(out, "infer.rds"))
+  cat("infer_parents(): proportion of data sets with all parents right\n")
+  print(round(stats::ftable(tapply(r$right, r[c("trees", "origin", "sites", "loci")], mean)), 2))
+  cat("Right results by support\n")
+  r$sure <- cut(r$support, c(0, 0.8, 0.95, 1), c("< 0.8", "0.8-0.95", "> 0.95"))
+  print(stats::ftable(table(r[c("trees", "sure", "right")])))
+  print(round(tapply(r$seconds, r[c("trees", "case")], stats::median), 2))
 }
 
 if (part %in% c("analyse", "show")) {

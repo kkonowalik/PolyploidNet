@@ -5,10 +5,13 @@
 #                                      al. (2017), 25 replicates per setting
 #   Rscript simulations.R ploidy 10    4x to 22x, 10 replicates each
 #   Rscript simulations.R auto 100     auto- against allotetraploids
-#   Rscript simulations.R chance 100   the rule of compare_subgenomes(), 4x to 12x
+#   Rscript simulations.R chance 100   infer_parents() and the rule of
+#                                      compare_subgenomes(), 3x to 12x
 #   Rscript simulations.R parents 50   polyploids as parents of polyploids
 #
-# An optional third argument is the number of processor cores.
+# An optional third argument is the number of processor cores. The parts "ploidy"
+# and "chance" can be restricted with a fourth one, e.g. "split == 1". They save
+# the result of every data set in the file given by the environment variable SAVE.
 
 library(PolyploidNet)
 args <- commandArgs(trailingOnly = TRUE)
@@ -101,32 +104,44 @@ if (part == "ploidy") {
     }
     ape::multi2di(ape::read.tree(text = s))
   }
-  d <- expand.grid(ploidy = names(parents), gap = c(1, 0.25), missing = c(0, 0.4), stringsAsFactors = FALSE)
+  # sequences per genome; with two, a 22x polyploid has 22 alleles per locus
+  d <- expand.grid(ploidy = names(parents), gap = c(1, 0.25), missing = c(0, 0.4), sequences = 1:2, stringsAsFactors = FALSE)
+  if (length(args) >= 4) d <- d[eval(parse(text = args[4]), d), ]            # e.g. "sequences == 1 & gap == 1"
   jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
+  jobs <- jobs[order(jobs$rep, -jobs$i), ]
   m <- run(seq_len(nrow(jobs)), function(j) {
     x <- d[jobs$i[j], ]
-    set.seed(j)
+    set.seed(1000 * as.integer(rownames(x)) + jobs$rep[j])
     p <- parents[[x$ploidy]]
-    g <- simulate_gene_trees(sim_tree(p, x$gap), 8)
+    n <- as.integer(sub("x", "", x$ploidy))
+    st <- sim_tree(p, x$gap)
+    g <- simulate_gene_trees(st, 8, alleles = stats::setNames(ifelse(startsWith(st$tip.label, "T_"), x$sequences, 2), st$tip.label))
     for (i in seq_along(g)) {
       t <- g[[i]]$tip.label
       drop <- t[startsWith(t, "T_") & stats::runif(length(t)) < x$missing]
       if (length(drop)) g[[i]] <- ape::drop.tip(g[[i]], drop)
     }
-    time <- system.time(
-      r <- assign_homoeologs(g, table_for(g, as.integer(sub("x", "", x$ploidy))), "O",
-                             method = "search", starts = 4, iterations = 5))[["elapsed"]]
+    tab <- table_for(g, n)
+    truth <- stats::setNames(rep(names(p), p), paste0("T_", seq_len(sum(p))))
+    origin <- function(allele) truth[sub("_a[0-9]+$", "", allele)]
+    right <- function(o, sets) identical(rep(o$closest_diploids, sets)[order(rep(o$closest_diploids, sets))], sort(unname(truth)))
     # closest diploid of the subgenome of every allele against the true parent
+    t1 <- system.time(r <- assign_homoeologs(g, tab, "O", method = "search", starts = 4, iterations = 5))[["elapsed"]]
     o <- polyploid_origins(r)
     near <- stats::setNames(rep(o$closest_diploids, o$n_subgenomes), unlist(strsplit(o$subgenomes, ", ")))
     al <- strsplit(r$pairings$alleles, ",")
-    truth <- stats::setNames(rep(names(p), p), paste0("T_", seq_len(sum(p))))
-    c(right_parent = mean(near[paste0("T_", rep(r$pairings$subgenome, lengths(al)))] ==
-                            truth[sub("_a[0-9]+$", "", unlist(al))]), seconds = time)
+    t2 <- system.time(q <- infer_parents(g, tab, "O"))[["elapsed"]]
+    c(assign_alleles = mean(near[paste0("T_", rep(r$pairings$subgenome, lengths(al)))] == origin(unlist(al))),
+      infer_alleles = mean(q$alleles$parent == origin(q$alleles$allele)),
+      assign_all = right(o, o$n_subgenomes), infer_all = right(q$parents, q$parents$sets / 2),
+      infer_which = setequal(q$parents$closest_diploids, names(p)), infer_support = max(q$models$support),
+      assign_s = t1, infer_s = t2)
   })
+  if (nzchar(Sys.getenv("SAVE"))) saveRDS(cbind(d[jobs$i, ], rep = jobs$rep, m), Sys.getenv("SAVE"))
   a <- stats::aggregate(as.data.frame(m), list(i = jobs$i), mean)
-  cat("Proportion of alleles assigned to a subgenome with the right parent, and run time\n")
-  print(cbind(d, right_parent = round(a$right_parent, 2), seconds = round(a$seconds, 2)))
+  cat("assign_homoeologs() and infer_parents(): alleles assigned to the right parent; all parents and their numbers of\n",
+      "genomes right; all parents right; support; seconds\n", sep = "")
+  print(cbind(d, round(a[-1], 2)), row.names = FALSE)
 }
 
 ## Autopolyploid or allopolyploid? ----------------------------------------
@@ -154,7 +169,8 @@ if (part == "auto") {
   print(cbind(d, round(a[-1], 2)))
 }
 
-# Is the column `another_parent` of compare_subgenomes() right? Polyploids with
+# How often do infer_parents() and the column `another_parent` of
+# compare_subgenomes() find another parent? Polyploids with
 # `genomes` genomes from A alone (auto) or about half from A and half from its
 # sister species B (allo), with 1 or 2 sequences per genome (`poly`; 1.5: a
 # triploid with 2 + 1), 1, 2 or 4 pooled accessions, 1 or 2 sequences per diploid
@@ -170,12 +186,13 @@ if (part == "chance") {
              full(genomes = 2, poly = 1.5, accessions = 1, missing = 0),
              full(genomes = 2, poly = 1, accessions = 1, missing = 0, diploids = 1),
              full(genomes = 2, poly = 1:2, accessions = 1, missing = 0, split = 0.25))
+  if (length(args) >= 4) d <- d[eval(parse(text = args[4]), d), ]            # e.g. "genomes == 2"
   jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
   jobs <- jobs[order(jobs$rep), ]                       # spread the slow ones over the cores
   clade <- function(v) if (length(v) > 1) paste0("(", paste0(v, ":0.15", collapse = ","), "):0.15") else paste0(v, ":0.3")
   m <- parallel::mclapply(seq_len(nrow(jobs)), function(j) {
     x <- d[jobs$i[j], ]
-    set.seed(1000 * jobs$i[j] + jobs$rep[j])
+    set.seed(1000 * as.integer(rownames(x)) + jobs$rep[j])
     tips <- paste0("T_", seq_len(x$genomes)); a <- seq_len(ceiling(x$genomes / 2))
     st <- ape::read.tree(text = if (x$origin == "auto") paste0("((((A:0.3,", clade(tips), "):0.7,B:1):1,C:2):2,O:4);") else
       paste0("((((A:0.3,", clade(tips[a]), "):0.7,(B:0.3,", clade(tips[-a]), "):0.7):1,C:2):2,O:4);"))
@@ -191,15 +208,18 @@ if (part == "chance") {
     p <- tab$species == "T"
     tab$accession[p] <- paste0("T", (as.integer(sub(".*_a", "", tab$allele[p])) - 1) %% x$accessions)
     k <- compare_subgenomes(g, tab, "O", k = seq_len(min(3, x$genomes)), starts = 3, iterations = 5, pool_accessions = x$accessions > 1)[-1, ]
-    data.frame(x, k = k$subgenomes, saved = k$saved, by_chance = k$by_chance, more_saved = k$saved > k$by_chance,
+    time <- system.time(q <- infer_parents(g, tab, "O", pool_accessions = x$accessions > 1))[["elapsed"]]
+    data.frame(x, k = k$subgenomes, infer_parents = sum(q$models$best * q$models$n_parents) >= k$subgenomes,
+               right = identical(q$parents$closest_diploids[order(q$parents$closest_diploids)], if (x$origin == "auto") "A" else c("A", "B")),
+               support = max(q$models$support), seconds = time, saved = k$saved, by_chance = k$by_chance, more_saved = k$saved > k$by_chance,
                another_parent = k$another_parent, row.names = NULL)
   }, mc.cores = cores)
   m <- do.call(rbind, m)
-  a <- stats::aggregate(m[c("saved", "by_chance", "more_saved", "another_parent")],
+  a <- stats::aggregate(m[c("infer_parents", "right", "support", "seconds", "saved", "by_chance", "another_parent")],
                         m[c("origin", "k", "genomes", "poly", "accessions", "missing", "diploids", "split", "loci")], mean)
   cat("Means and proportions of data sets\n")
   print(cbind(a[1:9], round(a[-(1:9)], 2))[do.call(order, a[1:9]), ], row.names = FALSE)
-  if (length(args) >= 4) saveRDS(m, args[4])
+  if (nzchar(Sys.getenv("SAVE"))) saveRDS(m, Sys.getenv("SAVE"))
 }
 
 ## Polyploids as parents of polyploids ------------------------------------

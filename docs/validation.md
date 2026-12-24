@@ -1,4 +1,4 @@
-# How well does it work? Checks and simulations for PolyploidNet 0.4.0
+# How well does it work? Checks and simulations for PolyploidNet 0.5.0
 
 Sections 2 to 5 can be repeated with `inst/scripts/simulations.R`, section 6
 with `inst/scripts/estimated-trees.R`, and most checks of section 1 are package
@@ -32,6 +32,21 @@ much. Other programs are compared in [tool-comparison.md](tool-comparison.md).
 In the pipeline the outgroup is kept at the root, PhyloNet's best tree may be
 rooted elsewhere. Single scores in step 1 and 2 can therefore be higher than
 PhyloNet's.
+
+### The likelihood of `infer_parents()` (version 0.5.0)
+
+- **The probabilities are exact.** They agree with known formulas, the
+  probabilities of all possible gene trees add up to 1, and simulated gene trees
+  are as frequent as calculated (all in the tests). An independent reviewer
+  wrote a separate, slow calculation; for more than 800 random cases, among them
+  pooled accessions, both gave the same results.
+- **The search was compared with all possible trees** for three diploid species.
+  For 60 random tetraploid data sets it always found the best tree for one and for
+  two parents. For 56 hexaploid data sets with very short branches (all 330 trees
+  tried) it always found the right best number of parents; in 4 of them, the score
+  of another number of parents was too low, by 0.18 at most. The support of the
+  parents differed from the exact one by less than 0.01 in most cases, and by 0.09
+  at most.
 
 ## 2. The simulations of the 2017 paper
 
@@ -88,6 +103,38 @@ So 22x is no problem for the computation. What limits it is biology and
 sequencing: closely related parents, and alleles that were not found.
 Subgenomes from the same parent cannot be told apart (they are
 interchangeable), which is why the right *parent* is counted here.
+
+### Parents of high polyploids with `infer_parents()` (version 0.5.0)
+
+`infer_parents()` also finds *how many* different parents there are, who they are,
+and how many genomes came from each. New simulations as above (8 loci, one sequence
+per genome, two per diploid species, 5 data sets for each line), compared with
+`assign_homoeologs(method = "search")`:
+
+| Ploidy | Parents | Gap | Alleles from the right parent: `assign_homoeologs()` | `infer_parents()` | All parents and numbers of genomes right: `assign_homoeologs()` | `infer_parents()` | Seconds, `infer_parents()` |
+|---|---|---|---|---|---|---|---|
+| 4x | 2 | 1 | 1.00 | 1.00 | 5 of 5 | **5 of 5** | 2 |
+| 6x | 2 | 1 | 0.95 | 1.00 | 3 | **5** | 4 |
+| 8x | 3 | 1 | 0.92 | 1.00 | 2 | **5** | 9 |
+| 12x | 4 | 1 | 0.96 | 1.00 | 3 | **5** | 21 |
+| 16x | 4 | 1 | 0.95 | 0.99 | 1 | **5** | 59 |
+| 22x | 6 | 1 | 0.93 | 1.00 | 0 | **5** | 790 |
+| 4x | 2 | 0.25 | 0.68 | 0.80 | 2 | 3 | 2 |
+| 6x | 2 | 0.25 | 0.63 | 0.80 | 0 | 2 | 4 |
+| 8x | 3 | 0.25 | 0.70 | 0.89 | 0 | 3 | 9 |
+| 12x | 4 | 0.25 | 0.70 | 0.92 | 0 | 4 | 26 |
+| 16x | 4 | 0.25 | 0.64 | 0.78 | 0 | 1 | 77 |
+| 22x | 6 | 0.25 | 0.67 | 0.84 | 0 | 1 | 1110 |
+
+- **With clearly different parents** (gap of 1) every parent and every number of
+  genomes was right up to 22x.
+- **With a gap of 0.25** the sister species of a parent is hardly less related to the
+  polyploid than the parent itself, and 8 loci cannot always tell them apart. High
+  ploidies suffer more, because all parents have to be right at once. Look at the
+  support of each parent, and use more loci.
+- These are only 5 data sets for each line, so the numbers are rough. With two
+  sequences per genome, polyploids above 12x are analysed in parts and take
+  longer. Alleles that are missing were not tested here.
 
 ## 4. Autopolyploid or allopolyploid?
 
@@ -183,6 +230,55 @@ accessions above 4x were then adjusted once more.
 - **A third parent that does not exist** was suggested for at most 2% of the
   autopolyploids and for 0-17% of the allopolyploids (more than 3% only with
   5 to 10 loci at 8x and 12x).
+
+### The better way since version 0.5.0: `infer_parents()`
+
+`infer_parents()` compares the probabilities of the gene trees with one, two or
+more parents. Here is the proportion of data sets with a second parent, for
+`infer_parents()` / for `another_parent` of `compare_subgenomes()`, on the same data
+(25 new data sets for each number, so differences of 0.2 or less can be chance).
+Again it should be 0 for autopolyploids and 1 for allopolyploids:
+
+| Ploidy | Sequences per genome | Split | auto, 5 loci | auto, 10 loci | allo, 5 loci | allo, 10 loci |
+|---|---|---|---|---|---|---|
+| 3x | 2 and 1 | 0.5 | 0.16 / 0.08 | 0.20 / 0.04 | 0.80 / 0.52 | 1.00 / 0.76 |
+| 3x | 2 and 1 | 1 | 0.08 / 0.08 | 0.00 / 0.00 | 1.00 / 0.84 | 0.96 / 0.84 |
+| 4x | 1 | 0.25 | 0.28 / 0.04 | 0.08 / 0.00 | 0.64 / 0.16 | 0.56 / 0.12 |
+| 4x | 1 | 0.5 | 0.20 / 0.08 | 0.00 / 0.00 | 0.84 / 0.36 | 0.92 / 0.12 |
+| 4x | 1 | 1 | 0.00 / 0.04 | 0.00 / 0.00 | 0.84 / 0.60 | 1.00 / 0.92 |
+| 4x | 1, and 1 per diploid species | 0.5 | 0.20 / 0.16 | 0.00 / 0.16 | 0.60 / 0.52 | 0.88 / 0.72 |
+| 4x | 1, and 1 per diploid species | 1 | 0.04 / 0.04 | 0.00 / 0.00 | 0.72 / 0.68 | 1.00 / 0.88 |
+| 4x | 2 | 0.25 | 0.36 / 0.24 | 0.28 / 0.20 | 0.80 / 0.64 | 0.92 / 0.96 |
+| 4x | 2 | 0.5 | 0.12 / 0.08 | 0.12 / 0.08 | 0.84 / 0.84 | 1.00 / 1.00 |
+| 4x | 2 | 1 | 0.00 / 0.00 | 0.00 / 0.00 | 1.00 / 0.96 | 1.00 / 1.00 |
+| 4x | 2, a quarter missing | 0.5 | 0.24 / 0.04 | 0.20 / 0.08 | 0.96 / 0.56 | 0.92 / 0.84 |
+| 4x | 2, a quarter missing | 1 | 0.04 / 0.04 | 0.00 / 0.00 | 0.96 / 0.88 | 1.00 / 0.92 |
+| 6x | 1 | 0.5 | 0.28 / 0.00 | 0.04 / 0.00 | 0.88 / 0.32 | 0.96 / 0.32 |
+| 6x | 1 | 1 | 0.04 / 0.00 | 0.00 / 0.00 | 0.96 / 0.64 | 1.00 / 0.88 |
+| 6x | 2 | 0.5 | 0.04 / 0.08 | 0.00 / 0.00 | 0.96 / 0.32 | 0.96 / 0.72 |
+| 6x | 2 | 1 | 0.04 / 0.00 | 0.00 / 0.00 | 0.96 / 0.80 | 1.00 / 0.88 |
+| 6x | 2, a quarter missing | 0.5 | 0.32 / 0.04 | 0.28 / 0.04 | 0.96 / 0.60 | 0.96 / 0.60 |
+| 6x | 2, a quarter missing | 1 | 0.16 / 0.00 | 0.00 / 0.00 | 1.00 / 0.80 | 1.00 / 0.80 |
+
+- **Overall** `infer_parents()` was right in 90% of these 1800 data sets, and
+  `compare_subgenomes()` in 82%. It found 91% of the allopolyploids instead of 68%.
+- **The price:** it took more autopolyploids for allopolyploids, 11% instead of 5%.
+  `compare_subgenomes()` says "another parent" only if there is good evidence;
+  `infer_parents()` names the more probable of the two.
+- **The support tells the uncertain cases apart.** Right results if the number of
+  parents had this support:
+
+  | Support | right |
+  |---|---|
+  | up to 0.6 | 71% of 409 |
+  | 0.6 to 0.8 | 90% of 438 |
+  | 0.8 to 0.95 | 97% of 388 |
+  | above 0.95 | 99.6% of 565 |
+
+- **Weak spot:** autohexaploids with missing alleles and a very close relative of the
+  parent (about 30% of them wrong). Most of these wrong results had a support
+  below 0.8. A penalty for the number of parents would help here, but it would
+  lose more allopolyploids than it saves autopolyploids, so there is none.
 
 ## 5. Polyploids as parents of polyploids
 
@@ -310,6 +406,37 @@ the parents, if it had this support?
 | 0.5 to 0.7 | 0.78 (100) | 0.86 (161) |
 | 0.7 to 0.9 | 0.95 (193) | 0.99 (253) |
 | 0.9 or more | 1.00 (559) | 1.00 (396) |
+
+**`infer_parents()` with the same trees** (version 0.5.0). Proportion of data sets in
+which exactly the right parents were found, without knowing how many there are (60
+allo- and 40 autopolyploids per column):
+
+| Gene trees | allo: 200 bp, 5 loci | 200 bp, 10 loci | 500 bp, 5 loci | 500 bp, 10 loci | auto: 200 bp, 5 loci | 200 bp, 10 loci | 500 bp, 5 loci | 500 bp, 10 loci |
+|---|---|---|---|---|---|---|---|---|
+| True gene trees | 0.95 | 1.00 | 0.95 | 1.00 | 0.95 | 0.98 | 0.95 | 0.98 |
+| ML, with the branches of zero length | 0.58 | 0.82 | 0.90 | 0.95 | 0.60 | 0.70 | 0.90 | 0.98 |
+| **ML** (without them, the default) | **0.92** | **0.97** | **0.93** | **1.00** | **0.85** | **0.95** | **0.98** | **1.00** |
+| ... and support < 70% removed | 0.83 | 0.97 | 0.97 | 1.00 | 0.78 | 0.92 | 0.92 | 0.95 |
+| ... and support < 95% removed | 0.18 | 0.38 | 0.75 | 0.88 | 0.52 | 0.65 | 0.78 | 0.88 |
+| **MrBayes consensus** | **0.92** | **0.97** | **0.93** | **1.00** | **0.82** | **0.98** | **0.98** | **1.00** |
+| MrBayes sample (100 trees), consensus | 0.92 | 0.97 | 0.93 | 1.00 | 0.82 | 0.98 | 0.98 | 1.00 |
+| All parsimony trees, consensus | 0.88 | 0.97 | 0.93 | 1.00 | 0.80 | 0.90 | 1.00 | 1.00 |
+| 10 trees of the MrBayes sample, `sets = "average"` (only 4x) | 0.75 | 0.82 | 0.95 | 1.00 | 0.72 | 0.88 | 0.90 | 1.00 |
+| Up to 10 parsimony trees, `sets = "average"` (only 4x) | 0.88 | 0.98 | 1.00 | 1.00 | 0.80 | 0.92 | 1.00 | 1.00 |
+
+Estimated trees are almost as good as the true ones if branches without length are
+collapsed, which `infer_parents()` does by itself. Averaging over a few trees of a
+sample is worse than their consensus if the sequences are short.
+
+How often were the parents right, if the *lowest* support (for the number of parents and
+for each parent) had this value (ML and MrBayes consensus trees)?
+
+| Lowest support | ML | MrBayes consensus |
+|---|---|---|
+| up to 0.6 | 43 of 57 | 42 of 56 |
+| 0.6 to 0.8 | 112 of 118 | 111 of 117 |
+| 0.8 to 0.95 | 114 of 114 | 110 of 110 |
+| above 0.95 | 111 of 111 | 117 of 117 |
 
 **What to do.**
 

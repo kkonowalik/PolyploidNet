@@ -14,6 +14,11 @@ lineages") in all gene trees together. The package adds a fast built-in
 search, any ploidy level up to 22x and more, several gene trees per locus,
 support values, and polyploids that are parents of other polyploids.
 
+`infer_parents()` goes a step further. It calculates how probable the gene trees
+are with one, two, three or more parents, and so tells auto- from allopolyploids,
+finds the parents and how many chromosome sets each of them contributed, and says
+how sure all this is.
+
 ## Installation
 
 ```r
@@ -50,11 +55,14 @@ ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),
   polyploids = c(T = 4L)
 )
+who <- infer_parents(ex$trees, ex$alleles, outgroup = "O")
+who                       # auto or allo? which parents? with support
+plot(who)
+
 res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
 res                       # alleles of each subgenome, origin, MUL tree
 plot(res)
 
-compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")   # one parent or two?
 homoeolog_support(ex$trees, ex$alleles, outgroup = "O")    # support values
 plot(mul_to_network(res))                                  # as a network
 write_mul_tree(res, "mul_tree.tre")
@@ -138,10 +146,12 @@ one processor core, or 8 on two (`cores = 2`). With less effort (`starts = 4,
 iterations = 5`) it takes 2 seconds, which is enough for a first look and for
 the replicates of `homoeolog_support()`. For high polyploids:
 
-- `compare_subgenomes(..., k = 1:6)` shows how many *different* parents the
-  data support. Genomes from the same parent cannot be told apart. This
-  repeats the analysis for every number, so use `cores` and lower `starts`.
-- `subgenomes = c(MyAccession = 4)` then uses that number.
+- `infer_parents()` finds how many *different* parents the genomes come from, and
+  how many chromosome sets came from each. Genomes from the same parent cannot be
+  told apart. A 12x with one sequence per genome takes about 20 seconds, a 22x about
+  13 minutes.
+- `assign_homoeologs(..., subgenomes = who)` takes its result and gives a MUL tree
+  with one subgenome per parent.
 - Missing alleles are fine. The closeness of the parents to each other and to
   their relatives matters much more than the ploidy: see
   [`docs/validation.md`](docs/validation.md).
@@ -179,10 +189,9 @@ across the loci, and the search only assigns the rest.
 - **Allopolyploid or autopolyploid?** The best assignment puts alleles that
   differ by chance into different subgenomes. The MUL tree therefore often
   shows two parents, also for an autopolyploid, when the possible parents are
-  closely related. Check with `compare_subgenomes()`: another parent has to save
-  more extra lineages than can be saved by chance. This works best with two
-  sequences per genome (four of a tetraploid) and two per diploid species. It is
-  a careful check, so very closely related parents can be missed.
+  closely related. Use `infer_parents()` to decide. "Not decided" is a result as
+  well: with few loci, one parent and two close ones often explain the gene trees
+  equally well. (`compare_subgenomes()` is a quicker, simpler check.)
 - **A low score is not support.** Use `homoeolog_support()`, and simulate data
   like yours with `simulate_gene_trees()`.
 - Up to 12 taxa and subgenomes (16 for the final tree) the best tree is found
@@ -198,43 +207,45 @@ The *Leucanthemopsis* data of the paper are analysed again in
 
 ## Comparison with other programs
 
-Six programs on the same simulated gene trees with known parents. The numbers say
-in how many of 20 data sets all parents of the polyploid were right. Each data set
-has 10 loci and one sequence per genome. ML: maximum likelihood trees from
-sequences of 500 bp. True: true gene trees.
+Six programs on the same simulated gene trees with known parents: 50 data sets for
+each case, 10 loci, one sequence per genome, maximum likelihood trees from
+sequences of 500 bp. The numbers say in how many of the 50 data sets exactly the
+right parents of the polyploid were found.
 
-| | 4x allo, ML | 4x auto, ML | 6x allo, ML | 4x allo, parents very closely related, true | Seconds (4x) |
-|---|---|---|---|---|---|
-| **PolyploidNet** with `compare_subgenomes()` | 19 | 20 | 20 | 15 | 0.15 |
-| PolyploidNet, best MUL tree only | 19 | 10 | 20 | 18 | 0.04 |
-| [AllCoPol](https://github.com/AGOberprieler/allcopol) | 19 | 13 | 20 | 19 | 140 |
-| [MPAllopp](https://github.com/NakhlehLab/PhyloNet) (PhyloNet) | 19 | 10 | 20 | 18 | 1.5 |
-| [Polyphest](https://github.com/NakhlehLab/Polyphest) | 19 | 20 | 20 | 8 | 0.4 |
-| [GRAMPA](https://github.com/gwct/grampa) | 18 | 12 | - | 18 | 0.8 |
-| PADRE | 18 | 16 | 17 | 16 | 0.2 |
+| | 4x allo | 4x allo, close parents | 4x allo, very close parents | 4x auto | 4x auto, very close relative | 6x allo | 8x allo | **all** | Seconds (4x) |
+|---|---|---|---|---|---|---|---|---|---|
+| **PolyploidNet**, `infer_parents()` | 48 | 50 | 31 | 49 | 44 | 50 | 50 | **92%** | 0.2 |
+| PolyploidNet, `compare_subgenomes()` | 47 | 46 | 27 | 49 | 42 | 50 | 48 | 88% | 0.2 |
+| [Polyphest](https://github.com/NakhlehLab/Polyphest) | 48 | 45 | 27 | 48 | 36 | 50 | 44 | 85% | 0.5 |
+| [MPAllopp](https://github.com/NakhlehLab/PhyloNet) (PhyloNet) | 47 | 50 | 37 | 28 | 8 | 50 | 2 of 20 | 69% | 3 |
+| [GRAMPA](https://github.com/gwct/grampa) | 46 | 47 | 36 | 27 | 11 | - | - | 67% | 1.0 |
+| PolyploidNet, best MUL tree only (2017 method) | 48 | 50 | 39 | 28 | 8 | 50 | 8 | 66% | 0.05 |
+| PADRE | 47 | 47 | 29 | 37 | 18 | 49 | 5 | 66% | 0.2 |
+| [AllCoPol](https://github.com/AGOberprieler/allcopol) (10 data sets each) | 10 of 10 | 10 of 10 | 7 of 10 | 7 of 10 | 1 of 10 | 10 of 10 | - | 75% | 110 |
 
-- Differences of up to three data sets can easily be chance. With 50 loci all
-  programs were right in 19 or 20 data sets (AllCoPol was not run).
-- The hard part is to tell auto- from allopolyploids. `compare_subgenomes()` helps
-  a lot, but can miss parents that are very closely related.
-- With two sequences per genome, PolyploidNet was right in all data sets of the
-  first three columns, also without this check.
-- We know our own program best, its check was improved during this comparison, and
-  the simulation suits methods that count extra lineages. Please read the
-  details, the results on real data and the limits in
-  [`docs/tool-comparison.md`](docs/tool-comparison.md).
+- `infer_parents()` was right more often than every other program, and the
+  difference to the next one, Polyphest, is more than chance (p = 0.00004).
+- It is not the best in every case. The programs that look for the fewest extra
+  lineages, and GRAMPA, recognised more allotetraploids with very close parents,
+  because they take nearly every polyploid for an allopolyploid, autopolyploids
+  included.
+- It also says how sure it is: when all its support values were above 0.95, the
+  result was right in all of 267 data sets.
+- We know our own program best, and the simulation suits methods that model
+  incomplete lineage sorting. Please read the details, the results on real data and
+  the limits in [`docs/tool-comparison.md`](docs/tool-comparison.md).
 
 **Which tool when?**
 
 | You want to ... | Use |
 |---|---|
+| decide between auto- and allopolyploidy, or find out how many parents a polyploid has | **PolyploidNet** with `infer_parents()`; **Polyphest** as a check with another idea |
 | know which allele belongs to which parental genome, with support values | **PolyploidNet** (or AllCoPol, slower) |
 | analyse a high polyploid, up to 22x, or a polyploid that is itself a parent | **PolyploidNet** |
 | use several sequences per genome or species, incomplete data, or several gene trees per locus | **PolyploidNet**, AllCoPol, MPAllopp |
-| analyse many loci with exactly one sequence per genome and several polyploids | **Polyphest**, or PolyploidNet with `compare_subgenomes()` |
+| analyse hundreds of loci with one sequence per genome and several polyploids | **Polyphest** |
 | estimate a network with hybridisation among the diploid species as well | **MPAllopp**, from R with `infer_network_phylonet()` |
 | find out where a genome duplication happened, and count gene duplications and losses | **GRAMPA** |
-| decide between auto- and allopolyploidy | **PolyploidNet** with `compare_subgenomes()`, or **Polyphest** |
 | look at conflicts between a few gene trees in a graphical program | **PADRE** |
 | use all the information in the alignments of a few loci, or date the origin | [homologizer](https://doaj.org/article/5bbb3af417c44b5aba811646e30ad10b), AlloppNET |
 

@@ -6,6 +6,11 @@
 #' saves many extra lineages, the polyploid needs a second parent
 #' (allopolyploidy), and so on.
 #'
+#' [infer_parents()] answers the same question with a statistical model. It finds
+#' more of the close parents and says how sure the result is, so use it if you can.
+#' `compare_subgenomes()` is quicker, also accepts unrooted gene trees, and makes no
+#' assumptions beyond those of the published method.
+#'
 #' This is a useful check of every result, because the best assignment into a
 #' fixed number of subgenomes also tends to pull the genomes of an
 #' autopolyploid apart when its relatives diverged recently. The MUL tree then
