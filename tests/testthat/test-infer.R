@@ -30,8 +30,8 @@ test_that("the probability of a gene tree of two species is the known formula", 
 })
 
 test_that("the probabilities of all gene trees add up to 1", {
-  skip_if_not_installed("phangorn")
-  all <- phangorn::allTrees(5, rooted = TRUE, tip.label = c("A_1", "T_x", "T_y", "B_1", "O_1"))
+  all <- lapply(paste0(all_rooted_trees(c("A_1", "T_x", "T_y", "B_1", "O_1")), ";"), function(x) ape::read.tree(text = x))
+  expect_length(all, 105)
   for (genomes in list(c(1, 1), c(2, 1))) for (per in 1:2) {
     l <- loglik(all, species_tree_for(ALLO, genomes), per)$fit$locus
     expect_equal(sum(exp(l)), 1)
@@ -53,11 +53,8 @@ test_that("the probability is the sum over the assignments of the alleles", {
 })
 
 test_that("a polytomy has the probability of all its resolutions", {
-  skip_if_not_installed("phangorn")
   tips <- c("A_1", "B_1", "T_x", "T_y")
-  full <- lapply(phangorn::allTrees(4, rooted = TRUE, tip.label = tips), function(t) {
-    ape::read.tree(text = paste0("(O_1,", sub(";", "", ape::write.tree(t)), ");"))
-  })
+  full <- lapply(all_rooted_trees(tips), function(x) ape::read.tree(text = paste0("(O_1,", x, ");")))
   star <- list(ape::read.tree(text = "(O_1,(A_1,B_1,T_x,T_y));"))
   t <- species_tree_for(ALLO, c(1, 1))
   a <- loglik(star, t); b <- loglik(full, t)
