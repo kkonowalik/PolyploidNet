@@ -159,6 +159,9 @@ class Compiled {
   // posterior probability of every allele and source, for every gene tree:
   // [tree][allele * sources + source]; share[tree]: weight within its locus
   virtual void assign(const std::vector<double> &t, std::vector<std::vector<double>> &post, std::vector<double> &share) = 0;
+  // The same with only those states that have a share of more than `eps` in the
+  // probability at these lengths. Much faster, and right for similar lengths.
+  virtual std::unique_ptr<Compiled> trim(const std::vector<double> &t, double eps) = 0;
 };
 class Data {
  public:
@@ -593,7 +596,8 @@ class DataW : public Data {
       return P / D->trees[i].places(total);
     }
     // derivatives of the probability of tree i; `post`: posterior of the alleles (not normalised)
-    void backward(size_t i, std::vector<double> *grad, std::vector<double> *post) {
+    // `mass`: probability of all histories that contain a state
+    void backward(size_t i, std::vector<double> *grad, std::vector<double> *post, std::vector<std::vector<double>> *mass = 0) {
       const int V = T.size();
       const GeneTree &g = D->trees[i];
       const double norm = g.places(total);
@@ -614,7 +618,7 @@ class DataW : public Data {
           }
           (*grad)[v] += sum;
         }
-        if (T.tip[v] >= 0 || (T.tip[v] <= -2 && !post)) continue;
+        if (!mass && (T.tip[v] >= 0 || (T.tip[v] <= -2 && !post))) continue;
         w.assign(x.work, 0.0);
         for (size_t s = 0; s < x.m.size(); s++) {
           const int k = x.m[s];
@@ -627,12 +631,17 @@ class DataW : public Data {
           const double *z = &w[x.off[e.to]] + 1;
           for (int n = 0; n < c; n++) a[n] += e.w * z[n];
         }
+        if (mass) for (size_t s = 0; s < x.m.size(); s++) {
+          double y = 0;
+          for (int n = x.off[s]; n < x.off[s] + x.maxm - x.m[s] + 1; n++) y += F[v][n] * w[n];
+          (*mass)[v][s] = y;
+        }
         if (T.tip[v] == -1) for (size_t q = 0; q < x.joins.size(); q++) {
           const Join &j = x.joins[q];
           const double y = j.w * w[x.off[j.state]];
           back[T.left[v]][j.left] += y * up[T.right[v]][j.right];
           back[T.right[v]][j.right] += y * up[T.left[v]][j.left];
-        } else for (int s = 0; s < x.nb; s++) {
+        } else if (post && T.tip[v] <= -2) for (int s = 0; s < x.nb; s++) {
           // (the joins have counted the choices of alleles with these numbers)
           const double y = x.init[s] * w[x.off[s]];
           for (int a = 0; a < g.np; a++) {
@@ -669,6 +678,43 @@ class DataW : public Data {
         sum += lw * x;
       }
       return sum;
+    }
+    std::unique_ptr<Compiled> trim(const std::vector<double> &t, double eps) {
+      std::unique_ptr<CompiledW> n(new CompiledW(*this));
+      const int V = T.size();
+      std::vector<std::vector<double>> mass(V);
+      std::vector<std::vector<int>> place(V);
+      lengths(t);
+      for (size_t i = 0; i < b.size(); i++) {
+        const double least = eps * forward(i);
+        if (!(least > 0)) continue;
+        for (int v = 0; v < V; v++) mass[v].assign(b[i][v]->m.size(), 0.0);
+        backward(i, 0, 0, &mass);
+        for (int v = 0; v < V; v++) {
+          const Branch &x = *b[i][v];
+          BranchPtr ptr(new Branch());
+          Branch &y = *ptr;
+          place[v].assign(x.m.size(), -1);
+          for (size_t s = 0; s < x.m.size(); s++) if (mass[v][s] > least) {
+            place[v][s] = (int)y.m.size();
+            y.m.push_back(x.m[s]); y.key.push_back(x.key[s]);
+            if ((int)s < x.nb) { y.nb++; if (!x.init.empty()) y.init.push_back(x.init[s]); }
+            y.maxm = std::max(y.maxm, x.m[s]);
+          }
+          for (size_t s = 0; s < y.m.size(); s++) { y.off.push_back(y.work); y.work += y.maxm - y.m[s] + 1; }
+          for (size_t q = 0; q < x.edges.size(); q++) {
+            const Edge &e = x.edges[q];
+            if (place[v][e.from] >= 0 && place[v][e.to] >= 0) y.edges.push_back(Edge{place[v][e.from], place[v][e.to], e.w});
+          }
+          for (size_t q = 0; q < x.joins.size(); q++) {
+            const Join &j = x.joins[q];
+            const int l = place[T.left[v]][j.left], r = place[T.right[v]][j.right];
+            if (place[v][j.state] >= 0 && l >= 0 && r >= 0) y.joins.push_back(Join{place[v][j.state], l, r, j.w});
+          }
+          n->b[i][v] = ptr;
+        }
+      }
+      return std::unique_ptr<Compiled>(n.release());
     }
     void assign(const std::vector<double> &t, std::vector<std::vector<double>> &post, std::vector<double> &share) {
       lengths(t);

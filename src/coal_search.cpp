@@ -112,7 +112,8 @@ class Search {
   std::unordered_map<std::string, Fit> fitted;
   std::unordered_map<std::string, double> screened;
   long evals;
-  Search(Data &d, const Options &o) : D(d), O(o), evals(0), without(0) {}
+  Search *rough;                                                   // a quicker one that makes a first selection
+  Search(Data &d, const Options &o) : D(d), O(o), evals(0), rough(0), without(0) {}
 
   Fit fit(const Tree &T, int maxit) {
     const Flat f(T);
@@ -125,24 +126,26 @@ class Search {
     for (int i = 0; i < n; i++) x[i] = std::min(std::max(o.t[m->free[i]], 0.02), O.longest);
     Fit r;
     for (int round = 0; ; round++) {
-      double F = 0;
+      double F = 0, old = 0;
       if (n && maxit > 0) {
+        // only with the states that matter at these lengths ...
+        for (int i = 0; i < n; i++) o.t[m->free[i]] = x[i];
+        const std::unique_ptr<Compiled> few = m->trim(o.t, 1e-6);
+        o.m = few.get();
         int fail = 0, fc = 0, gc = 0;
         char msg[61];
         lbfgsb(n, 5, x.data(), lo.data(), hi.data(), bound.data(), &F, objective, gradient, &fail, &o, 1e8, O.tol, &fc, &gc, maxit, msg, 0, 10);
+        for (int i = 0; i < n; i++) o.t[m->free[i]] = x[i];
+        old = few->eval(o.t, &r.locus, 0);
+        if (D.set.ref <= 0) {                        // these states depend on the lengths, too
+          Flat g(f);
+          g.length = o.t;
+          m = D.compile(g, capacity(T, O.per));
+        }
       }
-      for (int i = 0; i < n; i++) o.t[m->free[i]] = x[i];
+      // ... and once more if others matter now
       r.loglik = m->eval(o.t, &r.locus, 0);
-      if (!n || maxit < 1 || D.set.ref > 0 || round == 3) break;
-      // which states matter depends on the lengths, so once more with the new ones
-      Flat g(f);
-      g.length = o.t;
-      std::unique_ptr<Compiled> again = D.compile(g, capacity(T, O.per));
-      const double old = r.loglik;
-      r.loglik = again->eval(o.t, &r.locus, 0);
-      m.swap(again);
-      o.m = m.get();
-      if (std::fabs(r.loglik - old) < 0.01) break;
+      if (!n || maxit < 1 || round == 4 || std::fabs(r.loglik - old) < 0.01) break;
     }
     r.score = r.loglik;
     for (int i = 0; i < n; i++) r.score -= O.prior * x[i];
@@ -192,15 +195,20 @@ class Search {
     return screened[key] = v;
   }
   std::vector<Tree> best_of(const std::vector<Tree> &n, int top) {
-    std::vector<std::pair<double, int>> q;
+    typedef std::pair<double, int> Rank;
+    std::vector<Rank> q;
+    std::vector<std::string> key(n.size());
     std::set<std::string> had;
     for (size_t i = 0; i < n.size(); i++) {
-      const std::string key = Flat(n[i]).name.back();
-      if (!had.insert(key).second) continue;
-      if (i % 16 == 0) check_interrupt();
-      q.push_back(std::make_pair(-screen(n[i], key), (int)i));
+      key[i] = Flat(n[i]).name.back();
+      if (had.insert(key[i]).second) q.push_back(Rank(0, (int)i));
     }
-    std::sort(q.begin(), q.end());
+    const auto rank = [&](Search &S) {
+      for (size_t i = 0; i < q.size(); i++) { if (i % 16 == 0) check_interrupt(); q[i].first = -S.screen(n[q[i].second], key[q[i].second]); }
+      std::sort(q.begin(), q.end());
+    };
+    if (rough && (int)q.size() > 3 * top) { rank(*rough); q.resize(3 * top); }
+    rank(*this);
     std::vector<Tree> o;
     for (size_t i = 0; i < q.size() && (int)i < top; i++) o.push_back(n[q[i].second]);
     return o;
@@ -504,6 +512,7 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
     rough.ref = 1;
     const std::unique_ptr<Data> Dq = make_data(t, nd, rough), De = make_data(t, nd, s);
     Search quick(*Dq, o), exact(*De, o);
+    exact.rough = &quick;
     const Tree T0 = read_tree(start, nd);
     if (most < 1) out.push_back(polish(t, nd, s, o, quick.climb(quick.remember(T0), 0)));
     else {
