@@ -15,7 +15,8 @@
 # variables: PHYLONET_JAR (3.8.2, used by AllCoPol), PHYLONET_NETWORK_JAR (3.8.5,
 # used for MPAllopp), ALLCOPOL (command), POLYPHEST ("python .../Polyphest.py"),
 # GRAMPA ("python .../grampa.py") and PADRE (padre-cli.jar).
-# AllCoPol takes by far the longest (2 to 10 minutes per data set).
+# AllCoPol takes by far the longest (2 to 10 minutes per data set), then MPAllopp
+# for the octoploid (2 minutes).
 
 library(PolyploidNet)
 args <- commandArgs(trailingOnly = TRUE)
@@ -104,7 +105,7 @@ likelihood <- function(g, binary, ploidy, dir) {
   tips <- vapply(n, function(m) { x <- paste0("T#", k + seq_len(m)); k <<- k + m; if (m > 1) paste0("(", paste(x, collapse = ","), ")") else x }, "")
   t <- ape::write.tree(plain(t))
   for (i in seq_along(tips)) t <- sub(paste0("T_", i, "(?![0-9])"), tips[i], t, perl = TRUE)
-  list(mul_tree = ape::read.tree(text = gsub("#", "_", t)), support = max(r$models$support))
+  list(mul_tree = ape::read.tree(text = gsub("#", "_", t)), support = min(max(r$models$support), r$parents$support))
 }
 # assign_homoeologs(): the published criterion
 polyploidnet <- function(g, binary, ploidy, dir, ...) assign_homoeologs(g, species_table(g, ploidy), "O", ...)
@@ -318,8 +319,10 @@ if (part == "padre") {
 if (part == "run") {
   jobs <- expand.grid(tool = names(tools), input = c("ML trees", "true trees"), case = names(cases),
                       rep = seq_len(reps), stringsAsFactors = FALSE)
-  # GRAMPA knows one doubling; AllCoPol is too slow for all data sets
-  jobs <- jobs[!(jobs$tool == "GRAMPA" & !grepl("4x", jobs$case)) & !(jobs$tool == "AllCoPol" & (jobs$input == "true trees" | jobs$rep > 20)), ]
+  # GRAMPA knows one doubling; two programs are too slow for all data sets
+  jobs <- jobs[!(jobs$tool == "GRAMPA" & !grepl("4x", jobs$case)) &
+                 !(jobs$tool == "MPAllopp" & grepl("8x", jobs$case) & jobs$rep > 20) &
+                 !(jobs$tool == "AllCoPol" & (jobs$input == "true trees" | jobs$rep > 20 | grepl("8x", jobs$case))), ]
   if (!is.null(only)) jobs <- jobs[jobs$tool %in% only, ]
   jobs$file <- file.path(out, sprintf("%s-%s-%s-%03d.rds", gsub("[^A-Za-z0-9]", "", jobs$tool), gsub("[^A-Za-z0-9]", "", jobs$input),
                                       gsub("[ ,]+", "_", jobs$case), jobs$rep))
@@ -363,7 +366,7 @@ show("kind", "Auto- or allopolyploid right")
 show("mul_tree", "Whole MUL tree right", d = droplevels(r[!grepl("auto|8x", r$case), ]))
 l <- r[r$tool == "infer_parents", ]
 l$sure <- cut(l$support, c(0, 0.8, 0.95, 1), c("< 0.8", "0.8-0.95", "> 0.95"))
-cat("\ninfer_parents(): right results by support\n"); print(with(l, table(sure, right = parents, input)))
+cat("\ninfer_parents(): right results by the lowest support (number of parents, every parent)\n"); print(with(l, table(sure, right = parents, input)))
 show("failed", "Failed", sum)
 show("seconds", "Seconds per data set (median)", stats::median)
 a <- merge(r[r$tool == "assign_homoeologs", c("input", "case", "rep", "extra_lineages")],

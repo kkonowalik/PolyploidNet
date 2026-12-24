@@ -24,6 +24,7 @@ struct Fit {
   int parents;                  // number of different parents
   std::vector<double> locus;
   std::vector<char> known;      // node of the tree -> do the data say anything about the length of its branch?
+  std::vector<double> lead;     // source -> how much better is the best tree with its parent than the best one without it?
   Tree tree;
 };
 
@@ -49,22 +50,26 @@ std::vector<int> capacity(const Tree &T, int per) { std::vector<int> c; for (siz
 // Which diploids are closest to every source: those of the smallest clade that
 // contains the source and at least one diploid. Sources with the same ones
 // come from the same parent.
-int count_parents(const Tree &T) {
+typedef std::vector<int> Diploids;
+std::vector<Diploids> closest(const Tree &T) {
   std::vector<int> o;
   postorder(T, T.root, o);
-  std::vector<std::vector<int>> dip(T.v.size());
+  std::vector<Diploids> dip(T.v.size()), s(T.genomes.size());
   for (size_t i = 0; i < o.size(); i++) {
     const Node &x = T.v[o[i]];
     if (x.tip >= 0) dip[o[i]].push_back(x.tip);
-    if (x.left >= 0) { std::vector<int> &d = dip[o[i]]; d = dip[x.left]; d.insert(d.end(), dip[x.right].begin(), dip[x.right].end()); std::sort(d.begin(), d.end()); }
+    if (x.left >= 0) { Diploids &d = dip[o[i]]; d = dip[x.left]; d.insert(d.end(), dip[x.right].begin(), dip[x.right].end()); std::sort(d.begin(), d.end()); }
   }
-  std::set<std::vector<int>> s;
   for (size_t v = 0; v < T.v.size(); v++) if (T.v[v].tip <= -2) {
     int p = (int)v;
     while (dip[p].empty() && T.v[p].parent >= 0) p = T.v[p].parent;
-    s.insert(dip[p]);
+    s[-2 - T.v[v].tip] = dip[p];
   }
-  return (int)s.size();
+  return s;
+}
+int count_parents(const Tree &T) {
+  const std::vector<Diploids> s = closest(T);
+  return (int)std::set<Diploids>(s.begin(), s.end()).size();
 }
 
 // ---- changes of a tree ----
@@ -277,6 +282,21 @@ class Search {
     }
     return t;
   }
+  // For every source of the tree: the best score of all trees tried so far in
+  // which its parent is a parent, minus the best one of those in which it is not.
+  std::vector<double> lead(const Tree &T) const {
+    const std::vector<Diploids> own = closest(T);
+    std::vector<double> with(own.size(), -1e300), without(own.size(), -1e300);
+    for (std::unordered_map<std::string, Fit>::const_iterator f = fitted.begin(); f != fitted.end(); ++f) {
+      const std::vector<Diploids> c = closest(f->second.tree);
+      for (size_t k = 0; k < own.size(); k++) {
+        double &x = std::find(c.begin(), c.end(), own[k]) != c.end() ? with[k] : without[k];
+        x = std::max(x, f->second.score);
+      }
+    }
+    for (size_t k = 0; k < own.size(); k++) with[k] -= without[k];
+    return with;
+  }
   double score(int parents) const {
     double x = -1e300;
     for (std::map<Class, std::vector<Fit>>::const_iterator f = best.begin(); f != best.end(); ++f) if (f->first.first == parents && !f->second.empty()) x = std::max(x, f->second[0].score);
@@ -356,12 +376,12 @@ SEXP named(SEXP list, const char *const *names) {
   return list;
 }
 SEXP write_fit(const Fit &f) {
-  static const char *const nm[] = {"left", "right", "tip", "length", "genomes", "loglik", "score", "parents", "locus"};
+  static const char *const nm[] = {"left", "right", "tip", "length", "genomes", "loglik", "score", "parents", "locus", "lead"};
   Tree T = f.tree;
   if (!f.known.empty()) for (size_t i = 0; i < T.v.size(); i++) if (!f.known[i]) T.v[i].length = NA_REAL;
   renumber(T);
   const int n = (int)T.v.size();
-  SEXP x = PROTECT(Rf_allocVector(VECSXP, 9));
+  SEXP x = PROTECT(Rf_allocVector(VECSXP, 10));
   for (int j = 0; j < 3; j++) SET_VECTOR_ELT(x, j, Rf_allocVector(INTSXP, n));
   SET_VECTOR_ELT(x, 3, Rf_allocVector(REALSXP, n));
   for (int i = 0; i < n; i++) {
@@ -373,6 +393,8 @@ SEXP write_fit(const Fit &f) {
   SET_VECTOR_ELT(x, 5, Rf_ScalarReal(f.loglik)); SET_VECTOR_ELT(x, 6, Rf_ScalarReal(f.score)); SET_VECTOR_ELT(x, 7, Rf_ScalarInteger(f.parents));
   SET_VECTOR_ELT(x, 8, Rf_allocVector(REALSXP, f.locus.size()));
   for (size_t i = 0; i < f.locus.size(); i++) REAL(VECTOR_ELT(x, 8))[i] = f.locus[i];
+  SET_VECTOR_ELT(x, 9, Rf_allocVector(REALSXP, f.lead.size()));
+  for (size_t i = 0; i < f.lead.size(); i++) REAL(VECTOR_ELT(x, 9))[i] = f.lead[i];
   named(x, nm);
   UNPROTECT(1);
   return x;
@@ -421,17 +443,20 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
       if (most < 1) out.push_back(polish(t, nd, s, o, S.climb(S.remember(T0), 0)));
       else {
         const int top = S.run(T0, genomes, most, Rf_asReal(stop_));
+        std::vector<std::vector<Fit>> close(top + 1);              // nearly as good as the best of the class
+        for (int p = 1; p <= top; p++) for (int k = p; k <= p + 1; k++) {
+          const std::vector<Fit> &f = S.best[std::make_pair(p, k)];
+          for (size_t i = 0; i < f.size() && f[i].score > S.score(p) - 10; i++) { close[p].push_back(f[i]); close[p].back().lead = S.lead(f[i].tree); }
+        }
         S.fitted.clear(); D->forget();
         for (int p = 1; p <= top; p++) {
           Fit b;
           bool have = false;
-          for (int k = p; k <= p + 1; k++) {
-            const std::vector<Fit> &f = S.best[std::make_pair(p, k)];
-            for (size_t i = 0; i < f.size() && f[i].score > S.score(p) - 10; i++) {
-              const Fit x = polish(t, nd, s, o, f[i]);
-              if (!have || x.score > b.score + 1e-6) b = x;
-              have = true;
-            }
+          for (size_t i = 0; i < close[p].size(); i++) {
+            Fit x = polish(t, nd, s, o, close[p][i]);
+            x.lead = close[p][i].lead;
+            if (!have || x.score > b.score + 1e-6) b = x;
+            have = true;
           }
           out.push_back(b);
         }

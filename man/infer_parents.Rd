@@ -58,8 +58,8 @@ parent, e.g. 100. 0: no test.}
 An object of class \code{parent_inference}, a list with
 \itemize{
 \item \code{parents}: one row per polyploid and parent of the best model:
-\code{closest_diploids}, \code{sets} (chromosome sets from this parent) and
-\code{lineages} (names of its tips in the tree);
+\code{closest_diploids}, \code{sets} (chromosome sets from this parent), \code{support} for
+this parent, and \code{lineages} (names of its tips in the tree);
 \item \code{models}: one row per polyploid and number of parents: \code{score}
 (log-likelihood minus a small penalty for long branches), \code{support},
 \code{best}, \code{parents} (as text) and, with \code{bootstrap}, \code{p_value} (are more
@@ -114,8 +114,14 @@ the result, but look at \code{support}: with few loci (5 or less) and close pare
 about every tenth autopolyploid looks like an allopolyploid, almost always
 with low support.
 
-\code{bootstrap} tests the result with data that are simulated under the model with
-one parent less, for the same loci and numbers of alleles. The p-value is the
+The number of parents can be clear although it is not clear \emph{who} they are, e.g.
+which of two sister species is closest to a parental genome. The column
+\code{support} of \code{parents} shows this. It compares the best tree in which these
+diploids are the closest to a parental genome with the best tree in which they are
+not.
+
+\code{bootstrap} tests the number of parents with data that are simulated under the
+model with one parent less, for the same loci and numbers of alleles. The p-value is the
 share of simulated data sets in which one more parent improves the score as
 much as in the real data. This is slow, because the whole analysis is repeated
 for each of them. The simulated gene trees have no errors; if yours have (short

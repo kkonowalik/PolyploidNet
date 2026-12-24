@@ -164,6 +164,18 @@ test_that("auto- and allotetraploids with close parents are told apart", {
   expect_equal(s$parents$origin, "auto")
 })
 
+test_that("the support of a parent says whether another diploid could be meant", {
+  # A and B are hardly different, C and D are
+  d <- simulated_data("(O:8,(((A:1,T_1:1):0.05,B:1.05):3,((C:1,T_2:1):3,D:4):0.05):3.95);", 8, 4L)
+  r <- infer_parents(d$trees, d$alleles, "O")
+  expect_equal(nrow(r$parents), 2L)
+  expect_gt(max(r$models$support), 0.99)
+  near_c <- r$parents$closest_diploids == "C"
+  expect_gt(r$parents$support[near_c], 0.95)
+  expect_lt(r$parents$support[!near_c], 0.9)
+  expect_gte(r$parents$support[!near_c], 0.4)
+})
+
 test_that("the number of genomes from every parent is found", {
   d <- simulated_data("(O:7,(((A:1,T_1:1,T_2:1,T_3:1):1,B:2):2,((C:1,T_4:1):1,D:2):2):3);", 10, 8L, alleles = 1L)
   r <- infer_parents(d$trees, d$alleles, "O")

@@ -40,8 +40,14 @@
 #' about every tenth autopolyploid looks like an allopolyploid, almost always
 #' with low support.
 #'
-#' `bootstrap` tests the result with data that are simulated under the model with
-#' one parent less, for the same loci and numbers of alleles. The p-value is the
+#' The number of parents can be clear although it is not clear *who* they are, e.g.
+#' which of two sister species is closest to a parental genome. The column
+#' `support` of `parents` shows this. It compares the best tree in which these
+#' diploids are the closest to a parental genome with the best tree in which they are
+#' not.
+#'
+#' `bootstrap` tests the number of parents with data that are simulated under the
+#' model with one parent less, for the same loci and numbers of alleles. The p-value is the
 #' share of simulated data sets in which one more parent improves the score as
 #' much as in the real data. This is slow, because the whole analysis is repeated
 #' for each of them. The simulated gene trees have no errors; if yours have (short
@@ -108,8 +114,8 @@
 #' @param seed Random seed; the state of R's generator is not changed.
 #' @return An object of class `parent_inference`, a list with
 #'   * `parents`: one row per polyploid and parent of the best model:
-#'     `closest_diploids`, `sets` (chromosome sets from this parent) and
-#'     `lineages` (names of its tips in the tree);
+#'     `closest_diploids`, `sets` (chromosome sets from this parent), `support` for
+#'     this parent, and `lineages` (names of its tips in the tree);
 #'   * `models`: one row per polyploid and number of parents: `score`
 #'     (log-likelihood minus a small penalty for long branches), `support`,
 #'     `best`, `parents` (as text) and, with `bootstrap`, `p_value` (are more
@@ -425,6 +431,8 @@ coal_result <- function(d, fits, control, p_value, ctx) {
   tip <- paste0(d$name, "_", seq_along(f$genomes))
   new <- attr(trees[[best]], "lineages")                         # source -> number of the lineage
   tb <- tables[[best]]
+  lead <- vapply(tb$tips, function(x) f$lead[match(match(x[1L], tip), new)], 0)
+  tb$support <- 1 / (1 + exp(-pmin(pmax(lead, -700), 700)))
   parent_of <- rep(seq_len(nrow(tb)), lengths(tb$tips))[match(tip, unlist(tb$tips))]
   alleles <- rbind_all(lapply(unique(d$trees[[3L]]), function(l) {
     i <- which(d$trees[[3L]] == l)
@@ -446,7 +454,7 @@ coal_result <- function(d, fits, control, p_value, ctx) {
   }))
   alleles <- alleles[order(match(alleles$locus, ctx$loci), alleles$accession, alleles$allele), ]
   rownames(alleles) <- NULL
-  tb$tips <- NULL
+  tb <- tb[c("parent", "closest_diploids", "sets", "support", "lineages")]
   strip <- function(t) { attr(t, "lineages") <- NULL; t }
   list(parents = data.frame(polyploid = d$name, origin = if (nrow(tb) > 1L) "allo" else "auto", tb, stringsAsFactors = FALSE),
        models = models, alleles = alleles, tree = strip(trees[[best]]),
@@ -509,7 +517,7 @@ print.parent_inference <- function(x, ...) {
         else paste0(kind(b), ", support ", sprintf("%.2f", m$support[b])), "\n", sep = "")
     if (length(near)) cat("  The best, by a small margin:\n")
     r <- x$parents[x$parents$polyploid == p, , drop = FALSE]
-    cat(sprintf("  %d of %d chromosome sets near %s\n", r$sets, x$settings$ploidy[[p]], trunc_line(r$closest_diploids, 60L)), sep = "")
+    cat(sprintf("  %d of %d chromosome sets near %s, support %.2f\n", r$sets, x$settings$ploidy[[p]], trunc_line(r$closest_diploids, 60L), r$support), sep = "")
     d <- data.frame(parents = m$n_parents, score = sprintf("%.2f", m$score), support = sprintf("%.2f", m$support))
     if (!is.null(m$p_value)) d$p_value <- ifelse(is.na(m$p_value), "", sprintf("%.3f", m$p_value))
     d$closest_diploids <- trunc_line(m$parents, 60L)
