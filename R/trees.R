@@ -149,14 +149,15 @@ unquote <- function(x) {
   x
 }
 
-# Words of a text, separated by spaces unless quoted.
-words <- function(x) unquote(regmatches(x, gregexpr(paste0(QUOTED, "|[^\\s']+"), x, perl = TRUE))[[1L]])
+# Words of a text, separated by spaces unless quoted. (In B's there is no quote.)
+WORD <- paste0("(?<!\\S)", QUOTED, "(?=[\\s,]|$)")
+words <- function(x) unquote(regmatches(x, gregexpr(paste0(WORD, "|\\S+"), x, perl = TRUE))[[1L]])
 
 # Tokens and labels of a TRANSLATE statement.
 translate_table <- function(x) {
   x <- gsub(COMMENT, "", x, perl = TRUE)
   x <- sub("(?i)^\\s*translate", "", x, perl = TRUE)
-  e <- regmatches(x, gregexpr(paste0("(?:", QUOTED, "|[^,'])+"), x, perl = TRUE))[[1L]]
+  e <- regmatches(x, gregexpr(paste0("(?:", WORD, "|[^,])+"), x, perl = TRUE))[[1L]]
   e <- lapply(e[grepl("[^[:space:]]", e)], words)
   stats::setNames(vapply(e, function(w) paste(w[-1L], collapse = " "), ""), vapply(e, `[`, "", 1L))
 }

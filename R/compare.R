@@ -25,23 +25,29 @@
 #'
 #' * *L* plus the square root of *L*, as long as there are fewer subgenomes than
 #'   genomes (ploidy / 2), and
-#' * 2 for the last subgenome, plus 1 for every locus with only one sequence per
-#'   genome (0.5 for three sequences of a tetraploid, and so on), but not more
-#'   than *L*. Two sequences of the same genome have to stay together, which
-#'   leaves less to chance.
+#' * 2 for the last subgenome (and any more), plus 1 for every locus with only
+#'   one sequence per genome, but not more than *L*. A locus with three sequences
+#'   of a tetraploid counts 0.5, one with three sequences of a triploid 0.75, and
+#'   so on. Two sequences of the same genome have to stay together, which leaves
+#'   less to chance.
 #'
-#' With `pool_accessions = TRUE` the square root of *L* is added in both cases.
+#' With `pool_accessions = TRUE` the square root of *L* is added once more in both
+#' cases. The result is rounded and is never less than 2.
 #'
 #' In simulations with 5 to 20 loci, two sequences per diploid species, and
-#' closest diploids that had split 0.5 or 1 coalescent units before, 0-9% of the autopolyploids from 4x to 8x got
-#' `another_parent`, and up to 18% at 12x. The price is that a second parent can
-#' be missed, above all if the two parents are close relatives and there is a
-#' single sequence per genome: only 20-29% of such allotetraploids were
-#' recognised if the parents had split 0.5 units before, and 63-93% after 1 unit
-#' (with two sequences per genome 81-100% and 96-100%). So **`FALSE` means
-#' "not shown", not "autopolyploid"**, and two sequences per genome are much
-#' better than one. See `docs/validation.md`, section 4, and use
-#' [simulate_gene_trees()] to examine a data set like yours.
+#' closest diploids that had split 0.5 or 1 coalescent units before, 0-9% of the
+#' autopolyploids from 4x to 8x got `another_parent`, up to 11% at 3x and up to 18%
+#' at 12x. The price is that a second parent can be missed, above all if the two
+#' parents are close relatives and there is a single sequence per genome: only
+#' 20-29% of such allotetraploids were recognised if the parents had split 0.5
+#' units before, and 63-93% after 1 unit (with two sequences per genome 81-100%
+#' and 96-100%). So **`FALSE` means "not shown", not "autopolyploid"**, and two
+#' sequences per genome are much better than one.
+#'
+#' `TRUE` is wrong more often if the closest diploids are very closely related
+#' (about 25% of autotetraploids with two sequences per genome if they split 0.25
+#' units before) or have only one sequence each (15-28% at 0.5 units). See `docs/validation.md`, section 4, and
+#' use [simulate_gene_trees()] to examine a data set like yours.
 #'
 #' @details
 #' For high polyploids, the number of subgenomes after which there is little
@@ -136,8 +142,9 @@ saved_by_chance <- function(pl, genomes) {
   loci <- length(informative)
   pooled <- length(unique(vapply(g, `[[`, "", "accession"))) > 1L
   function(i) {
-    if (i < genomes) return(max(2, round(loci + sqrt(loci))))
-    free <- tapply(pmin(1, pmax(0, 2 - n / i)), locus, mean)[as.character(informative)]
+    if (i < genomes) return(max(2, round(loci + (1 + pooled) * sqrt(loci))))
+    free <- pmin(1, pmax(0, 2 - n / i) * if (pl$ploidy == 3L) 1.5 else 1)
+    free <- tapply(free, locus, mean)[as.character(informative)]
     max(2, round(min(loci, 2 + sum(free)) + if (pooled) sqrt(loci) else 0))
   }
 }

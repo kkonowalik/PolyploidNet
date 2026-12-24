@@ -156,14 +156,20 @@ if (part == "auto") {
 
 # Is the column `another_parent` of compare_subgenomes() right? Polyploids with
 # `genomes` genomes from A alone (auto) or about half from A and half from its
-# sister species B (allo), with 1 or 2 sequences per genome (`poly`), 1, 2 or 4
-# pooled accessions, and some missing alleles. A third subgenome (`k` = 3) never
-# has a parent of its own.
+# sister species B (allo), with 1 or 2 sequences per genome (`poly`; 1.5: a
+# triploid with 2 + 1), 1, 2 or 4 pooled accessions, 1 or 2 sequences per diploid
+# species, and some missing alleles. A third subgenome (`k` = 3) never has a parent
+# of its own.
 if (part == "chance") {
-  full <- function(...) expand.grid(origin = c("auto", "allo"), split = c(0.5, 1), loci = c(5, 10, 20), ..., stringsAsFactors = FALSE)
+  full <- function(..., diploids = 2, split = c(0.5, 1)) expand.grid(
+    diploids = diploids, origin = c("auto", "allo"), split = split, loci = c(5, 10, 20), ..., stringsAsFactors = FALSE)
   d <- rbind(full(genomes = c(2, 3, 4, 6), poly = 1:2, accessions = 1, missing = 0),
              full(genomes = 2, poly = 1, accessions = c(2, 4), missing = 0),
-             full(genomes = 2:3, poly = 2, accessions = 1, missing = 0.25))
+             full(genomes = 2:3, poly = 2, accessions = 1, missing = 0.25),
+             full(genomes = 3, poly = 1, accessions = c(2, 4), missing = 0),
+             full(genomes = 2, poly = 1.5, accessions = 1, missing = 0),
+             full(genomes = 2, poly = 1, accessions = 1, missing = 0, diploids = 1),
+             full(genomes = 2, poly = 1:2, accessions = 1, missing = 0, split = 0.25))
   jobs <- expand.grid(rep = seq_len(reps), i = seq_len(nrow(d)))
   jobs <- jobs[order(jobs$rep), ]                       # spread the slow ones over the cores
   clade <- function(v) if (length(v) > 1) paste0("(", paste0(v, ":0.15", collapse = ","), "):0.15") else paste0(v, ":0.3")
@@ -174,13 +180,14 @@ if (part == "chance") {
     st <- ape::read.tree(text = if (x$origin == "auto") paste0("((((A:0.3,", clade(tips), "):0.7,B:1):1,C:2):2,O:4);") else
       paste0("((((A:0.3,", clade(tips[a]), "):0.7,(B:0.3,", clade(tips[-a]), "):0.7):1,C:2):2,O:4);"))
     st$edge.length <- st$edge.length * x$split
-    g <- simulate_gene_trees(st, x$loci, alleles = c(A = 2, B = 2, C = 2, O = 2, stats::setNames(rep(x$poly * x$accessions, x$genomes), tips)))
+    n <- if (x$poly == 1.5) 2:1 else rep(x$poly * x$accessions, x$genomes)
+    g <- simulate_gene_trees(st, x$loci, alleles = c(stats::setNames(rep(x$diploids, 4), c("A", "B", "C", "O")), stats::setNames(n, tips)))
     if (x$missing > 0) g[] <- lapply(g, function(t) {
       p <- grep("^T_", t$tip.label, value = TRUE)
       gone <- utils::head(p[stats::runif(length(p)) < x$missing], length(p) - 2)       # at least 2 stay
       if (length(gone)) ape::drop.tip(t, gone) else t
     })
-    tab <- as.data.frame(table_for(g, 2L * as.integer(x$genomes)))
+    tab <- as.data.frame(table_for(g, if (x$poly == 1.5) 3L else 2L * as.integer(x$genomes)))
     p <- tab$species == "T"
     tab$accession[p] <- paste0("T", (as.integer(sub(".*_a", "", tab$allele[p])) - 1) %% x$accessions)
     k <- compare_subgenomes(g, tab, "O", k = seq_len(min(3, x$genomes)), starts = 3, iterations = 5, pool_accessions = x$accessions > 1)[-1, ]
@@ -189,9 +196,9 @@ if (part == "chance") {
   }, mc.cores = cores)
   m <- do.call(rbind, m)
   a <- stats::aggregate(m[c("saved", "by_chance", "more_saved", "another_parent")],
-                        m[c("origin", "k", "genomes", "poly", "accessions", "missing", "split", "loci")], mean)
+                        m[c("origin", "k", "genomes", "poly", "accessions", "missing", "diploids", "split", "loci")], mean)
   cat("Means and proportions of data sets\n")
-  print(cbind(a[1:8], round(a[-(1:8)], 2))[do.call(order, a[1:8]), ], row.names = FALSE)
+  print(cbind(a[1:9], round(a[-(1:9)], 2))[do.call(order, a[1:9]), ], row.names = FALSE)
   if (length(args) >= 4) saveRDS(m, args[4])
 }
 

@@ -114,7 +114,7 @@ unfold <- function(nwk) {
   ape::collapse.singles(ape::read.tree(text = paste0(nwk, ";")))
 }
 mpallopp <- function(g, binary, ploidy, dir) {
-  n <- infer_network_phylonet(g, species_table(g, ploidy), max_reticulations = ploidy / 2 - 1, timeout = 600)
+  n <- infer_network_phylonet(g, species_table(g, ploidy), max_reticulations = ploidy / 2 - 1, timeout = 7200)
   t <- number_copies(unfold(n$newick))
   list(mul_tree = ape::root(t, "O", resolve.root = TRUE), extra_lineages = n$extra_lineages)
 }

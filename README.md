@@ -198,26 +198,31 @@ The *Leucanthemopsis* data of the paper are analysed again in
 
 ## Comparison with other programs
 
-Six programs on the same simulated gene trees, with one sequence per genome.
-The numbers say in how many of 20 data sets all parents of the polyploid were
-right. ML: 10 loci, maximum likelihood trees from sequences of 500 bp. True: 10
-true gene trees.
+Six programs on the same simulated gene trees with known parents. The numbers say
+in how many of 20 data sets all parents of the polyploid were right. Each data set
+has 10 loci and one sequence per genome. ML: maximum likelihood trees from
+sequences of 500 bp. True: true gene trees.
 
-| | 4x allo, ML | 4x auto, ML | 6x allo, ML | 4x allo with closely related parents, true | Seconds (4x) |
+| | 4x allo, ML | 4x auto, ML | 6x allo, ML | 4x allo, parents very closely related, true | Seconds (4x) |
 |---|---|---|---|---|---|
-| **PolyploidNet** with `compare_subgenomes()` | 19 | 20 | 20 | 20 | 0.25 |
-| PolyploidNet, best MUL tree only | 19 | 10 | 20 | 20 | 0.06 |
-| [AllCoPol](https://github.com/AGOberprieler/allcopol) | 19 | 13 | 20 | 20 | 136 |
-| [MPAllopp](https://github.com/NakhlehLab/PhyloNet) (PhyloNet) | 19 | 10 | 20 | 20 | 3 |
-| [Polyphest](https://github.com/NakhlehLab/Polyphest) | 19 | 20 | 20 | 18 | 0.6 |
-| [GRAMPA](https://github.com/gwct/grampa) | 18 | 11 | - | 20 | 1.2 |
-| PADRE | 13 | 9 | 14 | 17 | 0.7 |
+| **PolyploidNet** with `compare_subgenomes()` | 19 | 20 | 20 | 15 | 0.15 |
+| PolyploidNet, best MUL tree only | 19 | 10 | 20 | 18 | 0.04 |
+| [AllCoPol](https://github.com/AGOberprieler/allcopol) | 19 | 13 | 20 | 19 | 140 |
+| [MPAllopp](https://github.com/NakhlehLab/PhyloNet) (PhyloNet) | 19 | 10 | 20 | 18 | 1.5 |
+| [Polyphest](https://github.com/NakhlehLab/Polyphest) | 19 | 20 | 20 | 8 | 0.4 |
+| [GRAMPA](https://github.com/gwct/grampa) | 18 | 12 | - | 18 | 0.8 |
+| PADRE | 18 | 16 | 17 | 16 | 0.2 |
 
-Differences of up to three data sets can easily be chance. With 50 loci all
-programs were right in 19 or 20 of 20 data sets (AllCoPol was not run). We know our own
-program best, and the simulation suits methods that count extra lineages, so
-please read the details, the results on real data and the limits in
-[`docs/tool-comparison.md`](docs/tool-comparison.md).
+- Differences of up to three data sets can easily be chance. With 50 loci all
+  programs were right in 19 or 20 data sets (AllCoPol was not run).
+- The hard part is to tell auto- from allopolyploids. `compare_subgenomes()` helps
+  a lot, but can miss parents that are very closely related.
+- With two sequences per genome, PolyploidNet was right in all data sets of the
+  first three columns, also without this check.
+- We know our own program best, its check was improved during this comparison, and
+  the simulation suits methods that count extra lineages. Please read the
+  details, the results on real data and the limits in
+  [`docs/tool-comparison.md`](docs/tool-comparison.md).
 
 **Which tool when?**
 
@@ -229,8 +234,9 @@ please read the details, the results on real data and the limits in
 | analyse many loci with exactly one sequence per genome and several polyploids | **Polyphest**, or PolyploidNet with `compare_subgenomes()` |
 | estimate a network with hybridisation among the diploid species as well | **MPAllopp**, from R with `infer_network_phylonet()` |
 | find out where a genome duplication happened, and count gene duplications and losses | **GRAMPA** |
+| decide between auto- and allopolyploidy | **PolyploidNet** with `compare_subgenomes()`, or **Polyphest** |
 | look at conflicts between a few gene trees in a graphical program | **PADRE** |
-| use all the information in the alignments of a few loci, or date the origin | [homologizer](https://github.com/wf8/homologizer), AlloppNET |
+| use all the information in the alignments of a few loci, or date the origin | [homologizer](https://doaj.org/article/5bbb3af417c44b5aba811646e30ad10b), AlloppNET |
 
 ## PhyloNet
 

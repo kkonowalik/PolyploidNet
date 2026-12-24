@@ -75,6 +75,13 @@ test_that("compare_subgenomes says how much can be saved by chance", {
   pooled$alleles$accession[t] <- sub(".*_a", "P", pooled$alleles$allele[t])
   expect_equal(quick(pooled, pool_accessions = TRUE)$by_chance, c(NA, 11))
   expect_equal(quick(pooled)$by_chance, c(NA, 8, NA, 8))
+  pooled$alleles$ploidy[t] <- 6L
+  expect_equal(quick(pooled, pool_accessions = TRUE)$by_chance, c(NA, 14, 11))
+})
+
+test_that("by_chance: triploids", {
+  tri <- simulated_data("(O:9,((A:1,(T_1:0.5,T_2:0.5):0.5):1,B:2):5);", 8, 3L, alleles = c(O = 2, A = 2, T_1 = 2, T_2 = 1, B = 2))
+  expect_equal(compare_subgenomes(tri$trees, tri$alleles, "O", starts = 2, iterations = 2)$by_chance, c(NA, 8))
 })
 
 test_that("another parent needs a different closest diploid", {

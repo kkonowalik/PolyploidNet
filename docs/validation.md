@@ -115,32 +115,44 @@ polyploid an allopolyploid.
 **A better rule since version 0.4.0.** The limit of 2 above is right only for
 two sequences per genome. With one, the two copies of an autotetraploid can be
 swapped freely at every locus, and that alone saves up to about one extra
-lineage per locus: 42-97% of the autotetraploids below saved more than 2.
-`compare_subgenomes()` therefore calculates how much can be saved by chance
-(`by_chance`), and says that there is evidence for `another_parent` only if more
-was saved *and* a different parent is named. The help page has the formula.
+lineage per locus: 42-97% of the autotetraploids below (one accession, split of
+0.5 or 1) saved more than 2. `compare_subgenomes()` therefore calculates how much
+can be saved by chance (`by_chance`), and says that there is evidence for
+`another_parent` only if more was saved *and* a different parent is named. The
+help page has the formula.
 
 Proportion of data sets with evidence for a second parent (100 data sets for each
 number). It should be near 0 for autopolyploids and 1 for allopolyploids. About
 half of the genomes of the allopolyploids come from each of two sister species,
 which had split the given time (coalescent units) before. The diploid species
-have two sequences each. The formula was found with other simulated data sets
-of the same kind.
+have two sequences each if nothing else is said. The formula was found with other
+simulated data sets of the same kind; those for triploids and for pooled
+accessions above 4x were then adjusted once more.
 
 | Ploidy | Sequences per genome | Split | auto, 5 loci | 10 | 20 | allo, 5 loci | 10 | 20 |
 |---|---|---|---|---|---|---|---|---|
+| 3x | 2 and 1 | 0.5 | 0.11 | 0.05 | 0.01 | 0.55 | 0.69 | 0.90 |
+| 3x | 2 and 1 | 1 | 0.05 | 0.01 | 0.00 | 0.84 | 0.92 | 1.00 |
+| 4x | 1 | 0.25 | 0.15 | 0.05 | 0.00 | 0.23 | 0.08 | 0.03 |
 | 4x | 1 | 0.5 | 0.08 | 0.03 | 0.00 | 0.29 | 0.20 | 0.28 |
 | 4x | 1 | 1 | 0.03 | 0.00 | 0.00 | 0.63 | 0.85 | 0.93 |
+| 4x | 1, and 1 per diploid species | 0.5 | 0.28 | 0.15 | 0.15 | 0.62 | 0.69 | 0.62 |
+| 4x | 1, and 1 per diploid species | 1 | 0.09 | 0.02 | 0.02 | 0.74 | 0.87 | 0.98 |
 | 4x | 1, 2 accessions pooled | 0.5 | 0.07 | 0.03 | 0.01 | 0.50 | 0.69 | 0.91 |
 | 4x | 1, 2 accessions pooled | 1 | 0.01 | 0.00 | 0.00 | 0.73 | 0.91 | 0.99 |
 | 4x | 1, 4 accessions pooled | 0.5 | 0.09 | 0.06 | 0.04 | 0.63 | 0.73 | 0.85 |
 | 4x | 1, 4 accessions pooled | 1 | 0.03 | 0.00 | 0.00 | 0.79 | 0.95 | 0.97 |
+| 4x | 2 | 0.25 | 0.23 | 0.24 | 0.26 | 0.73 | 0.85 | 0.95 |
 | 4x | 2 | 0.5 | 0.06 | 0.05 | 0.02 | 0.81 | 0.97 | 1.00 |
 | 4x | 2 | 1 | 0.00 | 0.01 | 0.00 | 0.96 | 1.00 | 1.00 |
 | 4x | 2, a quarter missing | 0.5 | 0.06 | 0.07 | 0.03 | 0.64 | 0.87 | 0.98 |
 | 4x | 2, a quarter missing | 1 | 0.03 | 0.00 | 0.00 | 0.83 | 0.95 | 1.00 |
 | 6x | 1 | 0.5 | 0.03 | 0.02 | 0.00 | 0.21 | 0.40 | 0.70 |
 | 6x | 1 | 1 | 0.01 | 0.00 | 0.00 | 0.46 | 0.78 | 0.97 |
+| 6x | 1, 2 accessions pooled | 0.5 | 0.02 | 0.00 | 0.00 | 0.38 | 0.62 | 0.69 |
+| 6x | 1, 2 accessions pooled | 1 | 0.00 | 0.00 | 0.00 | 0.50 | 0.79 | 0.95 |
+| 6x | 1, 4 accessions pooled | 0.5 | 0.08 | 0.03 | 0.00 | 0.35 | 0.38 | 0.59 |
+| 6x | 1, 4 accessions pooled | 1 | 0.00 | 0.00 | 0.00 | 0.62 | 0.84 | 0.91 |
 | 6x | 2 | 0.5 | 0.07 | 0.01 | 0.00 | 0.49 | 0.71 | 0.88 |
 | 6x | 2 | 1 | 0.01 | 0.00 | 0.00 | 0.70 | 0.96 | 1.00 |
 | 6x | 2, a quarter missing | 0.5 | 0.03 | 0.02 | 0.00 | 0.56 | 0.63 | 0.82 |
@@ -154,14 +166,18 @@ of the same kind.
 | 12x | 2 | 0.5 | 0.17 | 0.11 | 0.00 | 0.54 | 0.59 | 0.74 |
 | 12x | 2 | 1 | 0.02 | 0.00 | 0.00 | 0.89 | 0.89 | 0.95 |
 
-- **Autopolyploids:** 0-9% are wrong up to 8x, and up to 18% for 12x with
-  closely related species and few loci.
+- **Autopolyploids:** with two sequences per diploid species and a split of at
+  least 0.5 units, 0-9% are wrong from 4x to 8x, up to 11% at 3x, and up to 18%
+  at 12x.
 - **Allopolyploids:** the rule is careful, so a second parent is often missed if
   the parents are close relatives and there is one sequence per genome or few
   loci. "Not shown" therefore does not mean autopolyploid.
-- **One sequence of each diploid species** is not enough: in the first simulation
-  17-34% of the autotetraploids with one sequence per genome were then wrong if
-  the closest species had split 0.5 units before, and 0-10% after 1 unit.
+- **One sequence of each diploid species** is not enough if they are close
+  relatives: 15-28% of the autotetraploids were then wrong.
+- **Extremely close relatives:** after a split of only 0.25 units, about a quarter
+  of the autotetraploids with two sequences per genome were wrong, and more loci
+  did not help. Be careful with "yes" if the diploid species themselves are hardly
+  separated in the gene trees.
 - **Two sequences per genome** (four of a tetraploid) help tetraploids more than
   twice as many loci.
 - **A third parent that does not exist** was suggested for at most 2% of the

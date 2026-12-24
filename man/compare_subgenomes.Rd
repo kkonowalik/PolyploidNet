@@ -70,24 +70,30 @@ that have at least two alleles of the polyploid, it is
 \itemize{
 \item \emph{L} plus the square root of \emph{L}, as long as there are fewer subgenomes than
 genomes (ploidy / 2), and
-\item 2 for the last subgenome, plus 1 for every locus with only one sequence per
-genome (0.5 for three sequences of a tetraploid, and so on), but not more
-than \emph{L}. Two sequences of the same genome have to stay together, which
-leaves less to chance.
+\item 2 for the last subgenome (and any more), plus 1 for every locus with only
+one sequence per genome, but not more than \emph{L}. A locus with three sequences
+of a tetraploid counts 0.5, one with three sequences of a triploid 0.75, and
+so on. Two sequences of the same genome have to stay together, which leaves
+less to chance.
 }
 
-With \code{pool_accessions = TRUE} the square root of \emph{L} is added in both cases.
+With \code{pool_accessions = TRUE} the square root of \emph{L} is added once more in both
+cases. The result is rounded and is never less than 2.
 
 In simulations with 5 to 20 loci, two sequences per diploid species, and
-closest diploids that had split 0.5 or 1 coalescent units before, 0-9\% of the autopolyploids from 4x to 8x got
-\code{another_parent}, and up to 18\% at 12x. The price is that a second parent can
-be missed, above all if the two parents are close relatives and there is a
-single sequence per genome: only 20-29\% of such allotetraploids were
-recognised if the parents had split 0.5 units before, and 63-93\% after 1 unit
-(with two sequences per genome 81-100\% and 96-100\%). So \strong{\code{FALSE} means
-"not shown", not "autopolyploid"}, and two sequences per genome are much
-better than one. See \code{docs/validation.md}, section 4, and use
-\code{\link[=simulate_gene_trees]{simulate_gene_trees()}} to examine a data set like yours.
+closest diploids that had split 0.5 or 1 coalescent units before, 0-9\% of the
+autopolyploids from 4x to 8x got \code{another_parent}, up to 11\% at 3x and up to 18\%
+at 12x. The price is that a second parent can be missed, above all if the two
+parents are close relatives and there is a single sequence per genome: only
+20-29\% of such allotetraploids were recognised if the parents had split 0.5
+units before, and 63-93\% after 1 unit (with two sequences per genome 81-100\%
+and 96-100\%). So \strong{\code{FALSE} means "not shown", not "autopolyploid"}, and two
+sequences per genome are much better than one.
+
+\code{TRUE} is wrong more often if the closest diploids are very closely related
+(about 25\% of autotetraploids with two sequences per genome if they split 0.25
+units before) or have only one sequence each (15-28\% at 0.5 units). See \code{docs/validation.md}, section 4, and
+use \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} to examine a data set like yours.
 }
 
 \examples{

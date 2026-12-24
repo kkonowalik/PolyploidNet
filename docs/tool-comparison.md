@@ -39,8 +39,10 @@ Gene trees with known parents, 20 data sets for each column:
   species in the data.
 - **4x auto**: both genomes come from A.
 - **6x allo**: three parents.
-- **4x allo, close parents**: the parents are sister species, which is easily
-  taken for an autopolyploid.
+- **4x allo, close parents**: the parents are sister species that had split one
+  coalescent unit before the polyploid arose. This is easily taken for an
+  autopolyploid.
+- **4x allo, very close parents**: the same with only 0.5 units.
 
 There are four or five diploid species and an outgroup, and one sequence per
 genome, because not all programs can use more. **ML** are maximum likelihood trees
@@ -51,48 +53,72 @@ differ from the species tree only by incomplete lineage sorting.
 
 **Number of data sets (of 20) in which all parents of the polyploid were right:**
 
-| | 4x allo | | | 4x auto | | | 6x allo | | | close parents | |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| | ML, 10 loci | true, 10 | true, 50 | ML, 10 loci | true, 10 | true, 50 | ML, 10 loci | true, 10 | true, 50 | true, 10 | true, 50 |
-| PolyploidNet, best MUL tree only | 19 | 19 | 20 | 10 | 16 | 20 | 20 | 18 | 20 | 20 | 20 |
-| **PolyploidNet with `compare_subgenomes()`** | 19 | 19 | 20 | 20 | 20 | 20 | 20 | 18 | 20 | 20 | 20 |
-| AllCoPol | 19 | 19 | - | 13 | 15 | - | 20 | 19 | - | 20 | - |
-| MPAllopp | 19 | 19 | 20 | 10 | 16 | 20 | 20 | 19 | 20 | 20 | 20 |
-| Polyphest | 19 | 19 | 20 | 20 | 20 | 20 | 20 | 18 | 20 | 18 | 20 |
-| GRAMPA | 18 | 19 | 20 | 11 | 13 | 19 | - | - | - | 20 | 20 |
-| PADRE | 13 | 17 | 20 | 9 | 10 | 19 | 14 | 18 | 20 | 17 | 20 |
+| | 4x allo | | | 4x auto | | | 6x allo | | |
+|---|---|---|---|---|---|---|---|---|---|
+| | ML, 10 loci | true, 10 | true, 50 | ML, 10 loci | true, 10 | true, 50 | ML, 10 loci | true, 10 | true, 50 |
+| PolyploidNet, best MUL tree only | 19 | 19 | 20 | 10 | 16 | 20 | 20 | 18 | 20 |
+| **PolyploidNet with `compare_subgenomes()`** | 19 | 19 | 20 | 20 | 20 | 20 | 20 | 18 | 20 |
+| AllCoPol | 19 | 19 | - | 13 | 15 | - | 20 | 19 | - |
+| MPAllopp | 19 | 19 | 20 | 10 | 16 | 20 | 20 | 19 | 20 |
+| Polyphest | 19 | 19 | 20 | 20 | 20 | 20 | 20 | 18 | 20 |
+| GRAMPA | 18 | 19 | 20 | 12 | 13 | 19 | - | - | - |
+| PADRE | 18 | 19 | 20 | 16 | 19 | 19 | 17 | 19 | 20 |
+| *with two sequences per genome:* | | | | | | | | | |
+| PolyploidNet, best MUL tree only | 20 | 20 | - | 20 | 20 | - | 20 | 20 | - |
+| MPAllopp | 20 | 20 | - | 13 | 15 | - | 19 | 20 | - |
+
+| | 4x allo, close parents | | 4x allo, very close parents | |
+|---|---|---|---|---|
+| | true, 10 loci | true, 50 | true, 10 loci | true, 50 |
+| PolyploidNet, best MUL tree only | 20 | 20 | 18 | 20 |
+| **PolyploidNet with `compare_subgenomes()`** | 20 | 20 | 15 | 19 |
+| AllCoPol | 20 | - | 19 | - |
+| MPAllopp | 20 | 20 | 18 | 20 |
+| Polyphest | 18 | 20 | 8 | 20 |
+| GRAMPA | 20 | 20 | 18 | 20 |
+| PADRE | 20 | 20 | 16 | 19 |
 
 `-`: not run. GRAMPA knows only one doubling, and AllCoPol would have needed
 about 10 minutes for each data set of 50 loci. Differences of up to three data
 sets can easily be chance.
 
-- **Allopolyploids:** all programs except PADRE were practically equally good.
-  With 50 loci all of them were right.
-- **Autopolyploids:** the programs that look for the fewest extra lineages
-  (PolyploidNet, AllCoPol, MPAllopp) and GRAMPA often gave the second genome to
-  a wrong parent. Polyphest never did. PolyploidNet did not either with the
-  check that its guide recommends, `compare_subgenomes()`. (This comparison
-  showed that the earlier limit of that check, 2 extra lineages, was wrong for
-  one sequence per genome. The new one was worked out with
-  [other simulations](validation.md#4-autopolyploid-or-allopolyploid), not with
-  these data.)
-- **Two sequences per genome:** with the second sequence of the same individuals,
-  PolyploidNet was right in all 60 data sets with ML trees and all 60 with
-  true trees of 10 loci, also without this check. AllCoPol and MPAllopp can use
-  them too; Polyphest, GRAMPA and PADRE cannot.
+- **Allopolyploids:** all programs were practically equally good, unless the
+  parents were very close relatives. With 50 loci all were right in 19 or 20 data
+  sets.
+- **Autopolyploids:** with 10 loci, the programs that look for the fewest extra
+  lineages (PolyploidNet, AllCoPol, MPAllopp) and GRAMPA often gave the second
+  genome to a wrong parent, PADRE sometimes. Polyphest never did, and PolyploidNet
+  did not either with the check that its guide recommends, `compare_subgenomes()`.
+- **This check has a price:** if the parents are very close relatives, it takes
+  some allopolyploids for autopolyploids (15 instead of 18 right). Polyphest has
+  the same problem, only more so (8). This cannot be avoided completely, because
+  the gene trees of the two cases look alike; more loci help.
+- **The check was improved because of this comparison.** With its earlier limit
+  (2 extra lineages) only 11 of the 20 autotetraploids with ML trees were right.
+  The new rule was worked out with
+  [other simulations](validation.md#4-autopolyploid-or-allopolyploid), but we knew
+  these results when we did so, so its numbers here are not a fully independent
+  test. The same check can be used after AllCoPol or MPAllopp, too: it only
+  needs the gene trees and the allele table.
+- **Two sequences per genome** (the second sequence of the same individuals)
+  solved the problem with autopolyploids for PolyploidNet, also without the check.
+  MPAllopp gained little there, probably because it does not have to share the
+  alleles equally among the subgenomes. AllCoPol can use them as well (not run).
+  Polyphest, GRAMPA and PADRE cannot.
 
-**Seconds per data set** (median; ML trees, 10 loci; measured with several
-programs running side by side, so only the order of magnitude counts):
+**Seconds per data set** (median; ML trees, 10 loci, one processor; AllCoPol with
+three data sets at a time):
 
 | | 4x | 6x |
 |---|---|---|
-| PolyploidNet | 0.06 | 0.35 |
-| PolyploidNet with `compare_subgenomes()` | 0.25 | 1.0 |
-| GRAMPA (all positions) | 1.2 | - |
-| PADRE | 0.7 | 0.7 |
-| Polyphest | 0.6 | 0.6 |
-| MPAllopp | 3 | 16 |
-| AllCoPol | 136 | 331 |
+| PolyploidNet | 0.04 | 0.25 |
+| PolyploidNet with `compare_subgenomes()` | 0.15 | 0.7 |
+| PADRE | 0.2 | 0.2 |
+| Polyphest | 0.4 | 0.4 |
+| GRAMPA (all positions) | 0.8 | - |
+| MPAllopp | 1.5 | 10 |
+| MPAllopp, two sequences per genome | 5 | 400 |
+| AllCoPol | 140 | 330 |
 
 ## The data of the 2017 paper
 
@@ -112,8 +138,10 @@ seconds:
 
 - **PolyploidNet and AllCoPol** solve the same problem, so their numbers can be
   compared. PolyploidNet's search was never worse and in four of five cases
-  better. On the simulated data they reached the same number in 139 of 140 data
-  sets; in one, AllCoPol found one that was lower than that of the permutation method.
+  better. On the simulated data they reached the same number in 159 of 160 data
+  sets; in one, AllCoPol found a lower one than the permutation method. The same
+  number can belong to several MUL trees: in 6 of the 159 only one of the two
+  programs had the right parents.
 - **MPAllopp's** numbers are lower because it solves an easier problem: it does
   not have to share the alleles equally among the subgenomes.
 
@@ -127,6 +155,7 @@ seconds:
 | analyse many loci with exactly one sequence per genome and several polyploids, for example from sequenced genomes | **Polyphest**, or PolyploidNet with `compare_subgenomes()` |
 | estimate a network with hybridisation among the diploid species as well | **MPAllopp**, for up to about two hybridisations; it can be called with `infer_network_phylonet()` |
 | find out where a genome duplication happened, and count gene duplications and losses in gene families | **GRAMPA**, with a reliable species tree and resolved gene trees |
+| decide between auto- and allopolyploidy | **PolyploidNet** with `compare_subgenomes()`, or **Polyphest**; both can miss very closely related parents if there are few loci |
 | look at the conflicts between a few well resolved gene trees in a graphical program | **PADRE** |
 | use all the information in the alignments of a few loci, or date the origin | **homologizer**, **AlloppNET** |
 
@@ -136,7 +165,8 @@ is a good check: if they agree, the result does not depend on the method.
 ## Limits of this comparison
 
 - We know our own program best. The others were run with the settings of their
-  manuals or examples, and their authors would perhaps choose better ones.
+  manuals or examples where there are any, and their authors would perhaps choose
+  better ones.
 - The gene trees were simulated under the coalescent without gene duplication,
   loss or gene flow. This suits the methods that count extra lineages. GRAMPA was
   made for a different kind of data.
@@ -153,9 +183,22 @@ is a good check: if they agree, the result does not depend on the method.
   found. We therefore tried it on every branch of the tree of the diploid species
   and took the result with the best score. It got fully resolved trees, as it
   requires.
-- **PADRE** 2.0 (2008): clusters in more than half of the gene trees, and of the
-  resulting trees the one with the fewest hybridisations. With polytomies it
-  crashed in 12 of 20 autotetraploid data sets, so it got fully resolved trees
-  too (one crash in 60, counted as wrong).
+- **PADRE** 2.0 (2008): clusters in at least half of the gene trees, and of the
+  resulting trees the one with the fewest hybridisations. With polytomies it often
+  crashed, so it got fully resolved trees too. The threshold matters, and its manual
+  does not recommend one. Data sets (of 20) with the right parents if a cluster had
+  to be in at least so many of the 10 trees, and in brackets how often it crashed:
+
+  | | 2 | 3 | 4 | **5** | 6 | 7 |
+  |---|---|---|---|---|---|---|
+  | 4x allo, ML | 19 | 19 | 19 | 18 | 13 | 7 |
+  | 4x allo, true | 19 | 19 | 19 | 19 | 17 | 13 |
+  | 4x auto, ML | 4 (15) | 9 (10) | 14 (5) | 16 | 9 (1) | 6 (7) |
+  | 4x auto, true | 4 (16) | 7 (13) | 14 (6) | 19 | 10 | 4 (6) |
+  | 6x allo, ML | 19 | 19 | 19 | 17 | 14 | 10 |
+  | 6x allo, true | 19 | 19 | 19 | 19 | 18 | 12 |
+  | close parents, true | 20 | 20 | 20 | 20 | 17 | 16 |
+  | very close parents, true | 14 | 18 | 18 | 16 | 9 | 5 |
+
 - **MPAllopp**: PhyloNet 3.8.5, one hybridisation for tetraploids and two for the
   hexaploid.

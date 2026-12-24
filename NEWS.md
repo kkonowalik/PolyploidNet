@@ -40,7 +40,7 @@
 * Ready-made packages for Windows and macOS are attached to the releases on
   GitHub, so that no compiler is needed.
 * `infer_network_phylonet()` shows PhyloNet's own message if it returns no
-  network.
+  network, and runs it once more if it ended without any message.
 * Names with an apostrophe that are not in quotes (`B's`) can be read.
 
 # PolyploidNet 0.3.0

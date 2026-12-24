@@ -75,4 +75,9 @@ test_that("apostrophes inside names and comments are not quotes", {
   expect_equal(tips("(O:2,(B's:1,C's:1):1);"), c("O", "B's", "C's"))
   expect_equal(tips("(O:2,(B[&note=\"d'Arcy\"]:1,A:1):1);"), c("O", "B", "A"))
   expect_equal(tips("(O:2,('B''s x':1,A:1):1);"), c("O", "B's x", "A"))
+  nexus <- function(...) c("#NEXUS", ..., "end;")
+  expect_equal(tips(nexus("begin trees;", "translate 1 O, 2 A's, 3 B's, 4 'C, ''d'' e';", "tree a = (1,(2,(3,4)));")),
+               c("O", "A's", "B's", "C, 'd' e"))
+  expect_equal(tips(nexus("begin taxa;", "dimensions ntax=4;", "taxlabels O A's 'B''s x' C;", "end;",
+                          "begin trees;", "tree a = (1,(2,(3,4)));")), c("O", "A's", "B's x", "C"))
 })
