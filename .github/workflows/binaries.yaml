@@ -52,19 +52,25 @@ jobs:
       - name: Build
         id: build
         shell: Rscript {0}
-        # The name tells the R version and processor; every file fits one
-        # version of R (e.g. 4.5) only.
+        # Every file fits one version of R (e.g. 4.5) and one kind of processor
+        # only, so its name tells them. On Windows, install.packages() takes the
+        # name of the package from the file name and removes only digits, dots and
+        # hyphens after the last underscore: PolyploidNet_0.4.0-4.5.zip works,
+        # PolyploidNet_0.4.0_R4.5_windows.zip does not.
         run: |
           src <- pkgbuild::build(".", dest_path = tempdir(), vignettes = TRUE)
           dir.create("binary")
           bin <- pkgbuild::build(src, dest_path = "binary", binary = TRUE)
           v <- paste(R.version$major, sub("[.].*", "", R.version$minor), sep = ".")
-          os <- if (.Platform$OS.type == "windows") "windows" else
-            if (R.version$arch == "aarch64") "macos-apple" else "macos-intel"
-          new <- file.path("binary", sprintf("PolyploidNet_%s_R%s_%s.%s", read.dcf("DESCRIPTION")[, "Version"],
-                                             v, os, tools::file_ext(bin)))
-          file.rename(bin, new)
-          cat("file=", new, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
+          windows <- .Platform$OS.type == "windows"
+          apple <- R.version$arch == "aarch64"
+          version <- read.dcf("DESCRIPTION")[, "Version"]
+          new <- file.path("binary", if (windows) sprintf("PolyploidNet_%s-%s.zip", version, v) else
+            sprintf("PolyploidNet_%s_R%s_macos-%s.tgz", version, v, if (apple) "apple" else "intel"))
+          stopifnot(file.rename(bin, new))
+          label <- sprintf("%s, for R %s", if (windows) "Windows" else
+            if (apple) "macOS with Apple processor" else "macOS with Intel processor", v)
+          cat("file=", new, "\nlabel=", label, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
 
       - name: Install it as a user would, and use it
         shell: Rscript {0}
@@ -72,8 +78,8 @@ jobs:
           FILE: ${{ steps.build.outputs.file }}
         run: |
           lib <- tempfile("lib"); dir.create(lib)
-          install.packages(Sys.getenv("FILE"), repos = NULL, lib = lib,
-                           type = if (.Platform$OS.type == "windows") "win.binary" else .Platform$pkgType)
+          options(pkgType = "both")                    # the default of R for Windows and macOS
+          install.packages(Sys.getenv("FILE"), repos = NULL, lib = lib)
           library(PolyploidNet, lib.loc = lib)
           ex <- read_matlab_input(system.file("extdata", "example.txt", package = "PolyploidNet"), polyploids = c(T = 4L))
           res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
@@ -92,4 +98,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.release.tag_name }}
           FILE: ${{ steps.build.outputs.file }}
-        run: gh release upload "$TAG" "$FILE" --clobber
+          LABEL: ${{ steps.build.outputs.label }}
+        run: gh release upload "$TAG" "$FILE#$LABEL" --clobber

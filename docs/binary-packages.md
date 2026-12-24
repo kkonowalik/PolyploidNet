@@ -12,8 +12,10 @@ installs every file as a user would, runs the published example with it, and
 attaches the files to the release.
 
 To start it: on GitHub, *Releases* > *Draft a new release*, choose a new tag
-such as `v0.4.0`, and publish. The files appear about ten minutes later. Users
-download the file that fits their version of R and computer, and install it with
+such as `v0.4.0`, and publish. The files appear about ten minutes later, with
+labels such as "Windows, for R 4.5". Users download the file that fits their
+version of R and computer, keep its name (on Windows, R reads the name of the
+package from it), and install it with
 
 ```r
 install.packages("ape")

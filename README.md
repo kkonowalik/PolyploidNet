@@ -31,8 +31,8 @@ PhyloNet are **not** needed, except for two optional functions
 
 **Without a compiler:** look at the
 [releases](https://github.com/kkonowalik/PolyploidNet/releases). If the latest
-one has a file for your system and version of R (such as `..._R4.5_windows.zip`),
-download it and install it with
+one has a file for your system and version of R (such as "Windows, for R 4.5"),
+download it, keep its name, and install it with
 
 ```r
 install.packages("ape")
