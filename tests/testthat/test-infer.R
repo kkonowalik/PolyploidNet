@@ -73,7 +73,7 @@ test_that("simulated gene trees are as frequent as the likelihood says", {
   t <- species_tree_for(ALLO, c(2, 1))
   set.seed(1)
   n <- 4000L
-  s <- .Call(C_coal_simulate, t, 1L, matrix(c(1L, 1L, 0L, 1L, 2L, 0L), n, 6, byrow = TRUE))
+  s <- .Call(C_coal_simulate, t, 4L, 1L, matrix(c(1L, 1L, 0L, 1L, 2L, 0L), n, 6, byrow = TRUE))
   key <- function(p, g) {
     topology_key(list(parent = p, tips = as.character(seq_along(g))), stats::setNames(ifelse(g < 0, "T", g), seq_along(g)))
   }
@@ -130,7 +130,75 @@ test_that("impossible trees are refused, not calculated", {
   expect_error(.Call(C_coal_tree, d, 4L, species_tree_for(ALLO, c(1, 1)), FALSE, c(0, 1, 0.05, 8, 1, 3, 8, 3, 1, 2e6)), "unknown species")
 })
 
+test_that("very improbable gene trees do not get lost in rounding", {
+  # caterpillar species tree with long branches, and the reverse gene tree: no
+  # lineages coalesce before the root, where only one order of events is right
+  n <- 12
+  cat_tree <- function(x, len) Reduce(function(a, b) sprintf("(%s:%s,%s:1)", a, len, b), x)
+  dip <- LETTERS[seq_len(n)]
+  t <- phylo_to_coal(ape::read.tree(text = paste0(cat_tree(dip, 8), ";")), dip)
+  g <- list(ape::read.tree(text = paste0(cat_tree(rev(dip), 1), ";")))
+  d <- coal_data_for(g, dip)
+  k <- 2:n; pairs <- k * (k - 1) / 2
+  l <- .Call(C_coal_tree, d, n, t, FALSE, c(0, 1, 0.05, 8, 1, n - 1, 8, 3, 1, 2e6))$fit$locus
+  expect_equal(l, -8 * sum(pairs[k < n]) - sum(log(pairs)))
+  expect_lt(l, -1700)                                      # exp(l) is 0 for the computer
+  # and the fit finds its way out
+  expect_gt(.Call(C_coal_tree, d, n, t, TRUE, c(0, 1, 0.05, 8, 1, n - 1, 8, 3, 1, 2e6))$fit$loglik, -60)
+})
+
+test_that("every accession has its own copy of each genome", {
+  # alleles x1, x2 of one accession and y1, y2 of another, two genomes with one
+  # sequence each: x1 and x2 come from different genomes
+  tr <- ape::read.tree(text = "(O_1,(C_1,((A_1,(Tx1,Tx2)),(B_1,(Ty1,Ty2)))));")
+  g <- coal_data_for(list(tr)); t <- species_tree_for(ALLO, c(1, 1))
+  g[[2]][[1]][grepl("^Ty", tr$tip.label)] <- -2L
+  p <- .Call(C_coal_tree, g, 4L, t, FALSE, c(0, 1, 0.05, 8, 1, 3, 8, 3, 1, 2e6))
+  # the same as the mean over the four ways to do this with known origins
+  dip <- c(DIP, "X", "Y")
+  st <- phylo_to_coal(ape::read.tree(text = gsub("T_2", "Y", gsub("T_1", "X", ALLO))), dip)
+  known <- vapply(list(c("X", "Y", "X", "Y"), c("Y", "X", "X", "Y"), c("X", "Y", "Y", "X"), c("Y", "X", "Y", "X")), function(o) {
+    h <- tr
+    h$tip.label[match(c("Tx1", "Tx2", "Ty1", "Ty2"), h$tip.label)] <- paste0(o, 1:4)
+    exp(.Call(C_coal_tree, coal_data_for(list(h), dip), 6L, st, FALSE, c(0, 1, 0.05, 8, 1, 3, 8, 3, 1, 2e6))$fit$locus)
+  }, 0)
+  expect_equal(exp(p$fit$locus), mean(known))
+  expect_equal(c(p$posterior[[1]]), rep(0.5, 8))
+})
+
 # ---- infer_parents() ----
+
+test_that("the search finds the best of all trees, also with short branches", {
+  # every tree of three diploids with one or two parental lineages
+  topology <- c(all_rooted_trees(c("A", "B", "C", "T_1")), all_rooted_trees(c("A", "B", "C", "T_1", "T_2")))
+  for (nw in c("(O:4,(((A:0.1,T_1:0.1):0.1,B:0.2):0.1,(C:0.1,T_2:0.1):0.2):3.7);",
+               "(O:4,((A:0.2,(B:0.1,T_1:0.1):0.1):0.1,(C:0.2,T_2:0.2):0.1):3.7);")) {
+    d <- simulated_data(nw, 10, 4L, alleles = c(A = 3, B = 3, C = 3, O = 1, T_1 = 2, T_2 = 2), seed = 1)
+    r <- infer_parents(d$trees, d$alleles, "O")
+    g <- lapply(unclass(d$trees), function(t) { t$tip.label <- sub("_a", "", t$tip.label); t })
+    all <- lapply(topology, function(x) {
+      two <- grepl("T_2", x)
+      t <- species_tree_for(paste0("(", x, ",O);"), if (two) c(1, 1) else 2)
+      t$length <- rep(0.5, length(t$tip))
+      f <- loglik(g, t, 2, fit = TRUE)$fit
+      list(score = f$score, near = polyploid_origins(ape::read.tree(text = paste0("(", x, ",O);")), "T")$closest_diploids)
+    })
+    score <- vapply(all, `[[`, 0, "score")
+    n <- lengths(lapply(all, `[[`, "near"))
+    expect_equal(r$models$score, c(max(score[n == 1]), max(score[n == 2])), tolerance = 1e-4)
+    for (i in seq_len(nrow(r$parents))) {
+      with <- vapply(all, function(a) r$parents$closest_diploids[i] %in% a$near, TRUE)
+      expect_equal(r$parents$support[i], stats::plogis(max(score[with]) - max(score[!with])), tolerance = 0.01)
+    }
+  }
+})
+
+test_that("parental lineages can be placed everywhere with several outgroups", {
+  nw <- "((((((A:0.3,B:0.3):0.2,T_1:.5):.1,(C:.3,D:.3):.3):0.3,(((E:.3,F:.3):.2,T_2:.5):.1,(G:.3,H:.3):.3):.3):.4,T_3:1.3):2,(O1:1,O2:1):2.3);"
+  d <- simulated_data(nw, 8, 6L, alleles = 1L, seed = 11)
+  r <- infer_parents(d$trees, d$alleles, c("O1", "O2"))
+  expect_gt(r$models$score[1], -134.7)                     # -136.25 without the internal branches
+})
 
 test_that("the published example has the published parents and allele pairs", {
   ex <- example_data()
@@ -244,7 +312,42 @@ test_that("incomplete loci can be used", {
   expect_equal(r$parents$closest_diploids, c("A", "C"))
   expect_equal(nrow(r$alleles), sum(a$species == "T"))
   expect_false(names(g)[1] %in% r$alleles$locus)
+  # too few alleles for a gene tree
+  g[[6]] <- ape::keep.tip(g[[6]], c("A_a1", "T_1_a1"))
+  b <- a[a$locus != names(g)[6] | a$allele %in% g[[6]]$tip.label, ]
+  expect_match(infer_parents(g, b, "O")$notes, paste0("locus ", names(g)[6], " was not used"), all = FALSE)
   expect_error(infer_parents(g[1], a[a$locus == names(g)[1], ], "O"), "polyploid")
+})
+
+test_that("names, nodes and roots that need care", {
+  d <- simulated_data("(O:7,(((A:1,T_1:1):1,B:2):2,((C:1,T_2:1):1,D:2):2):3);", 6, 4L)
+  ref <- infer_parents(d$trees, d$alleles, "O")
+  # a comma in the name of the polyploid
+  a <- as.data.frame(d$alleles); k <- a$species == "T"
+  a$species[k] <- a$accession[k] <- "Poa annua, Krakow"
+  r <- infer_parents(d$trees, a, "O")
+  expect_equal(r$parents$closest_diploids, ref$parents$closest_diploids)
+  expect_equal(r$models$score, ref$models$score)
+  expect_silent({ grDevices::pdf(NULL); plot(r); grDevices::dev.off() })
+  # a diploid with the name of a parental lineage
+  a <- as.data.frame(d$alleles)
+  a$species[a$species == "A"] <- "T_2"
+  expect_error(infer_parents(d$trees, a, "O"), "T_2")
+  # nodes with a single branch say nothing
+  g <- d$trees
+  g[[1]] <- ape::read.tree(text = sub("A_a1:([0-9.e-]+)", "(A_a1:0.01):\\1", ape::write.tree(g[[1]])))
+  expect_true(ape::has.singles(g[[1]]))
+  expect_equal(infer_parents(g, d$alleles, "O", min_length = NULL)$models$score, ref$models$score, tolerance = 1e-3)
+  # the root stays when another polyploid is left out, also with several trees per locus
+  t <- ape::read.tree(text = "(U_x:1,((A_x:1,P_1:1):1,(B_x:1,P_2:1):1,(C_x:1,O_x:1):1):1);")
+  sp <- sub("_.*", "", t$tip.label)
+  loci <- paste0("g", 1:6)
+  tab <- allele_table(rep(loci, each = 7), rep(t$tip.label, 6), rep(sp, 6), rep(sp, 6), rep(ifelse(sp %in% c("U", "P"), 4L, 2L), 6))
+  one <- structure(rep(list(t), 6), names = loci, class = "multiPhylo")
+  sets <- tree_sets(lapply(one, function(x) structure(list(x, x, x), class = "multiPhylo")))
+  p <- infer_parents(one, tab, "O", polyploids = "P")
+  expect_equal(p$parents$closest_diploids, c("A", "B"))
+  expect_equal(infer_parents(sets, tab, "O", polyploids = "P")$models, p$models)
 })
 
 test_that("many alleles are analysed in parts and pooled accessions share the parents", {
@@ -267,6 +370,8 @@ test_that("the bootstrap test separates auto- and allopolyploids", {
   auto <- simulated_data("(O:6,(((A:1,T_1:1,T_2:1):1,B:2):1,C:3):3);", 6, 4L)
   s <- infer_parents(auto$trees, auto$alleles, "O", bootstrap = 19)
   expect_gt(s$models$p_value[2], 0.05)
+  skip_on_os("windows")
+  expect_equal(infer_parents(auto$trees, auto$alleles, "O", bootstrap = 19, cores = 2)$models, s$models)
 })
 
 test_that("the result does not depend on the seed, the order or the state of the generator", {
@@ -291,6 +396,8 @@ test_that("print, plot and wrong input", {
   expect_error(plot(r, "X"), "Not a polyploid")
   run <- function(...) infer_parents(ex$trees, ex$alleles, "O", ...)
   expect_error(run(max_parents = 0), "max_parents")
+  expect_error(run(max_parents = Inf), "max_parents")
+  expect_error(run(polyploids = character()), "no polyploid")
   expect_error(run(sequences = 3), "sequences")
   expect_error(run(sequences = 1), "more than 2 genomes")
   expect_error(run(polyploids = "X"), "Not a polyploid")

@@ -9,7 +9,7 @@ SEXP C_search(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_eval_tree(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_coal_search(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_coal_tree(SEXP, SEXP, SEXP, SEXP, SEXP);
-SEXP C_coal_simulate(SEXP, SEXP, SEXP);
+SEXP C_coal_simulate(SEXP, SEXP, SEXP, SEXP);
 
 static const R_CallMethodDef calls[] = {
   {"C_mdc", (DL_FUNC) &C_mdc, 7},
@@ -19,7 +19,7 @@ static const R_CallMethodDef calls[] = {
   {"C_eval_tree", (DL_FUNC) &C_eval_tree, 7},
   {"C_coal_search", (DL_FUNC) &C_coal_search, 7},
   {"C_coal_tree", (DL_FUNC) &C_coal_tree, 5},
-  {"C_coal_simulate", (DL_FUNC) &C_coal_simulate, 3},
+  {"C_coal_simulate", (DL_FUNC) &C_coal_simulate, 4},
   {NULL, NULL, 0}
 };
 

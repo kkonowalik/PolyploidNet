@@ -33,12 +33,12 @@ polyploid_origins <- function(x, polyploids = NULL) {
 }
 
 # `n`: number of subgenomes, named by polyploid. The attribute "species" holds
-# the closest diploids of every row as a list.
+# the closest diploids of every row as a list, "tips" the subgenomes.
 origins_table <- function(tree, n) {
   tl <- tree_lineages(tree)
   tips <- lapply(names(n), function(p) subgenome_tips(tree$tip.label, p, n[[p]]))
   dip <- setdiff(seq_along(tree$tip.label), unlist(tips))
-  species <- list()
+  species <- subgenomes <- list()
   out <- rbind_all(lapply(seq_along(n), function(q) {
     tp <- tips[[q]]
     if (!length(tp)) return(NULL)
@@ -55,6 +55,7 @@ origins_table <- function(tree, n) {
     }, 1L)
     by <- split(seq_along(tp), factor(txt, levels = unique(txt)))
     species <<- c(species, near[match(names(by), txt)])
+    subgenomes <<- c(subgenomes, unname(lapply(by, function(i) tree$tip.label[tp[i]])))
     data.frame(polyploid = names(n)[q], origin = if (length(by) > 1L) "allo" else "auto",
                parent = seq_along(by), closest_diploids = names(by),
                subgenomes = vapply(by, function(i) paste(tree$tip.label[tp[i]], collapse = ", "), ""),
@@ -62,7 +63,7 @@ origins_table <- function(tree, n) {
                clades = vapply(by, function(i) length(unique(clade[i])), 1L),
                stringsAsFactors = FALSE, row.names = NULL)
   }))
-  if (!is.null(out)) attr(out, "species") <- species
+  if (!is.null(out)) { attr(out, "species") <- species; attr(out, "tips") <- subgenomes }
   out
 }
 

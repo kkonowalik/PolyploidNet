@@ -83,7 +83,9 @@
 #' `sequences = 2`: this finds more of the allopolyploids, but also takes more
 #' autopolyploids for allopolyploids. If any locus has more sequences than genomes, two per
 #' genome are allowed at all loci. In polyploids with an odd ploidy
-#' the chromosome sets are treated one by one.
+#' the chromosome sets are treated one by one. Pooled accessions
+#' (`pool_accessions = TRUE`) share the parents, but every accession has its own copy
+#' of each genome.
 #'
 #' @section High ploidies:
 #' All alleles of a locus are analysed together, up to `max_alleles`. More than
@@ -145,7 +147,7 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
                           pool_accessions = FALSE, sets = c("consensus", "average"), min_length = 1e-5, bootstrap = 0, thorough = FALSE,
                           max_alleles = 12, cores = 1L, seed = 1L) {
   sets <- match.arg(sets)
-  whole <- function(x, min) is.numeric(x) && length(x) == 1L && !is.na(x) && x >= min && x %% 1 == 0
+  whole <- function(x, min) is.numeric(x) && length(x) == 1L && is.finite(x) && x >= min && x %% 1 == 0
   flag <- function(x) is.logical(x) && length(x) == 1L && !is.na(x)
   if (!whole(max_parents, 1)) stop("`max_parents` must be a whole number of at least 1.", call. = FALSE)
   if (!is.null(sequences) && !(whole(sequences, 1) && sequences <= 2)) stop("`sequences` must be 1, 2 or NULL.", call. = FALSE)
@@ -182,6 +184,7 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
   bad <- setdiff(polyploids, all_names)
   if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
   polyploids <- unique(polyploids)
+  if (!length(polyploids)) stop("There is no polyploid to analyse.", call. = FALSE)
 
   dat <- lapply(polyploids, function(p) coal_data(ctx, ctx$plans[[match(p, all_names)]], sequences, max_alleles, sets == "consensus"))
   control <- function(d) coal_control(d, thorough)
@@ -230,6 +233,16 @@ coal_data <- function(ctx, pl, sequences, max_alleles, consensus) {
   }
   species <- match(tab$species_id, dip_id)                      # NA: polyploid
   names(species) <- tab$allele_id
+  # names of the parental lineages in the trees
+  taken <- intersect(paste0(pl$name, "_", seq_len(genomes)), id_to_label(dip_id, ctx$ids))
+  if (length(taken)) {
+    stop("The species ", taken[1L], " has a name that is needed for a parental lineage of ", pl$name,
+         ". Please give one of them another name.", call. = FALSE)
+  }
+  # every accession of a pooled polyploid has its own copies: -1, -2, ...
+  acc <- unique(tab$accession[tab$species_id == pl$sid])
+  code <- ifelse(is.na(species), -match(tab$accession, acc), species - 1L)
+  names(code) <- tab$allele_id
   parent <- group <- names_ <- list()
   locus <- weight <- locus_weight <- NULL
   used <- integer()
@@ -237,13 +250,20 @@ coal_data <- function(ctx, pl, sequences, max_alleles, consensus) {
   for (i in seq_along(ctx$sets_by_locus)) {
     set <- unclass(ctx$sets_by_locus[[i]])
     here <- intersect(set[[1L]]$tip.label, mine)
-    if (length(setdiff(set[[1L]]$tip.label, other)) < 3L) next
+    if (length(setdiff(set[[1L]]$tip.label, other)) < 3L) {
+      if (length(here)) notes <- c(notes, paste0(pl$name, ": locus ", ctx$loci[i], " was not used, because it has fewer than 3 alleles without the other polyploids"))
+      next
+    }
     # more alleles than can be analysed together: random parts
     n_parts <- max(1L, ceiling(length(here) / max_alleles))
     part <- if (n_parts > 1L) split(sample(here), rep_len(seq_len(n_parts), length(here))) else list(here)
     for (a in part) {
       id <- id + 1L
-      trees <- lapply(set, drop_tips, c(other, setdiff(here, a)))
+      trees <- lapply(set, function(t) {
+        x <- drop_tips(t, c(other, setdiff(here, a)))
+        if (ape::is.rooted(t) && !ape::is.rooted(x)) x$root.edge <- 0     # still rooted, with a polytomy at the root
+        x
+      })
       if (consensus) trees <- unclass(consensus_gene_trees(structure(list(trees), class = "tree_sets")))
       trees <- lapply(trees, coal_tree)
       key <- vapply(trees, function(t) topology_key(t, species), "")
@@ -251,7 +271,7 @@ coal_data <- function(ctx, pl, sequences, max_alleles, consensus) {
       w <- as.numeric(table(factor(key, key[first]))) / length(key)
       for (t in trees[first]) {
         parent[[length(parent) + 1L]] <- t$parent
-        group[[length(group) + 1L]] <- ifelse(is.na(species[t$tips]), 0L, species[t$tips]) - 1L
+        group[[length(group) + 1L]] <- code[t$tips]
         names_[[length(names_) + 1L]] <- t$tips
       }
       locus <- c(locus, rep(id, sum(first)))
@@ -264,10 +284,8 @@ coal_data <- function(ctx, pl, sequences, max_alleles, consensus) {
   if (!any(vapply(group, function(g) any(g < 0L), TRUE))) {
     stop(pl$name, " has no alleles in a gene tree with at least 3 tips.", call. = FALSE)
   }
-  # every accession of a pooled polyploid has its own copies
-  acc <- if (ctx$opt$pool_accessions) length(unique(vapply(pl$groups, `[[`, "", "accession"))) else 1L
   list(name = pl$name, sid = pl$sid, ploidy = pl$ploidy, genomes = genomes, sets = if (even) 2L else 1L,
-       sequences = sequences, per = as.integer(sequences * acc), diploids = id_to_label(dip_id, ctx$ids),
+       sequences = sequences, accessions = length(acc), diploids = id_to_label(dip_id, ctx$ids),
        outgroup = match(unique(tab$species_id[tab$species %in% ctx$outgroup & tab$ploidy == 2L]), dip_id),
        trees = list(parent, lapply(group, as.integer), as.integer(locus - 1L), as.numeric(weight), as.numeric(locus_weight)),
        tips = names_, locus = used, notes = notes,
@@ -281,6 +299,7 @@ drop_tips <- function(tr, tips) {
 
 # Parent of every node (0-based, leaves first, -1 for the root)
 coal_tree <- function(tr) {
+  if (any(tabulate(tr$edge[, 1L])[-seq_along(tr$tip.label)] == 1L)) tr <- ape::collapse.singles(tr, root.edge = TRUE)
   p <- integer(length(tr$tip.label) + tr$Nnode)
   p[tr$edge[, 2L]] <- tr$edge[, 1L]
   list(parent = p - 1L, tips = tr$tip.label)
@@ -334,7 +353,7 @@ phylo_to_coal <- function(tr, tips) {
 # outgroups can change places; a single one stays at the root.
 coal_control <- function(d, thorough = FALSE) {
   og <- if (length(d$outgroup) == 1L) d$outgroup - 1L else -1L
-  c(eps = 1e-4, ref = if (thorough) 0.5 else 1, prior = 0.05, longest = 8, per = d$per, outgroup = og,
+  c(eps = 1e-4, ref = 0.1, prior = 0.05, longest = 8, per = d$sequences, outgroup = og,
     top = if (thorough) 30 else 8, keep = if (thorough) 8 else 3, move = 1, max_states = 2e6)
 }
 
@@ -388,20 +407,20 @@ coal_bootstrap <- function(d, fits, control, n, cores) {
   first <- !duplicated(tr[[3L]])
   design <- do.call(rbind, lapply(which(first), function(i) {
     g <- tr[[2L]][[i]]
-    c(tabulate(g[g >= 0L] + 1L, nd), sum(g < 0L), length(tr[[1L]][[i]]) - length(g))
+    c(tabulate(g[g >= 0L] + 1L, nd), tabulate(-g[g < 0L], d$accessions), length(tr[[1L]][[i]]) - length(g))
   }))
   storage.mode(design) <- "integer"
   steps <- seq_len(length(score) - 1L)
   # tests up to the best model, and whether it needs one more
   steps <- steps[steps <= which.max(score)]
   p <- rep(NA_real_, length(score))
+  seeds <- matrix(sample.int(.Machine$integer.max, n * length(steps)), n)
   for (k in steps) {
     f <- fits[[k]]
     null <- f[c("left", "right", "tip", "length", "genomes")]
-    seeds <- sample.int(.Machine$integer.max, n)
     gain <- unlist(par_lapply(seq_len(n), function(j) {
-      set.seed(seeds[j])
-      s <- .Call(C_coal_simulate, null, d$per, design)
+      local_seed(seeds[j, k])
+      s <- .Call(C_coal_simulate, null, nd, as.integer(d$sequences), design)
       x <- d
       x$trees <- list(s$parent, s$group, seq_along(s$parent) - 1L, rep(1, length(s$parent)), tr[[5L]][first])
       z <- vapply(coal_analysis(x, control, k + 1L), `[[`, 0, "score")
@@ -427,7 +446,7 @@ coal_result <- function(d, fits, control, p_value, ctx) {
   # where every allele comes from, under the best model
   f <- fits[[best]]
   a <- call_engine(C_coal_tree, d$trees, length(d$diploids), f[c("left", "right", "tip", "length", "genomes")], FALSE,
-                   replace(control, c("eps", "ref"), c(1e-5, 0.5)))
+                   replace(control, c("eps", "ref", "max_states"), c(1e-5, 0, 8e6)))
   tip <- paste0(d$name, "_", seq_along(f$genomes))
   new <- attr(trees[[best]], "lineages")                         # source -> number of the lineage
   tb <- tables[[best]]
@@ -479,7 +498,7 @@ coal_phylo <- function(f, d) {
   tr <- ape::reorder.phylo(tr, "cladewise")
   # number the lineages
   or <- origins_table(tr, stats::setNames(length(f$genomes), d$name))
-  g <- lapply(strsplit(or$subgenomes, ", ", fixed = TRUE), function(x) as.integer(substring(x, nchar(d$name) + 2L)))
+  g <- lapply(attr(or, "tips"), function(x) as.integer(substring(x, nchar(d$name) + 2L)))
   total <- vapply(g, function(i) sum(f$genomes[i]), 1)
   by <- order(-total, or$closest_diploids, method = "radix")
   new <- integer(length(f$genomes))
@@ -495,7 +514,7 @@ coal_phylo <- function(f, d) {
 coal_parents <- function(tr, d) {
   g <- attr(tr, "genomes")
   or <- origins_table(tr, stats::setNames(length(g), d$name))
-  tips <- strsplit(or$subgenomes, ", ", fixed = TRUE)
+  tips <- attr(or, "tips")
   first <- vapply(tips, function(x) min(as.integer(substring(x, nchar(d$name) + 2L))), 1L)
   sets <- vapply(tips, function(x) sum(g[as.integer(substring(x, nchar(d$name) + 2L))]) * d$sets, 1)
   o <- order(first)
@@ -549,7 +568,7 @@ plot.parent_inference <- function(x, polyploid = NULL, n_parents = NULL, ...) {
   }
   tr <- all[[n_parents]]
   or <- origins_table(tr, stats::setNames(length(attr(tr, "genomes")), polyploid))
-  tips <- strsplit(or$subgenomes, ", ", fixed = TRUE)
+  tips <- attr(or, "tips")
   col <- rep("black", length(tr$tip.label))
   parent <- rep(seq_along(tips), lengths(tips))[match(tr$tip.label, unlist(tips))]
   pal <- grDevices::hcl.colors(max(2L, length(tips)), "Dark 3")

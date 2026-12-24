@@ -25,6 +25,7 @@ struct Fit {
   std::vector<double> locus;
   std::vector<char> known;      // node of the tree -> do the data say anything about the length of its branch?
   std::vector<double> lead;     // source -> how much better is the best tree with its parent than the best one without it?
+  std::vector<Tree> rival;      // two trees per source: the best ones with and without its parent (empty: none)
   Tree tree;
 };
 
@@ -141,6 +142,19 @@ class Search {
     evals += o.evals;
     return r;
   }
+  // The likelihood can have several maxima, so this starts from other lengths, too.
+  Fit fit_again(const Tree &T) {
+    Fit best = fit(T, 60);
+    const double start[] = {0.3, 2};
+    for (int j = 0; j < 2; j++) {
+      check_interrupt();
+      Tree N = T;
+      for (size_t i = 0; i < N.v.size(); i++) N.v[i].length = start[j];
+      const Fit f = fit(N, 60);
+      if (f.score > best.score + 1e-3) best = f;
+    }
+    return best;
+  }
   const Fit &remember(const Tree &T) {
     const std::string key = Flat(T).name.back();
     std::unordered_map<std::string, Fit>::iterator f = fitted.find(key);
@@ -175,7 +189,7 @@ class Search {
     return o;
   }
 
-  bool place(const Tree &T, int v) const { return v != T.root && T.v[v].parent != -2 && T.v[v].tip != O.outgroup; }
+  bool place(const Tree &T, int v) const { return v != T.root && T.v[v].parent != -2 && (O.outgroup < 0 || T.v[v].tip != O.outgroup); }
   std::vector<Tree> neighbours(const Tree &T, int parents) const {
     std::vector<Tree> out;
     const int V = (int)T.v.size(), K = (int)T.genomes.size();
@@ -254,7 +268,7 @@ class Search {
     if (n.empty()) return false;
     std::vector<Fit> f;
     for (size_t i = 0; i < n.size(); i++) f.push_back(remember(n[i]));
-    std::sort(f.begin(), f.end(), better);
+    std::stable_sort(f.begin(), f.end(), better);
     if ((int)f.size() > O.keep) f.resize(O.keep);
     std::vector<Fit> &b = best[c];
     const double had = b.empty() ? -1e300 : b[0].score;
@@ -282,20 +296,21 @@ class Search {
     }
     return t;
   }
-  // For every source of the tree: the best score of all trees tried so far in
-  // which its parent is a parent, minus the best one of those in which it is not.
-  std::vector<double> lead(const Tree &T) const {
+  // For every source of the tree: the best of all trees tried so far in which
+  // its parent is a parent, and the best one of those in which it is not.
+  std::vector<Tree> rivals(const Tree &T) const {
     const std::vector<Diploids> own = closest(T);
-    std::vector<double> with(own.size(), -1e300), without(own.size(), -1e300);
+    std::vector<const Fit *> r(2 * own.size(), (const Fit *)0);
     for (std::unordered_map<std::string, Fit>::const_iterator f = fitted.begin(); f != fitted.end(); ++f) {
       const std::vector<Diploids> c = closest(f->second.tree);
       for (size_t k = 0; k < own.size(); k++) {
-        double &x = std::find(c.begin(), c.end(), own[k]) != c.end() ? with[k] : without[k];
-        x = std::max(x, f->second.score);
+        const Fit *&x = r[2 * k + (std::find(c.begin(), c.end(), own[k]) == c.end())];
+        if (!x || f->second.score > x->score || (f->second.score == x->score && f->first < Flat(x->tree).name.back())) x = &f->second;
       }
     }
-    for (size_t k = 0; k < own.size(); k++) with[k] -= without[k];
-    return with;
+    std::vector<Tree> t;
+    for (size_t i = 0; i < r.size(); i++) t.push_back(r[i] ? r[i]->tree : Tree());
+    return t;
   }
   double score(int parents) const {
     double x = -1e300;
@@ -337,7 +352,7 @@ std::vector<RawTree> read_trees(SEXP x, int nd) {                         // lis
     t[i].locus = INTEGER(VECTOR_ELT(x, 2))[i];
     t[i].weight = REAL(VECTOR_ELT(x, 3))[i];
     t[i].locus_weight = REAL(VECTOR_ELT(x, 4))[i];
-    for (size_t j = 0; j < t[i].group.size(); j++) if (t[i].group[j] < -1 || t[i].group[j] >= nd) throw std::runtime_error("internal error: unknown species in a gene tree");
+    for (size_t j = 0; j < t[i].group.size(); j++) if (t[i].group[j] < -10000 || t[i].group[j] >= nd) throw std::runtime_error("internal error: unknown species in a gene tree");
   }
   return t;
 }
@@ -414,7 +429,7 @@ Fit polish(const std::vector<RawTree> &t, int ndip, const Settings &s, const Opt
   fine.eps = std::min(1e-5, s.eps / 10); fine.ref = 0; fine.max_states = 4 * s.max_states;
   std::unique_ptr<Data> D = make_data(t, ndip, fine);
   Search S(*D, o);
-  for (int i = 0; i < 4; i++) { const Fit g = S.fit(f.tree, 60); const bool done = i && std::fabs(g.score - f.score) < 0.01; f = g; if (done) break; }
+  for (int i = 0; i < 4; i++) { check_interrupt(); const Fit g = S.fit(f.tree, 60); const bool done = i && std::fabs(g.score - f.score) < 0.01; f = g; if (done) break; }
   return f;
 }
 
@@ -446,17 +461,28 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
         std::vector<std::vector<Fit>> close(top + 1);              // nearly as good as the best of the class
         for (int p = 1; p <= top; p++) for (int k = p; k <= p + 1; k++) {
           const std::vector<Fit> &f = S.best[std::make_pair(p, k)];
-          for (size_t i = 0; i < f.size() && f[i].score > S.score(p) - 10; i++) { close[p].push_back(f[i]); close[p].back().lead = S.lead(f[i].tree); }
+          for (size_t i = 0; i < f.size() && f[i].score > S.score(p) - 10; i++) { close[p].push_back(f[i]); close[p].back().rival = S.rivals(f[i].tree); }
         }
-        S.fitted.clear(); D->forget();
+        S.fitted.clear();
+        std::unordered_map<std::string, Fit> done;
+        const auto polished = [&](const Tree &T) -> const Fit & {
+          const std::string key = Flat(T).name.back();
+          const std::unordered_map<std::string, Fit>::iterator f = done.find(key);
+          if (f != done.end()) return f->second;
+          return done[key] = polish(t, nd, s, o, S.fit_again(T));
+        };
         for (int p = 1; p <= top; p++) {
           Fit b;
+          std::vector<Tree> rival;
           bool have = false;
           for (size_t i = 0; i < close[p].size(); i++) {
-            Fit x = polish(t, nd, s, o, close[p][i]);
-            x.lead = close[p][i].lead;
-            if (!have || x.score > b.score + 1e-6) b = x;
+            const Fit &x = polished(close[p][i].tree);
+            if (!have || x.score > b.score + 1e-6) { b = x; rival = close[p][i].rival; }
             have = true;
+          }
+          for (size_t k = 0; k < rival.size() / 2; k++) {
+            const double with = rival[2 * k].v.empty() ? b.score : std::max(b.score, polished(rival[2 * k]).score);
+            b.lead.push_back(rival[2 * k + 1].v.empty() ? 1e300 : with - polished(rival[2 * k + 1]).score);
           }
           out.push_back(b);
         }
@@ -514,12 +540,13 @@ SEXP C_coal_tree(SEXP trees, SEXP ndip, SEXP tree, SEXP fit_, SEXP control) {
 }
 
 // Simulates one gene tree per row of `design` (alleles of every diploid species,
-// alleles of the polyploid, number of internal nodes): list(parent, group).
+// alleles of every accession of the polyploid, number of internal nodes):
+// list(parent, group).
 // Short branches are collapsed until the tree has as few nodes as asked for.
-SEXP C_coal_simulate(SEXP tree, SEXP per_, SEXP design) {
+SEXP C_coal_simulate(SEXP tree, SEXP ndip, SEXP per_, SEXP design) {
   static const char *const nm[] = {"parent", "group"};
   char errmsg[256] = "";
-  const int L = Rf_nrows(design), nd = Rf_ncols(design) - 2, per = Rf_asInteger(per_);
+  const int L = Rf_nrows(design), nd = Rf_asInteger(ndip), na = Rf_ncols(design) - 1 - nd, per = Rf_asInteger(per_);
   SEXP ans = PROTECT(Rf_allocVector(VECSXP, 2));
   SET_VECTOR_ELT(ans, 0, Rf_allocVector(VECSXP, L));
   SET_VECTOR_ELT(ans, 1, Rf_allocVector(VECSXP, L));
@@ -530,16 +557,18 @@ SEXP C_coal_simulate(SEXP tree, SEXP per_, SEXP design) {
     std::vector<int> slot;                                        // genome copies -> source
     for (size_t i = 0; i < T.genomes.size(); i++) for (int j = 0; j < T.genomes[i] * per; j++) slot.push_back((int)i);
     for (int l = 0; l < L; l++) {
-      const int np = INTEGER(design)[l + L * nd], want = INTEGER(design)[l + L * (nd + 1)];
-      if (np > (int)slot.size()) throw std::runtime_error("more alleles of the polyploid than genomes");
-      std::vector<int> group, inpol(T.genomes.size(), 0);
+      const int want = INTEGER(design)[l + L * (nd + na)];
+      std::vector<int> group;
       std::vector<std::vector<int>> at(f.size()), start(nd), pol(T.genomes.size());
       for (int s = 0; s < nd; s++) for (int j = 0; j < INTEGER(design)[l + L * s]; j++) { start[s].push_back((int)group.size()); group.push_back(s); }
-      std::vector<int> free = slot;
-      for (int a = 0; a < np; a++) {
-        const int i = std::min((int)(unif_rand() * free.size()), (int)free.size() - 1);
-        pol[free[i]].push_back((int)group.size()); group.push_back(-1);
-        free[i] = free.back(); free.pop_back();
+      for (int acc = 0; acc < na; acc++) {
+        std::vector<int> free = slot;
+        for (int a = 0; a < INTEGER(design)[l + L * (nd + acc)]; a++) {
+          if (free.empty()) throw std::runtime_error("more alleles of the polyploid than genomes");
+          const int i = std::min((int)(unif_rand() * free.size()), (int)free.size() - 1);
+          pol[free[i]].push_back((int)group.size()); group.push_back(-1 - acc);
+          free[i] = free.back(); free.pop_back();
+        }
       }
       const int n = (int)group.size();
       std::vector<int> parent(n, -1);

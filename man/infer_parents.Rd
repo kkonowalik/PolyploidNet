@@ -161,7 +161,9 @@ answer. If a homoeolog may have been lost or missed at several loci, use
 \code{sequences = 2}: this finds more of the allopolyploids, but also takes more
 autopolyploids for allopolyploids. If any locus has more sequences than genomes, two per
 genome are allowed at all loci. In polyploids with an odd ploidy
-the chromosome sets are treated one by one.
+the chromosome sets are treated one by one. Pooled accessions
+(\code{pool_accessions = TRUE}) share the parents, but every accession has its own copy
+of each genome.
 }
 
 \section{High ploidies}{

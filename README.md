@@ -14,6 +14,11 @@ lineages") in all gene trees together. The package adds a fast built-in
 search, any ploidy level up to 22x and more, several gene trees per locus,
 support values, and polyploids that are parents of other polyploids.
 
+`infer_parents()` goes a step further. It calculates how probable the gene trees
+are with one, two, three or more parents, and so tells auto- from allopolyploids,
+finds the parents and how many chromosome sets each of them contributed, and says
+how sure all this is.
+
 ## Installation
 
 ```r
@@ -50,11 +55,14 @@ ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),
   polyploids = c(T = 4L)
 )
+who <- infer_parents(ex$trees, ex$alleles, outgroup = "O")
+who                       # auto or allo? which parents? with support
+plot(who)
+
 res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
 res                       # alleles of each subgenome, origin, MUL tree
 plot(res)
 
-compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")   # one parent or two?
 homoeolog_support(ex$trees, ex$alleles, outgroup = "O")    # support values
 plot(mul_to_network(res))                                  # as a network
 write_mul_tree(res, "mul_tree.tre")
@@ -138,10 +146,12 @@ one processor core, or 8 on two (`cores = 2`). With less effort (`starts = 4,
 iterations = 5`) it takes 2 seconds, which is enough for a first look and for
 the replicates of `homoeolog_support()`. For high polyploids:
 
-- `compare_subgenomes(..., k = 1:6)` shows how many *different* parents the
-  data support. Genomes from the same parent cannot be told apart. This
-  repeats the analysis for every number, so use `cores` and lower `starts`.
-- `subgenomes = c(MyAccession = 4)` then uses that number.
+- `infer_parents()` finds how many *different* parents the genomes come from, and
+  how many chromosome sets came from each. Genomes from the same parent cannot be
+  told apart. A 12x with one sequence per genome takes a few seconds, a 22x a few
+  minutes.
+- `assign_homoeologs(..., subgenomes = who)` takes its result and gives a MUL tree
+  with one subgenome per parent.
 - Missing alleles are fine. The closeness of the parents to each other and to
   their relatives matters much more than the ploidy: see
   [`docs/validation.md`](docs/validation.md).
@@ -179,10 +189,9 @@ across the loci, and the search only assigns the rest.
 - **Allopolyploid or autopolyploid?** The best assignment puts alleles that
   differ by chance into different subgenomes. The MUL tree therefore often
   shows two parents, also for an autopolyploid, when the possible parents are
-  closely related. Check with `compare_subgenomes()`: another parent has to save
-  more extra lineages than can be saved by chance. This works best with two
-  sequences per genome (four of a tetraploid) and two per diploid species. It is
-  a careful check, so very closely related parents can be missed.
+  closely related. Use `infer_parents()` to decide. "Not decided" is a result as
+  well: with few loci, one parent and two close ones often explain the gene trees
+  equally well. (`compare_subgenomes()` is a quicker, simpler check.)
 - **A low score is not support.** Use `homoeolog_support()`, and simulate data
   like yours with `simulate_gene_trees()`.
 - Up to 12 taxa and subgenomes (16 for the final tree) the best tree is found
