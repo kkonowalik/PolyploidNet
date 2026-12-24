@@ -305,7 +305,7 @@ class Search {
 };
 
 // ---- from and to R ----
-std::vector<RawTree> read_trees(SEXP x) {                         // list(parent, group, locus, weight, weight of the locus)
+std::vector<RawTree> read_trees(SEXP x, int nd) {                         // list(parent, group, locus, weight, weight of the locus)
   if (Rf_length(x) != 5) throw std::runtime_error("internal error: wrong gene trees");
   const int n = Rf_length(VECTOR_ELT(x, 0));
   for (int i = 1; i < 5; i++) if (Rf_length(VECTOR_ELT(x, i)) != n) throw std::runtime_error("internal error: wrong gene trees");
@@ -317,17 +317,32 @@ std::vector<RawTree> read_trees(SEXP x) {                         // list(parent
     t[i].locus = INTEGER(VECTOR_ELT(x, 2))[i];
     t[i].weight = REAL(VECTOR_ELT(x, 3))[i];
     t[i].locus_weight = REAL(VECTOR_ELT(x, 4))[i];
+    for (size_t j = 0; j < t[i].group.size(); j++) if (t[i].group[j] < -1 || t[i].group[j] >= nd) throw std::runtime_error("internal error: unknown species in a gene tree");
   }
   return t;
 }
-Tree read_tree(SEXP x) {                                          // list(left, right, tip, length, genomes), postorder
+Tree read_tree(SEXP x, int nd) {                                          // list(left, right, tip, length, genomes), postorder
   Tree T;
   const int n = Rf_length(VECTOR_ELT(x, 0));
   for (int i = 0; i < n; i++) {
     const double len = REAL(VECTOR_ELT(x, 3))[i];
     T.v.push_back(Node{INTEGER(VECTOR_ELT(x, 0))[i], INTEGER(VECTOR_ELT(x, 1))[i], -1, INTEGER(VECTOR_ELT(x, 2))[i], ISNAN(len) ? 1 : len});
   }
-  for (int i = 0; i < n; i++) if (T.v[i].left >= 0) { T.v[T.v[i].left].parent = i; T.v[T.v[i].right].parent = i; }
+  const std::runtime_error bad("internal error: wrong species tree");
+  const int sources = Rf_length(VECTOR_ELT(x, 4));
+  std::vector<char> seen(nd + sources, 0);
+  for (int i = 0; i < n; i++) {
+    const int l = T.v[i].left, r = T.v[i].right, tip = T.v[i].tip;
+    if (l < 0 && r < 0) {
+      const int k = tip >= 0 ? tip : nd - 2 - tip;
+      if (tip == -1 || tip >= nd || k >= nd + sources || seen[k]++) throw bad;
+    } else {
+      if (l < 0 || r < 0 || l >= i || r >= i || l == r || T.v[l].parent >= 0 || T.v[r].parent >= 0) throw bad;
+      T.v[l].parent = T.v[r].parent = i;
+    }
+  }
+  for (int i = 0; i < n - 1; i++) if (T.v[i].parent < 0) throw bad;
+  if (n < 1) throw bad;
   T.root = n - 1;
   T.genomes.assign(INTEGER(VECTOR_ELT(x, 4)), INTEGER(VECTOR_ELT(x, 4)) + Rf_length(VECTOR_ELT(x, 4)));
   return T;
@@ -396,13 +411,13 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
   try {
     Settings s;
     const Options o = read_control(control, s);
-    const std::vector<RawTree> t = read_trees(trees);
+    const std::vector<RawTree> t = read_trees(trees, Rf_asInteger(ndip));
     const int nd = Rf_asInteger(ndip), genomes = Rf_asInteger(genomes_), most = std::min(genomes, Rf_asInteger(most_));
     std::vector<Fit> out;
     {
       std::unique_ptr<Data> D = make_data(t, nd, s);
       Search S(*D, o);
-      Tree T0 = read_tree(start);
+      Tree T0 = read_tree(start, nd);
       if (most < 1) out.push_back(polish(t, nd, s, o, S.climb(S.remember(T0), 0)));
       else {
         const int top = S.run(T0, genomes, most, Rf_asReal(stop_));
@@ -439,8 +454,8 @@ SEXP C_coal_tree(SEXP trees, SEXP ndip, SEXP tree, SEXP fit_, SEXP control) {
   try {
     Settings s;
     const Options o = read_control(control, s);
-    const std::vector<RawTree> t = read_trees(trees);
-    const Tree T = read_tree(tree);
+    const std::vector<RawTree> t = read_trees(trees, Rf_asInteger(ndip));
+    const Tree T = read_tree(tree, Rf_asInteger(ndip));
     std::unique_ptr<Data> D = make_data(t, Rf_asInteger(ndip), s);
     Search S(*D, o);
     Fit f;
@@ -485,7 +500,7 @@ SEXP C_coal_simulate(SEXP tree, SEXP per_, SEXP design) {
   SET_VECTOR_ELT(ans, 1, Rf_allocVector(VECSXP, L));
   GetRNGstate();
   try {
-    const Tree T = read_tree(tree);
+    const Tree T = read_tree(tree, nd);
     const Flat f(T);
     std::vector<int> slot;                                        // genome copies -> source
     for (size_t i = 0; i < T.genomes.size(); i++) for (int j = 0; j < T.genomes[i] * per; j++) slot.push_back((int)i);
