@@ -12,6 +12,7 @@ infer_parents(
   max_parents = 6,
   sequences = NULL,
   pool_accessions = FALSE,
+  sets = c("consensus", "average"),
   min_length = 1e-05,
   bootstrap = 0,
   thorough = FALSE,
@@ -35,6 +36,9 @@ tried if the last one made the result better or not much worse.}
 
 \item{pool_accessions}{Analyse all accessions of a polyploid species together?
 By default each accession is analysed on its own.}
+
+\item{sets}{What to do with several gene trees per locus: use their consensus,
+or the average probability of all of them; see below.}
 
 \item{min_length}{Internal branches of the gene trees that are not longer than
 this are collapsed; \code{NULL} keeps them.}
@@ -114,7 +118,8 @@ with low support.
 one parent less, for the same loci and numbers of alleles. The p-value is the
 share of simulated data sets in which one more parent improves the score as
 much as in the real data. This is slow, because the whole analysis is repeated
-for each of them.
+for each of them. The simulated gene trees have no errors; if yours have (short
+sequences), the p-values are too small.
 
 Neither can find a parent that has no living close relative in the data set.
 Such a parent appears at the place in the tree where its lineage branched off.
@@ -131,10 +136,13 @@ collapsed first (\code{min_length}). Collapsing all weak branches with
 \code{\link[=collapse_branches]{collapse_branches()}} is safe too. Polytomies are treated as what they are:
 the probability is summed over all ways to resolve them.
 
-With several trees per locus (\code{\link[=tree_sets]{tree_sets()}}), the probability of a locus is
-the mean over its trees. This is the right way to use a posterior sample, but
-the time grows with the number of different trees. Ten to 25 trees per
-locus, or one consensus tree (\code{\link[=consensus_gene_trees]{consensus_gene_trees()}}), are usually enough.
+With several trees per locus (\code{\link[=tree_sets]{tree_sets()}}), the majority-rule consensus of each
+locus is used (\code{sets = "consensus"}, see \code{\link[=consensus_gene_trees]{consensus_gene_trees()}}). With
+\code{sets = "average"}, the probability of a locus is the mean over its trees. This
+needs many trees per locus: if the sequences are short, almost every tree of a
+sample is different, a few of them say little about the others, and the result
+can be wrong with high support. The time grows with the number of different
+trees.
 }
 
 \section{Sequences per genome}{

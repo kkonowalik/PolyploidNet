@@ -72,22 +72,48 @@ How to read this:
 
 ## 2. Is it really an allopolyploid?
 
-The best assignment puts alleles that differ by chance into different
-subgenomes. The MUL tree therefore often shows two parents, even for an
-autopolyploid, when the possible parents are closely related.
-`compare_subgenomes()` shows how many extra lineages a second subgenome saves:
+`assign_homoeologs()` makes as many subgenomes as the ploidy allows. Alleles that
+differ by chance end up in different ones, so the MUL tree often shows two
+parents even for an autopolyploid, if the possible parents are closely related.
+`infer_parents()` answers the question itself: from how many different parents do
+the genomes come?
+
+```{r infer}
+who <- infer_parents(ex$trees, ex$alleles, outgroup = "O")
+who
+```
+
+`T` is an allotetraploid, with two chromosome sets from the lineage of `A` and
+two from that of `B`. `support` compares the numbers of parents: 1 would mean that
+one parent is out of the question, 0.5 that one and two explain the gene trees
+equally well. If another number has more than 0.2, the result is printed as "not
+decided".
+
+The function calculates how probable all gene trees are under the multispecies
+coalescent, the standard model of incomplete lineage sorting, and sums over all
+ways to distribute the alleles over the parents. It therefore also knows how sure
+the origin of each allele is:
+
+```{r infer-alleles}
+head(who$alleles)
+```
+
+```{r infer-plot, fig.width = 5, fig.height = 4}
+plot(who)                      # one colour per parent
+```
+
+With `bootstrap = 100` the number of parents is tested with simulated data, too.
+This takes 100 times as long.
+
+`compare_subgenomes()` is an older and simpler check. It counts how many extra
+lineages another subgenome saves, and how many it could save by chance:
 
 ```{r compare}
 compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")
 ```
 
-A second subgenome saves 14 extra lineages here, much more than the 2 that it
-could save by chance, and it has another parent: `T` is an allopolyploid.
-`by_chance` depends on the data. With a single sequence per genome, about one
-extra lineage per locus can be saved without another parent, so two sequences per
-genome give a clearer answer. "Not shown" does not mean autopolyploid: closely
-related parents can be missed. More subgenomes can even cost some extra
-lineages, because each of them is one more tip that the gene trees have to fit.
+It is quick and agrees here, but it misses many close parents. "Not shown" does
+not mean autopolyploid.
 
 ## 3. Support
 
@@ -172,17 +198,21 @@ high$search       # did the starts agree?
 ```
 
 The three parents are found, with the right number of genomes from each.
-Genomes of the same parent (`A` and `C` twice) are interchangeable.
-`compare_subgenomes()` shows how many different parents there are:
+Genomes of the same parent (`A` and `C` twice) are interchangeable, so only the
+number of *different* parents can be inferred:
 
-```{r high-compare}
-compare_subgenomes(trees, tab, outgroup = "O", k = 1:5)
+```{r high-infer}
+infer_parents(trees, tab, outgroup = "O")
+```
+
+The number of parents, and how many chromosome sets came from each, need not be
+known before. If you want a MUL tree with one subgenome per parent, give that
+number to `assign_homoeologs()`:
+
+```{r high-few}
 few <- assign_homoeologs(trees, tab, outgroup = "O", subgenomes = c(T = 3))
 polyploid_origins(few)
 ```
-
-The second and the third subgenome save many extra lineages, and each has a new
-parent. There is no evidence for a fourth one.
 
 An odd ploidy is treated as the next even one with one allele missing: a
 triploid has two subgenomes, and one of them has a single allele per locus.

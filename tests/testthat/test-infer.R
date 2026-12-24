@@ -188,6 +188,15 @@ test_that("sets of trees, collapsed trees and several polyploids can be used", {
   sets <- tree_sets(lapply(unclass(d$trees), function(t) structure(list(t, t), class = "multiPhylo")))
   two <- infer_parents(sets, d$alleles, "O")
   expect_equal(two$models$score, one$models$score, tolerance = 1e-4)
+  expect_match(two$notes, "consensus .* several trees: 6", all = FALSE)
+  three <- infer_parents(sets, d$alleles, "O", sets = "average")
+  expect_equal(three$models$score, one$models$score, tolerance = 1e-4)
+  expect_length(three$notes, 0L)
+  # different trees at one locus: neither their consensus nor their average is one of them
+  mix <- unclass(sets); mix[[1]][[2]] <- d$trees[[2]]; mix <- tree_sets(mix)
+  con <- infer_parents(consensus_gene_trees(mix), d$alleles, "O")
+  expect_equal(infer_parents(mix, d$alleles, "O")$models$score, con$models$score)
+  expect_false(isTRUE(all.equal(infer_parents(mix, d$alleles, "O", sets = "average")$models$score, con$models$score, tolerance = 1e-3)))
   z <- d$trees
   z[] <- lapply(z, function(t) { i <- which(t$edge[, 2] > length(t$tip.label)); t$edge.length[i[length(i)]] <- 0; t })
   r <- infer_parents(z, d$alleles, "O")

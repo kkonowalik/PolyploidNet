@@ -60,10 +60,13 @@
 #' [collapse_branches()] is safe too. Polytomies are treated as what they are:
 #' the probability is summed over all ways to resolve them.
 #'
-#' With several trees per locus ([tree_sets()]), the probability of a locus is
-#' the mean over its trees. This is the right way to use a posterior sample, but
-#' the time grows with the number of different trees. Ten to 25 trees per
-#' locus, or one consensus tree ([consensus_gene_trees()]), are usually enough.
+#' With several trees per locus ([tree_sets()]), the majority-rule consensus of each
+#' locus is used (`sets = "consensus"`, see [consensus_gene_trees()]). With
+#' `sets = "average"`, the probability of a locus is the mean over its trees. This
+#' needs many trees per locus: if the sequences are short, almost every tree of a
+#' sample is different, a few of them say little about the others, and the result
+#' can be wrong with high support. The time grows with the number of different
+#' trees.
 #'
 #' @section Sequences per genome:
 #' A tetraploid can have two different sequences because it has two genomes, or
@@ -93,6 +96,8 @@
 #'   2, or `NULL` (default) to decide by the data; see below.
 #' @param pool_accessions Analyse all accessions of a polyploid species together?
 #'   By default each accession is analysed on its own.
+#' @param sets What to do with several gene trees per locus: use their consensus,
+#'   or the average probability of all of them; see below.
 #' @param min_length Internal branches of the gene trees that are not longer than
 #'   this are collapsed; `NULL` keeps them.
 #' @param bootstrap Number of simulated data sets for the test of every further
@@ -131,8 +136,9 @@
 #' plot(r)
 #' @export
 infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_parents = 6, sequences = NULL,
-                          pool_accessions = FALSE, min_length = 1e-5, bootstrap = 0, thorough = FALSE,
+                          pool_accessions = FALSE, sets = c("consensus", "average"), min_length = 1e-5, bootstrap = 0, thorough = FALSE,
                           max_alleles = 12, cores = 1L, seed = 1L) {
+  sets <- match.arg(sets)
   whole <- function(x, min) is.numeric(x) && length(x) == 1L && !is.na(x) && x >= min && x %% 1 == 0
   flag <- function(x) is.logical(x) && length(x) == 1L && !is.na(x)
   if (!whole(max_parents, 1)) stop("`max_parents` must be a whole number of at least 1.", call. = FALSE)
@@ -144,20 +150,24 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
   validate_options(outgroup, opt)
   local_seed(seed)
 
-  sets <- as_tree_sets(trees)
+  trees <- as_tree_sets(trees)
   notes <- character()
   if (!is.null(min_length)) {
-    has <- vapply(unclass(sets), function(s) all(vapply(s, function(t) !is.null(t$edge.length), TRUE)), TRUE)
+    has <- vapply(unclass(trees), function(s) all(vapply(s, function(t) !is.null(t$edge.length), TRUE)), TRUE)
     if (any(has)) {
-      cut <- collapse_branches(sets[has], length = min_length)
-      sets[has] <- cut
+      cut <- collapse_branches(trees[has], length = min_length)
+      trees[has] <- cut
       n <- sum(attr(cut, "collapsed")$collapsed)
       if (n) notes <- c(notes, paste0(n, " internal branches of the gene trees with (almost) zero length were collapsed"))
     }
   }
-  warn_gene_trees(structure(lapply(unclass(sets), lapply, function(t) { t$edge.length <- NULL; t }), class = "tree_sets"),
+  warn_gene_trees(structure(lapply(unclass(trees), lapply, function(t) { t$edge.length <- NULL; t }), class = "tree_sets"),
                   "rooted", unrooted_ok = FALSE)
-  ctx <- prepare_input(sets, alleles, outgroup, opt)
+  several <- sum(lengths(unclass(trees)) > 1L)
+  if (sets == "consensus" && several) {
+    notes <- c(notes, paste0("the majority-rule consensus of the trees of each locus was used (loci with several trees: ", several, ")"))
+  }
+  ctx <- prepare_input(trees, alleles, outgroup, opt)
   if (!all(is.na(ctx$tab$known))) {
     notes <- c(notes, "the column `subgenome` of the allele table was not used (assign_homoeologs() uses it)")
   }
@@ -167,7 +177,7 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
   if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
   polyploids <- unique(polyploids)
 
-  dat <- lapply(polyploids, function(p) coal_data(ctx, ctx$plans[[match(p, all_names)]], sequences, max_alleles))
+  dat <- lapply(polyploids, function(p) coal_data(ctx, ctx$plans[[match(p, all_names)]], sequences, max_alleles, sets == "consensus"))
   control <- function(d) coal_control(d, thorough)
   one <- function(d) too_large(d$name, coal_analysis(d, control(d), max_parents))
   fits <- par_lapply(dat, one, cores)
@@ -181,7 +191,7 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
                  trees = structure(lapply(out, `[[`, "tree"), names = polyploids, class = "multiPhylo"),
                  all_trees = stats::setNames(lapply(out, `[[`, "all_trees"), polyploids),
                  notes = c(notes, unlist(lapply(dat, `[[`, "notes"))),
-                 settings = list(outgroup = outgroup, max_parents = max_parents, bootstrap = bootstrap, thorough = thorough,
+                 settings = list(outgroup = outgroup, max_parents = max_parents, sets = sets, bootstrap = bootstrap, thorough = thorough,
                                  sequences = stats::setNames(vapply(dat, `[[`, 1, "sequences"), polyploids),
                                  ploidy = stats::setNames(vapply(dat, `[[`, 1L, "ploidy"), polyploids), call = match.call())),
             class = "parent_inference")
@@ -198,7 +208,7 @@ too_large <- function(name, expr) {
 
 # Everything the engine needs for one polyploid: gene trees without the other
 # polyploids, as parent vectors (leaves first), with equal topologies counted once.
-coal_data <- function(ctx, pl, sequences, max_alleles) {
+coal_data <- function(ctx, pl, sequences, max_alleles, consensus) {
   tab <- ctx$tab
   dip_id <- unique(tab$species_id[tab$ploidy == 2L])
   mine <- tab$allele_id[tab$species_id == pl$sid]
@@ -227,8 +237,9 @@ coal_data <- function(ctx, pl, sequences, max_alleles) {
     part <- if (n_parts > 1L) split(sample(here), rep_len(seq_len(n_parts), length(here))) else list(here)
     for (a in part) {
       id <- id + 1L
-      key <- character()
-      trees <- lapply(set, function(t) coal_tree(drop_tips(t, c(other, setdiff(here, a)))))
+      trees <- lapply(set, drop_tips, c(other, setdiff(here, a)))
+      if (consensus) trees <- unclass(consensus_gene_trees(structure(list(trees), class = "tree_sets")))
+      trees <- lapply(trees, coal_tree)
       key <- vapply(trees, function(t) topology_key(t, species), "")
       first <- !duplicated(key)
       w <- as.numeric(table(factor(key, key[first]))) / length(key)
