@@ -8,16 +8,48 @@
 #'
 #' This is a useful check of every result, because the best assignment into a
 #' fixed number of subgenomes also tends to pull the genomes of an
-#' autopolyploid apart when its relatives diverged recently. In simulations
-#' with 10 loci, the MUL tree alone suggested two parents for 79% of the
-#' autotetraploids when the two closest diploids had split 0.25 coalescent
-#' units ago, for 28% at 0.5 and 2% at 1 unit. Asking for a saving of more than
-#' 2 extra lineages reduced this to 22%, 8% and 1%, and still recognised 82%,
-#' 95% and 100% of the allotetraploids (`inst/scripts/simulations.R`). This
-#' limit is a rule of thumb, not a test: it depends on the number of loci and
-#' alleles. [simulate_gene_trees()] can be used to examine it for a data set
-#' like yours.
+#' autopolyploid apart when its relatives diverged recently. The MUL tree then
+#' shows two parents although there was only one.
 #'
+#' @section How much is a lot?:
+#' Another subgenome can save extra lineages without another parent, because the
+#' alleles of every locus are arranged so that they fit best. `another_parent`
+#' is therefore `TRUE` only if both are the case:
+#'
+#' * `saved` is larger than `by_chance`, and
+#' * `parents` names one more *different* parent. (Two genomes from the same
+#'   parent that separated long ago also save extra lineages.)
+#'
+#' `by_chance` is a rule of thumb that was found with simulations. With *L* loci
+#' that have at least two alleles of the polyploid, it is
+#'
+#' * *L* plus the square root of *L*, as long as there are fewer subgenomes than
+#'   genomes (ploidy / 2), and
+#' * 2 for the last subgenome (and any more), plus 1 for every locus with only
+#'   one sequence per genome, but not more than *L*. A locus with three sequences
+#'   of a tetraploid counts 0.5, one with three sequences of a triploid 0.75, and
+#'   so on. Two sequences of the same genome have to stay together, which leaves
+#'   less to chance.
+#'
+#' With `pool_accessions = TRUE` the square root of *L* is added once more in both
+#' cases. The result is rounded and is never less than 2.
+#'
+#' In simulations with 5 to 20 loci, two sequences per diploid species, and
+#' closest diploids that had split 0.5 or 1 coalescent units before, 0-9% of the
+#' autopolyploids from 4x to 8x got `another_parent`, up to 11% at 3x and up to 18%
+#' at 12x. The price is that a second parent can be missed, above all if the two
+#' parents are close relatives and there is a single sequence per genome: only
+#' 20-29% of such allotetraploids were recognised if the parents had split 0.5
+#' units before, and 63-93% after 1 unit (with two sequences per genome 81-100%
+#' and 96-100%). So **`FALSE` means "not shown", not "autopolyploid"**, and two
+#' sequences per genome are much better than one.
+#'
+#' `TRUE` is wrong more often if the closest diploids are very closely related
+#' (about 25% of autotetraploids with two sequences per genome if they split 0.25
+#' units before) or have only one sequence each (15-28% at 0.5 units). See `docs/validation.md`, section 4, and
+#' use [simulate_gene_trees()] to examine a data set like yours.
+#'
+#' @details
 #' For high polyploids, the number of subgenomes after which there is little
 #' further saving, or after which a further subgenome only goes to a parent
 #' that is already there (see the column `parents`), is an estimate of the
@@ -34,7 +66,9 @@
 #' @param seed Random seed; the state of R's generator is not changed.
 #' @return A data frame of class `subgenome_comparison`: `polyploid`,
 #'   `subgenomes`, `extra_lineages`, `saved` (compared with one subgenome
-#'   less), and `parents` (from [polyploid_origins()]).
+#'   less), `by_chance` (what that can save without another parent),
+#'   `another_parent` (is there evidence for one more parent? see below), and
+#'   `parents` (from [polyploid_origins()]).
 #' @examples
 #' ex <- read_matlab_input(
 #'   system.file("extdata", "example.txt", package = "PolyploidNet"),
@@ -55,7 +89,7 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
   validate_options(outgroup, opt)
   local_seed(seed)
   sets <- as_tree_sets(trees)
-  warn_unrooted(sets, opt$gene_trees)
+  warn_gene_trees(sets, opt$gene_trees)
   ctx <- prepare_input(sets, alleles, outgroup, opt)
   all_names <- vapply(ctx$plans, `[[`, "", "name")
   if (is.null(polyploids)) polyploids <- all_names
@@ -71,6 +105,7 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
     if (!length(ks)) {
       stop("`k`: ", p, " has ", max(1L, known, na.rm = TRUE), " to ", ctx$plans[[q]]$ploidy, " subgenomes.", call. = FALSE)
     }
+    chance <- saved_by_chance(ctx$plans[[q]], most)
     rbind_all(lapply(ks, function(i) {
       o <- opt
       o$subgenomes <- stats::setNames(i, p)
@@ -80,27 +115,58 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
       r <- assign_by_search(native_setup(cx))
       or <- origins_table(r$mul_tree, stats::setNames(i, p))
       data.frame(polyploid = p, subgenomes = i, extra_lineages = r$extra_lineages,
+                 by_chance = chance(i), n_parents = nrow(or),
                  parents = paste0(or$closest_diploids, ifelse(or$n_subgenomes > 1L, paste0(" (", or$n_subgenomes, "x)"), ""),
                                   collapse = "; "), stringsAsFactors = FALSE)
     }))
   }))
   saved <- c(NA, -diff(out$extra_lineages))
   saved[!duplicated(out$polyploid) | c(NA, diff(out$subgenomes)) != 1] <- NA
-  out <- data.frame(out[1:3], saved = saved, parents = out$parents, stringsAsFactors = FALSE)
+  more <- c(FALSE, diff(out$n_parents) > 0)
+  out$by_chance[is.na(saved)] <- NA
+  out <- data.frame(out[1:3], saved = saved, by_chance = out$by_chance, another_parent = saved > out$by_chance & more,
+                    parents = out$parents, stringsAsFactors = FALSE)
+  out$another_parent[is.na(saved)] <- NA
   structure(out, class = c("subgenome_comparison", "data.frame"))
+}
+
+# How many extra lineages can subgenome number `i` save without another parent?
+# A rule of thumb from simulations (inst/scripts/simulations.R, part "chance"):
+# the alleles of a locus can be arranged freely as long as a subgenome has
+# several genomes, or a genome has a single sequence.
+saved_by_chance <- function(pl, genomes) {
+  g <- pl$groups[pl$use[vapply(pl$groups, `[[`, 1L, "locus")]]
+  locus <- vapply(g, `[[`, 1L, "locus")
+  n <- vapply(g, function(x) length(x$alleles), 1L)
+  informative <- unique(locus)[tapply(n, factor(locus, unique(locus)), sum) >= 2L]
+  loci <- length(informative)
+  pooled <- length(unique(vapply(g, `[[`, "", "accession"))) > 1L
+  function(i) {
+    if (i < genomes) return(max(2, round(loci + (1 + pooled) * sqrt(loci))))
+    free <- pmin(1, pmax(0, 2 - n / i) * if (pl$ploidy == 3L) 1.5 else 1)
+    free <- tapply(free, locus, mean)[as.character(informative)]
+    max(2, round(min(loci, 2 + sum(free)) + if (pooled) sqrt(loci) else 0))
+  }
 }
 
 #' @export
 print.subgenome_comparison <- function(x, ...) {
   d <- as.data.frame(x)
-  d$extra_lineages <- fmt_num(d$extra_lineages)
-  d$saved <- ifelse(is.na(d$saved), "", fmt_num(d$saved))
-  # one line per row: shorten the last column to what fits
-  left <- sum(vapply(names(d)[1:4], function(n) max(nchar(c(n, d[[n]]))) + 1L, 1L))
-  d$parents <- trunc_line(d$parents, max(20L, getOption("width") - left - 3L))
+  if (!nrow(d) || !all(c("polyploid", "subgenomes", "extra_lineages", "saved", "by_chance", "another_parent", "parents") %in% names(d))) {
+    print.data.frame(d, row.names = FALSE)               # only some of the columns
+    return(invisible(x))
+  }
+  parents <- d$parents
+  for (i in c("extra_lineages", "saved", "by_chance")) d[[i]] <- ifelse(is.na(d[[i]]), "", fmt_num(d[[i]]))
+  d$another_parent <- ifelse(is.na(d$another_parent), "", ifelse(d$another_parent, "yes", "not shown"))
+  d$parents <- NULL
   print.data.frame(d, row.names = FALSE, right = FALSE)
-  cat("\n`saved`: extra lineages saved by one more subgenome. Savings of about 2 or\n",
-      "less are no evidence for another parent.\n", sep = "")
+  cat("\nParents:\n")
+  cat(strwrap(paste0(d$polyploid, ", ", d$subgenomes, ": ", parents), width = getOption("width"), indent = 1, exdent = 5), sep = "\n")
+  cat("\n")
+  cat(strwrap(paste("`saved`: extra lineages saved by one more subgenome; about `by_chance` can be saved without",
+                    "another parent. `another_parent`: more was saved, and a different parent is named (a rule of thumb,",
+                    "see ?compare_subgenomes)."), width = min(80, getOption("width"))), sep = "\n")
   invisible(x)
 }
 

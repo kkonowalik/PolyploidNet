@@ -258,7 +258,8 @@ write_phylonet_nexus <- function(trees, commands, file, branch_lengths = FALSE,
 #' @param nexus_file Input file.
 #' @param jar Jar path (as returned by [phylonet_jar()]).
 #' @param timeout Seconds after which PhyloNet is stopped (0: no limit).
-#' @return Standard output as a character vector.
+#' @return Standard output as a character vector; error output in the attribute
+#'   `"stderr"` (PhyloNet can fail without an exit status).
 #' @keywords internal
 run_phylonet <- function(nexus_file, jar, timeout = 0) {
   if (!file.exists(nexus_file)) {
@@ -269,6 +270,8 @@ run_phylonet <- function(nexus_file, jar, timeout = 0) {
   out <- suppressWarnings(system2("java", c("-jar", shQuote(jar), shQuote(nexus_file)),
                                   stdout = TRUE, stderr = errfile, timeout = timeout))
   err <- if (file.exists(errfile)) readLines(errfile, warn = FALSE) else character(0)
+  err <- valid_text(err)
+  out[] <- valid_text(out)
   err <- err[!startsWith(err, "Picked up ")]
   status <- attr(out, "status")
   if (timeout > 0 && identical(as.integer(status), 124L)) {
@@ -283,7 +286,14 @@ run_phylonet <- function(nexus_file, jar, timeout = 0) {
     stop("PhyloNet reported an error:\n",
          paste(utils::head(c(bad, err), 20), collapse = "\n"), call. = FALSE)
   }
-  as.character(out)
+  structure(as.character(out), stderr = err)
+}
+
+# File names in messages can have letters in another encoding.
+valid_text <- function(x) {
+  bad <- !validEnc(x)
+  x[bad] <- iconv(x[bad], "latin1", "UTF-8")
+  x
 }
 
 #' Parse PhyloNet MDC output

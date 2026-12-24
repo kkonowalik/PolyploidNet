@@ -1,3 +1,48 @@
+# PolyploidNet 0.4.0
+
+## Weakly supported branches
+
+* `collapse_branches()` removes branches of gene trees that have low support
+  (bootstrap values, posterior probabilities) or practically no length. The
+  resulting polytomies count as their best resolution, as always.
+* `consensus_gene_trees()` makes one tree per locus from a tree set: majority
+  rule or strict consensus.
+* `assign_homoeologs()`, `compare_subgenomes()`, `homoeolog_support()` and
+  `check_alleles()` say so if gene trees have internal branches of (almost)
+  zero length, as maximum likelihood programs and bootstrap trees do. In
+  simulations with short sequences, removing them was the most useful
+  preparation of the gene trees.
+* Support values in comments (consensus trees of MrBayes and TreeAnnotator,
+  FigTree, branch labels of RAxML) are now read as node labels.
+* `root_gene_trees()` keeps every support value on its branch, also if the tree
+  already had another root. (Support values were not used before this version,
+  so earlier results are not affected.)
+
+## Autopolyploid or allopolyploid
+
+* `compare_subgenomes()` has two new columns: `by_chance`, how many extra
+  lineages another subgenome can save without another parent, and
+  `another_parent`, whether there is evidence for one. **The limit of 2 that was
+  recommended before is right only for the last subgenome of polyploids with
+  about two sequences per genome.** Otherwise it is about one per locus or more,
+  and the old limit took many autopolyploids for allopolyploids. Please check
+  such results of version 0.3.0 again.
+
+## Tests of the method
+
+* Simulations with gene trees estimated from sequences (maximum likelihood,
+  MrBayes, parsimony), and a comparison with AllCoPol, MPAllopp, Polyphest,
+  GRAMPA and PADRE on the same data: `docs/validation.md` and
+  `docs/tool-comparison.md` in the repository, scripts in `inst/scripts`.
+
+## Other changes
+
+* Ready-made packages for Windows and macOS are attached to the releases on
+  GitHub, so that no compiler is needed.
+* `infer_network_phylonet()` shows PhyloNet's own message if it returns no
+  network, and runs it once more if it ended without any message.
+* Names with an apostrophe that are not in quotes (`B's`) can be read.
+
 # PolyploidNet 0.3.0
 
 ## Built-in engine

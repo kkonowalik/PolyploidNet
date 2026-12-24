@@ -209,3 +209,30 @@ test_that("a triploid can have three different genomes", {
   expect_setequal(polyploid_origins(r)$closest_diploids, c("A", "B", "C"))
   expect_error(assign_homoeologs(tr, tab, "O", subgenomes = c(T = 4)), "cannot have more than 3")
 })
+
+test_that("a PhyloNet run without a network shows PhyloNet's own message", {
+  ex <- example_data()
+  local_mocked_bindings(
+    phylonet_jar = function(...) "fake.jar",
+    run_phylonet = function(...) structure(c("", paste0("InferNetwork_MP_Allopp (", strrep("g1, ", 200), ")")),
+                                           stderr = "java.lang.OutOfMemoryError: Java heap space"))
+  err <- tryCatch(infer_network_phylonet(ex$trees, ex$alleles), error = conditionMessage)
+  expect_match(err, "returned no network.*OutOfMemoryError.*InferNetwork_MP_Allopp")
+  expect_lt(max(nchar(strsplit(err, "\n")[[1]])), 170)
+})
+
+test_that("a PhyloNet run that ends silently is repeated once", {
+  ex <- example_data()
+  runs <- 0
+  local_mocked_bindings(
+    phylonet_jar = function(...) "fake.jar",
+    run_phylonet = function(...) {
+      runs <<- runs + 1
+      structure(if (runs != 2) "InferNetwork_MP_Allopp (g1)" else
+        c("Inferred Network #1:", "(s1,s2);", "Total number of extra lineages: 3"), stderr = character(0))
+    })
+  expect_message(n <- infer_network_phylonet(ex$trees, ex$alleles), "once more")
+  expect_equal(c(runs, n$extra_lineages), c(2, 3))
+  expect_error(suppressMessages(infer_network_phylonet(ex$trees, ex$alleles)), "returned no network")
+  expect_equal(runs, 4)
+})

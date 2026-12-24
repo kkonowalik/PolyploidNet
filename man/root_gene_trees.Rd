@@ -37,5 +37,7 @@ If they form a monophyletic group the tree is rooted on that clade
 first outgroup allele in table order (\code{"first outgroup allele"}), and if no
 outgroup allele is present, or all the tips are outgroup alleles, the tree
 is left unchanged (\code{"not rooted"}). A message lists the loci not rooted on
-the full outgroup clade. Branch lengths are kept.
+the full outgroup clade. Branch lengths and support values (node labels) stay
+with their branches; at the new root, one of the two branches gets the whole
+length. A tree that already has this root is not changed.
 }

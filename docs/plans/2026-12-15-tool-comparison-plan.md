@@ -1,6 +1,8 @@
 # Plan: comparing PolyploidNet with newer polyploid phylogenetics tools
 
-Date: 2026-12-15. Status: proposal; not carried out.
+Date: 2026-12-15. Status: carried out on 2026-12-23 for the programs that work on
+gene trees; the results are in [`docs/tool-comparison.md`](../tool-comparison.md).
+homologizer and AlloppNET, which work on alignments, were not run.
 
 Corrections of 2026-12-23: PhyloNet 3.8.5 with `InferNetwork_MP_Allopp` is
 available at <https://github.com/NakhlehLab/PhyloNet/releases>. It does not need
@@ -29,13 +31,13 @@ section "Which tool when?") and a reproducible benchmark.
 |---|---|---|---|---|---|---|
 | **PolyploidNet** | this package; method: Oberprieler et al. 2017, *MEE* 8:835 | gene trees (+ allele table) | yes, by exhaustive permutation | MUL species tree | MDC (PhyloNet) | R + PhyloNet 3.8.2; GPL ≥ 3 |
 | **AllCoPol** | Lautenschlager, Wagner & Oberprieler 2020, *BMC Bioinf.* 21:441 | rooted gene trees, preferably **posterior samples** (e.g. 100 per locus) | yes, by **tabu search** | subgenome species tree + allele partition; consensus over replicate runs | MDC (PhyloNet Infer_ST_MDC) | Python ≥ 3.5 + PhyloNet ≥ 3.6; MIT; github.com/AGOberprieler/allcopol |
-| **MPAllopp** (PhyloNet `InferNetwork_MP_Allopp`) | Yan, Cao, Liu, Ogilvie & Nakhleh 2022, *Syst. Biol.* 71:706 | gene tree topologies (polyploid alleles labelled) | (to verify: whether a subgenome assignment must be given) | species **network** with allopolyploid reticulations | MDC on networks | PhyloNet; the command is listed "since 3.8.3", but the public jar is 3.8.2 and does not contain it (verified) |
-| **Polyphest** | Yan, Cao & Nakhleh 2024, *Bioinformatics* 40(S2):ii20 | multilabeled gene trees | no; subgenomes are treated as taxa (to verify) | consensus MUL-tree, then **folded into a network** | clustering/compatibility (extends PADRE to ILS) | github.com/NakhlehLab/Polyphest (language and licence to verify) |
-| **GRAMPA** | Thomas, Ather & Hahn 2017, *Syst. Biol.* 66:1 (to verify) | gene trees with duplications | no; reconciliation-based | best MUL-tree (auto- vs allopolyploidy, WGD placement) | gene-tree/MUL-tree reconciliation (duplication + loss) | Python |
+| **MPAllopp** (PhyloNet `InferNetwork_MP_Allopp`) | Yan, Cao, Liu, Ogilvie & Nakhleh 2022, *Syst. Biol.* 71:706 | gene tree topologies (polyploid alleles labelled) | no; none is needed | species **network** with allopolyploid reticulations | MDC on networks | PhyloNet 3.8.5 (Java) |
+| **Polyphest** | Yan, Cao & Nakhleh 2024, *Bioinformatics* 40(S2):ii20 | multilabeled gene trees | no; gives the number of copies of each species | consensus MUL-tree, then **folded into a network** | clustering/compatibility (extends PADRE to ILS) | github.com/NakhlehLab/Polyphest (Python; MIT) |
+| **GRAMPA** | Thomas, Ather & Hahn 2017, *Syst. Biol.* 66:1007 | gene trees with duplications | no; reconciliation-based | best MUL-tree (auto- vs allopolyploidy, WGD placement) | gene-tree/MUL-tree reconciliation (duplication + loss) | Python |
 | **homologizer** | Freyman, Johnson & Rothfels 2023, *MEE* 14:1230 | **alignments** per locus + an initial phasing | yes, Bayesian (MCMC over phasings) | posterior of phasings + gene/species trees | likelihood/Bayes (RevBayes) | RevBayes scripts |
 | **AlloppNET** | Jones, Sagitov & Oxelman 2013, *Syst. Biol.* 62:467 | alignments | yes, within MCMC | allotetraploid network (tetraploids only) | Bayesian MSC | BEAST 1 |
 | **PADRE / Dendroscope** | Huber et al. 2006; Lott et al. 2009; Huson & Scornavacca 2012 | MUL-tree | no | network from a MUL-tree (no ILS model) | combinatorial | Java |
-| **PhyNetPy** | Kessler & Nakhleh, v0.7.0 (2025), no paper yet | gene trees, alignments, biallelic markers | not stated | networks | MDC, likelihood, pseudo-likelihood, Bayesian; "Allopolyploid" model | Python (pip); licence not stated |
+| **PhyNetPy** | Kessler & Nakhleh, v0.7.0 (2025), no paper yet | gene trees, alignments, biallelic markers | not stated | networks | MDC, likelihood, pseudo-likelihood, Bayesian; "Allopolyploid" model | Python (pip); MIT |
 
 Out of scope:
 - **PhyloNet-HMM** (Liu et al. 2014, *PLoS Comput. Biol.*): it detects introgression along genome alignments, which is a different question.

@@ -7,7 +7,8 @@
 #' @param outgroup Optional species name that must occur in the table.
 #'
 #' @details Notes (not errors) are given for unrooted gene trees and for gene
-#' trees with polytomies. A polytomy is an internal node with more than two
+#' trees with polytomies, and for trees with internal branches of (almost) zero
+#' length (see [collapse_branches()]). A polytomy is an internal node with more than two
 #' children. For an unrooted tree the basal trichotomy is not counted; the
 #' root is counted only if it has more than three children. Polytomies are
 #' never resolved by the package. An odd ploidy is allowed (see
@@ -45,6 +46,14 @@ check_alleles <- function(trees, alleles, outgroup = NULL) {
     } else if (any(np > 0L)) {
       add("note", paste0("locus ", l, ": ", sum(np > 0L), " of ", k, " gene trees have polytomies",
                          "; they are kept as they are (not resolved)"))
+    }
+    ns <- short_branches(sets[[l]])
+    if (ns[1L] > 0L) {
+      add("note", paste0(if (k == 1L) paste0("gene tree ", l, " has ", ns[1L]) else
+                           paste0("locus ", l, ": ", ns[1L], " of ", ns[2L]),
+                         " internal ", if (k == 1L && ns[1L] == 1L) "branch" else "branches",
+                         if (k > 1L) " of its gene trees are", " of (almost) zero length, which no character supports; ",
+                         "collapse_branches(trees, length = 1e-5) removes them"))
     }
     rows <- a[a$locus == l, , drop = FALSE]
     miss <- setdiff(tips, rows$allele)
@@ -160,14 +169,43 @@ outgroup_error <- function(bad, a) {
          if (!is.na(k)) paste0(" (this is an accession; its species is ", a$species[k], ")"))
 }
 
-# Warn once per analysis if unrooted gene trees are used as if they were rooted.
-warn_unrooted <- function(sets, gene_trees = "rooted") {
+# Number of internal branches of the trees of a locus that no character
+# supports, and of all internal branches. Programs that give fully resolved
+# trees (maximum likelihood, bootstrap) have many of them. A few among many trees
+# (such as a posterior sample) are chance and are not counted.
+short_branches <- function(set) {
+  n <- vapply(unclass(set), function(tr) {
+    len <- tr$edge.length
+    inner <- tr$edge[, 2L] > length(tr$tip.label)
+    if (!any(len > SHORT, na.rm = TRUE)) return(c(0L, sum(inner)))        # no real lengths
+    top <- which(tr$edge[, 1L] == length(tr$tip.label) + 1L)
+    if (length(top) == 2L) {
+      if (all(inner[top])) len[top[1L]] <- sum(len[top]) else inner[top] <- FALSE
+      inner[top[2L]] <- FALSE
+    }
+    c(sum(inner & len <= SHORT, na.rm = TRUE), sum(inner))
+  }, c(0L, 0L))
+  n <- rowSums(n)
+  if (length(set) > 1L && n[1L] < 0.02 * n[2L]) n[1L] <- 0
+  n
+}
+
+# Say once per analysis if the gene trees should have been prepared: unrooted
+# trees that are used as if they were rooted, or branches without any support.
+# `unrooted_ok`: the function has an argument for unrooted gene trees.
+warn_gene_trees <- function(sets, gene_trees = "rooted", unrooted_ok = TRUE) {
+  short <- vapply(unclass(sets), short_branches, c(0, 0))
+  if (any(short[1L, ] > 0)) {
+    message(sum(short[1L, ]), " of ", sum(short[2L, ]), " internal branches of the gene trees have (almost) zero ",
+            "length. No character supports them, and they can mislead the analysis: remove them with ",
+            "collapse_branches(trees, length = 1e-5).")
+  }
   if (gene_trees != "rooted") return(invisible())
   ur <- vapply(unclass(sets), function(s) sum(!vapply(unclass(s), ape::is.rooted, TRUE)), 1L)
   if (any(ur > 0L)) {
     warning(sum(ur), " of ", sum(lengths(sets)), " gene trees are unrooted but are used as if they were ",
-            "rooted, which can give wrong results. Root them with root_gene_trees(), or use ",
-            "gene_trees = \"unrooted\".", call. = FALSE)
+            "rooted, which can give wrong results. Root them with root_gene_trees()",
+            if (unrooted_ok) ", or use gene_trees = \"unrooted\"", ".", call. = FALSE)
   }
   invisible()
 }

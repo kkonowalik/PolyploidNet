@@ -21,3 +21,9 @@ in labels without quotes, spaces are not allowed and are dropped. Trees that
 the file marks as unrooted (\verb{[&U]}, \code{utree}) are read as unrooted, and those
 marked as rooted (\verb{[&R]}) as rooted.
 }
+\details{
+Support values become node labels if they are written as such (\verb{(A,B)95:0.1};
+most programs), or in comments in the way of MrBayes and TreeAnnotator
+consensus trees (\verb{[&prob=0.95]}, \verb{[&posterior=0.95]}), FigTree (\verb{[&label=95]})
+or the branch labels of RAxML (\verb{(A,B):0.1[95]}). Those of TNT are dropped.
+}

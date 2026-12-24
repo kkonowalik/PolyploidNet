@@ -24,7 +24,8 @@ Check gene trees against an allele table
 }
 \details{
 Notes (not errors) are given for unrooted gene trees and for gene
-trees with polytomies. A polytomy is an internal node with more than two
+trees with polytomies, and for trees with internal branches of (almost) zero
+length (see \code{\link[=collapse_branches]{collapse_branches()}}). A polytomy is an internal node with more than two
 children. For an unrooted tree the basal trichotomy is not counted; the
 root is counted only if it has more than three children. Polytomies are
 never resolved by the package. An odd ploidy is allowed (see

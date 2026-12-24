@@ -30,7 +30,9 @@ but at most ploidy / 2.}
 \value{
 A data frame of class \code{subgenome_comparison}: \code{polyploid},
 \code{subgenomes}, \code{extra_lineages}, \code{saved} (compared with one subgenome
-less), and \code{parents} (from \code{\link[=polyploid_origins]{polyploid_origins()}}).
+less), \code{by_chance} (what that can save without another parent),
+\code{another_parent} (is there evidence for one more parent? see below), and
+\code{parents} (from \code{\link[=polyploid_origins]{polyploid_origins()}}).
 }
 \description{
 Analyses every polyploid (with the diploids only) with 1, 2, 3, ...
@@ -42,15 +44,8 @@ saves many extra lineages, the polyploid needs a second parent
 \details{
 This is a useful check of every result, because the best assignment into a
 fixed number of subgenomes also tends to pull the genomes of an
-autopolyploid apart when its relatives diverged recently. In simulations
-with 10 loci, the MUL tree alone suggested two parents for 79\% of the
-autotetraploids when the two closest diploids had split 0.25 coalescent
-units ago, for 28\% at 0.5 and 2\% at 1 unit. Asking for a saving of more than
-2 extra lineages reduced this to 22\%, 8\% and 1\%, and still recognised 82\%,
-95\% and 100\% of the allotetraploids (\code{inst/scripts/simulations.R}). This
-limit is a rule of thumb, not a test: it depends on the number of loci and
-alleles. \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} can be used to examine it for a data set
-like yours.
+autopolyploid apart when its relatives diverged recently. The MUL tree then
+shows two parents although there was only one.
 
 For high polyploids, the number of subgenomes after which there is little
 further saving, or after which a further subgenome only goes to a parent
@@ -59,6 +54,48 @@ number of different parents. It can be given to \code{\link[=assign_homoeologs]{
 \code{subgenomes}. More subgenomes can also need more extra lineages, because each
 of them is one more tip that the gene trees have to fit.
 }
+\section{How much is a lot?}{
+
+Another subgenome can save extra lineages without another parent, because the
+alleles of every locus are arranged so that they fit best. \code{another_parent}
+is therefore \code{TRUE} only if both are the case:
+\itemize{
+\item \code{saved} is larger than \code{by_chance}, and
+\item \code{parents} names one more \emph{different} parent. (Two genomes from the same
+parent that separated long ago also save extra lineages.)
+}
+
+\code{by_chance} is a rule of thumb that was found with simulations. With \emph{L} loci
+that have at least two alleles of the polyploid, it is
+\itemize{
+\item \emph{L} plus the square root of \emph{L}, as long as there are fewer subgenomes than
+genomes (ploidy / 2), and
+\item 2 for the last subgenome (and any more), plus 1 for every locus with only
+one sequence per genome, but not more than \emph{L}. A locus with three sequences
+of a tetraploid counts 0.5, one with three sequences of a triploid 0.75, and
+so on. Two sequences of the same genome have to stay together, which leaves
+less to chance.
+}
+
+With \code{pool_accessions = TRUE} the square root of \emph{L} is added once more in both
+cases. The result is rounded and is never less than 2.
+
+In simulations with 5 to 20 loci, two sequences per diploid species, and
+closest diploids that had split 0.5 or 1 coalescent units before, 0-9\% of the
+autopolyploids from 4x to 8x got \code{another_parent}, up to 11\% at 3x and up to 18\%
+at 12x. The price is that a second parent can be missed, above all if the two
+parents are close relatives and there is a single sequence per genome: only
+20-29\% of such allotetraploids were recognised if the parents had split 0.5
+units before, and 63-93\% after 1 unit (with two sequences per genome 81-100\%
+and 96-100\%). So \strong{\code{FALSE} means "not shown", not "autopolyploid"}, and two
+sequences per genome are much better than one.
+
+\code{TRUE} is wrong more often if the closest diploids are very closely related
+(about 25\% of autotetraploids with two sequences per genome if they split 0.25
+units before) or have only one sequence each (15-28\% at 0.5 units). See \code{docs/validation.md}, section 4, and
+use \code{\link[=simulate_gene_trees]{simulate_gene_trees()}} to examine a data set like yours.
+}
+
 \examples{
 ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),

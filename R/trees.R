@@ -6,6 +6,11 @@
 #' the file marks as unrooted (`[&U]`, `utree`) are read as unrooted, and those
 #' marked as rooted (`[&R]`) as rooted.
 #'
+#' Support values become node labels if they are written as such (`(A,B)95:0.1`;
+#' most programs), or in comments in the way of MrBayes and TreeAnnotator
+#' consensus trees (`[&prob=0.95]`, `[&posterior=0.95]`), FigTree (`[&label=95]`)
+#' or the branch labels of RAxML (`(A,B):0.1[95]`). Those of TNT are dropped.
+#'
 #' @param x A named character vector of file paths or Newick strings (an
 #'   element starting with `(` is taken as Newick text), a `phylo`, or a
 #'   `multiPhylo`. Names are locus names; unnamed trees become `g1..gk`.
@@ -30,7 +35,7 @@ read_gene_trees <- function(x) {
     if (is.null(inn)) inn <- rep("", length(x))
     for (i in seq_along(x)) {
       el <- trimws(x[[i]])
-      if (startsWith(el, "(")) {
+      if (grepl(paste0("^(", COMMENT, "\\s*)*\\("), el, perl = TRUE)) {
         idx <- scan_trees(el, "the Newick text")
       } else {
         if (!file.exists(el)) stop("file not found: ", el, call. = FALSE)
@@ -90,7 +95,7 @@ scan_trees <- function(lines, file) {
     w <- which(m > 0L)
     end <- attr(m, "match.length")[w]
     head <- substr(st[w], 1L, end)
-    out$newick <- substring(st[w], end + 1L)
+    out$newick <- substring(st[w], end + 1L, nchar(st[w]))
     out$names <- unquote(trimws(sub("(?i)^\\s*u?tree\\s*\\*?\\s*", "", perl = TRUE,
                                     sub("=$", "", gsub(COMMENT, "", head, perl = TRUE)))))
     out$rooted <- ifelse(has("utree\\b", head), FALSE, NA)
@@ -114,7 +119,7 @@ scan_trees <- function(lines, file) {
     }
     st <- st[ok]
     pre <- regmatches(st, regexpr(paste0("^(?:", COMMENT, "|[^(\\[])*"), st, perl = TRUE))
-    out$newick <- substring(st, nchar(pre) + 1L)
+    out$newick <- substring(st, nchar(pre) + 1L, nchar(st))
     # a number before the trees (PHYLIP) is not a name
     nm <- sub("^[0-9]+\\s+", "", trimws(gsub(paste0(COMMENT, "|="), "", pre, perl = TRUE)))
     out$names <- unquote(ifelse(grepl("^[0-9[:space:]]*$", nm), "", nm))
@@ -144,38 +149,86 @@ unquote <- function(x) {
   x
 }
 
-# Words of a text, separated by spaces unless quoted.
-words <- function(x) unquote(regmatches(x, gregexpr(paste0(QUOTED, "|[^\\s']+"), x, perl = TRUE))[[1L]])
+# Words of a text, separated by spaces unless quoted. (In B's there is no quote.)
+WORD <- paste0("(?<!\\S)", QUOTED, "(?=[\\s,]|$)")
+words <- function(x) unquote(regmatches(x, gregexpr(paste0(WORD, "|\\S+"), x, perl = TRUE))[[1L]])
 
 # Tokens and labels of a TRANSLATE statement.
 translate_table <- function(x) {
   x <- gsub(COMMENT, "", x, perl = TRUE)
   x <- sub("(?i)^\\s*translate", "", x, perl = TRUE)
-  e <- regmatches(x, gregexpr(paste0("(?:", QUOTED, "|[^,'])+"), x, perl = TRUE))[[1L]]
+  e <- regmatches(x, gregexpr(paste0("(?:", WORD, "|[^,])+"), x, perl = TRUE))[[1L]]
   e <- lapply(e[grepl("[^[:space:]]", e)], words)
   stats::setNames(vapply(e, function(w) paste(w[-1L], collapse = " "), ""), vapply(e, `[`, "", 1L))
 }
+
+# Support values in comments as node labels, ")0.98:0.1": clade probabilities in
+# consensus trees of MrBayes and TreeAnnotator (")[&prob=0.98,...]:0.1"), labels
+# of FigTree (")[&label=98]:0.1"), and branch labels of RAxML ("):0.1[98]").
+# Quoted labels must not be in the text any more.
+clade_values <- function(x) {
+  put <- function(x, re, value, rest) {
+    w <- grepl(re, x, perl = TRUE)
+    if (any(w)) {
+      m <- gregexpr(re, x[w], perl = TRUE)
+      regmatches(x[w], m) <- lapply(regmatches(x[w], m), function(old) {
+        v <- value(old)
+        ifelse(is.na(v), old, paste0(")", v, rest(old)))
+      })
+    }
+    x
+  }
+  x <- put(x, "\\)\\s*\\[&[^\\]]*\\]", comment_value, function(old) "")
+  put(x, "\\):[0-9.eE+-]+\\[[0-9./]+\\]", function(old) support_text(gsub("^.*\\[|\\]$", "", old)),
+      function(old) sub("^\\)(:[^\\[]*).*", "\\1", old))
+}
+
+# The support in comments like "[&height=1,posterior=0.98]"; NA if there is none.
+comment_value <- function(x) {
+  out <- rep(NA_character_, length(x))
+  for (key in c("posterior", "prob", "label")) {
+    re <- paste0("^.*?[,&]", key, "=\"?([0-9.][0-9.eE+/-]*)\"?[,\\]].*$")
+    k <- which(is.na(out) & grepl(re, x, perl = TRUE))
+    out[k] <- support_text(sub(re, "\\1", x[k], perl = TRUE))
+  }
+  out
+}
+
+# "9.8000e-01" as "0.98", "85.30/97" as "85.3/97"; NA if it is no number.
+support_text <- function(x) {
+  vapply(strsplit(x, "/", fixed = TRUE), function(p) {
+    v <- suppressWarnings(as.numeric(p))
+    if (!length(v) || anyNA(v)) NA_character_ else paste(num_label(v), collapse = "/")
+  }, "")
+}
+
+num_label <- function(x) sprintf("%.6g", x)        # not format(): options(OutDec)
 
 # Parse the trees number `which` of a scanned file.
 parse_trees <- function(idx, which = seq_along(idx$newick)) {
   x <- idx$newick[which]
   quoted <- character()
   q <- grepl("'", x, fixed = TRUE)
-  x[!q] <- gsub(COMMENT, "", x[!q], perl = TRUE)
   if (any(q)) {
-    m <- gregexpr(paste0(COMMENT, "|", QUOTED), x[q], perl = TRUE)
+    # a quoted name starts after a bracket, comma, comment or space, not inside
+    # a name such as B's
+    m <- gregexpr(paste0(COMMENT, "|(?<![^(),\\s\\]])", QUOTED), x[q], perl = TRUE)
     r <- regmatches(x[q], m)
     quoted <- unique(grep("^'", unlist(r), value = TRUE))
     regmatches(x[q], m) <- lapply(r, function(y) {
       k <- match(y, quoted)
-      ifelse(is.na(k), "", paste0("QuOtEd", k, "_"))
+      ifelse(is.na(k), y, paste0("QuOtEd", k, "_"))
     })
-    names(quoted) <- paste0("QuOtEd", seq_along(quoted), "_")
+    # (only comments or a name like B's may have had an apostrophe)
+    names(quoted) <- sprintf("QuOtEd%d_", seq_along(quoted))
     quoted <- unquote(quoted)
   }
+  x <- gsub(COMMENT, "", clade_values(x), perl = TRUE)
   x <- paste0(gsub("\\s+", "", x), ";")
+  x <- gsub("'", "ApOsTrOpHe", x, fixed = TRUE)            # left: part of a name
   fail <- function(k, why) stop("cannot read tree ", which[k], " of ", idx$file, ": ", why, call. = FALSE)
   put <- function(lab, table) {
+    lab <- gsub("ApOsTrOpHe", "'", lab, fixed = TRUE)
     k <- match(lab, names(table))
     lab[!is.na(k)] <- table[k[!is.na(k)]]
     unname(lab)
@@ -197,8 +250,7 @@ parse_trees <- function(idx, which = seq_along(idx$newick)) {
     is_rooted <- ape::is.rooted(tr)
     r <- idx$rooted[which[k]]
     if (isFALSE(r) && is_rooted && length(lab) > 2L) {
-      tr$root.edge <- NULL
-      tr <- ape::unroot(tr)
+      tr <- unroot_labelled(tr)
     }
     if (isTRUE(r) && !is_rooted) tr$root.edge <- 0
     tr

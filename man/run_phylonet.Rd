@@ -14,7 +14,8 @@ run_phylonet(nexus_file, jar, timeout = 0)
 \item{timeout}{Seconds after which PhyloNet is stopped (0: no limit).}
 }
 \value{
-Standard output as a character vector.
+Standard output as a character vector; error output in the attribute
+\code{"stderr"} (PhyloNet can fail without an exit status).
 }
 \description{
 Run PhyloNet on a NEXUS file

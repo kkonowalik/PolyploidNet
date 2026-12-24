@@ -256,7 +256,7 @@ infer_network_phylonet <- function(trees, alleles, max_reticulations = NULL, hyb
     stop("The gene trees and the allele table do not match:\n",
          paste(utils::capture.output(print(chk)), collapse = "\n"), call. = FALSE)
   }
-  warn_unrooted(sets)
+  warn_gene_trees(sets, unrooted_ok = FALSE)
   a <- table_df(alleles)
   a <- a[!duplicated(a[c("locus", "allele")]) & a$locus %in% names(sets), , drop = FALSE]
   ids <- make_ids(a)
@@ -284,12 +284,19 @@ infer_network_phylonet <- function(trees, alleles, max_reticulations = NULL, hyb
   file <- tempfile(fileext = ".nex")
   on.exit(unlink(file), add = TRUE)
   write_phylonet_nexus(flat, cmd, file, FALSE)
-  out <- run_phylonet(file, jar, timeout = timeout)
-  at <- grep("^Inferred Network #[0-9]+:", out)
+  # Now and then PhyloNet ends without a result and without any message, and does
+  # it right the next time.
+  for (try in 1:2) {
+    out <- run_phylonet(file, jar, timeout = timeout)
+    at <- grep("^Inferred Network #[0-9]+:", out)
+    if (length(at) || any(nzchar(attr(out, "stderr")))) break
+    if (try == 1L) message("PhyloNet ended without a result. It is run once more.")
+  }
   sc <- grep("^Total number of extra lineages:", out, value = TRUE)
   if (!length(at) || length(sc) != length(at)) {
-    stop("Could not read PhyloNet's networks. PhyloNet output (first 20 lines):\n",
-         paste(utils::head(out, 20L), collapse = "\n"), call. = FALSE)
+    x <- c(attr(out, "stderr"), out)
+    stop("PhyloNet returned no network. Its output (first 20 lines):\n",
+         paste(vapply(utils::head(x[nzchar(x)], 20L), trunc_line, "", 160L), collapse = "\n"), call. = FALSE)
   }
   dip <- unique(tab$species_id[tab$ploidy == 2L])
   lab <- stats::setNames(newick_labels(c(ids$labels[dip], distinct_name(names(sid), ids$labels[dip]))), c(dip, sid))

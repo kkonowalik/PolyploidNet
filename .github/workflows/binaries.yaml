@@ -1,0 +1,102 @@
+# Ready-made packages for Windows and macOS, so that users need no compiler.
+# When a release is published on GitHub, the files are attached to it. A pull
+# request that changes this file, or a manual start, only builds and tests them
+# (they are then kept as artifacts of the run).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/binaries.yaml']
+
+name: binaries
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (R ${{ matrix.config.r }})
+    permissions:
+      contents: write          # to attach the files to the release
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: windows-latest,  r: 'release'}
+          - {os: windows-latest,  r: 'oldrel-1'}
+          - {os: macos-latest,    r: 'release'}      # Apple processors
+          - {os: macos-latest,    r: 'oldrel-1'}
+          - {os: macos-15-intel,  r: 'release'}      # Intel processors
+          - {os: macos-15-intel,  r: 'oldrel-1'}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::pkgbuild
+
+      - name: Build
+        id: build
+        shell: Rscript {0}
+        # Every file fits one version of R (e.g. 4.5) and one kind of processor
+        # only, so its name tells them. On Windows, install.packages() takes the
+        # name of the package from the file name and removes only digits, dots and
+        # hyphens after the last underscore: PolyploidNet_0.4.0-4.5.zip works,
+        # PolyploidNet_0.4.0_R4.5_windows.zip does not.
+        run: |
+          src <- pkgbuild::build(".", dest_path = tempdir(), vignettes = TRUE)
+          dir.create("binary")
+          bin <- pkgbuild::build(src, dest_path = "binary", binary = TRUE)
+          v <- paste(R.version$major, sub("[.].*", "", R.version$minor), sep = ".")
+          windows <- .Platform$OS.type == "windows"
+          apple <- R.version$arch == "aarch64"
+          version <- read.dcf("DESCRIPTION")[, "Version"]
+          new <- file.path("binary", if (windows) sprintf("PolyploidNet_%s-%s.zip", version, v) else
+            sprintf("PolyploidNet_%s_R%s_macos-%s.tgz", version, v, if (apple) "apple" else "intel"))
+          stopifnot(file.rename(bin, new))
+          label <- sprintf("%s, for R %s", if (windows) "Windows" else
+            if (apple) "macOS with Apple processor" else "macOS with Intel processor", v)
+          cat("file=", new, "\nlabel=", label, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
+
+      - name: Install it as a user would, and use it
+        shell: Rscript {0}
+        env:
+          FILE: ${{ steps.build.outputs.file }}
+        run: |
+          lib <- tempfile("lib"); dir.create(lib)
+          options(pkgType = "both")                    # the default of R for Windows and macOS
+          install.packages(Sys.getenv("FILE"), repos = NULL, lib = lib)
+          library(PolyploidNet, lib.loc = lib)
+          ex <- read_matlab_input(system.file("extdata", "example.txt", package = "PolyploidNet"), polyploids = c(T = 4L))
+          res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
+          print(res)
+          stopifnot(res$extra_lineages == 33, nrow(vignette(package = "PolyploidNet", lib.loc = lib)$results) == 1)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.config.os }}-${{ matrix.config.r }}
+          path: binary/*
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          FILE: ${{ steps.build.outputs.file }}
+          LABEL: ${{ steps.build.outputs.label }}
+        run: gh release upload "$TAG" "$FILE#$LABEL" --clobber
