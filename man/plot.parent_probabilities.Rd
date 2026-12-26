@@ -30,7 +30,8 @@ is closest to a diploid species. Pale bars stand for the ancestor of several
 species, or a relative that was not sampled. (If a polyploid comes from
 another one, the diploid parents of the latter are shown here, too.)
 \item \code{"network"}: the most probable species tree, with curves that join the
-parental lineages of every polyploid. (For other programs: \code{write_network(mul_to_network(x$tree), file)}.)
+parental lineages of every polyploid. For other programs, save it with
+\code{write_network(mul_to_network(x$tree, x$origin$polyploid), file)}.
 \item \code{"tree"}: the same tree with every parental lineage as a tip, and the frequencies of
 the clades.
 }}

@@ -425,6 +425,10 @@ test_that("accessions of a species with one and with two origins", {
   expect_invisible(plot(r))
   expect_invisible(plot(r2, by = "accession", numbers = FALSE, main = "Two origins"))
   expect_invisible(plot(r, "network"))
+  # the way to save the network that the help page describes
+  file <- tempfile(fileext = ".nwk")
+  write_network(mul_to_network(r$tree, r$origin$polyploid), file)
+  expect_match(readLines(file), "#H1", fixed = TRUE)
   expect_error(plot(r, polyploid = "Ta"), "must be one of: T, X")
   expect_error(plot(r, min = 2), "between 0 and 1")
   grDevices::dev.off()

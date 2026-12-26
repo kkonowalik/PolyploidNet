@@ -1071,7 +1071,8 @@ print.parent_probabilities <- function(x, ...) {
 #'     species, or a relative that was not sampled. (If a polyploid comes from
 #'     another one, the diploid parents of the latter are shown here, too.)
 #'   * `"network"`: the most probable species tree, with curves that join the
-#'     parental lineages of every polyploid. (For other programs: `write_network(mul_to_network(x$tree), file)`.)
+#'     parental lineages of every polyploid. For other programs, save it with
+#'     `write_network(mul_to_network(x$tree, x$origin$polyploid), file)`.
 #'   * `"tree"`: the same tree with every parental lineage as a tip, and the frequencies of
 #'     the clades.
 #' @param polyploid Name of one polyploid or species (default: all; for `"floors"` and
