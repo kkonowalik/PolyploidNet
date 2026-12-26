@@ -110,10 +110,11 @@ probabilities <- function(g, binary, ploidy, dir) {
 }
 one_tip_per_genome <- function(t) {
   n <- attr(t, "genomes")
+  lineage <- if (is.null(names(n))) paste0("T_", seq_along(n)) else names(n)
   k <- 0
   tips <- vapply(n, function(m) { x <- paste0("T#", k + seq_len(m)); k <<- k + m; if (m > 1) paste0("(", paste(x, collapse = ","), ")") else x }, "")
   t <- ape::write.tree(plain(t))
-  for (i in seq_along(tips)) t <- sub(paste0("T_", i, "(?![0-9])"), tips[i], t, perl = TRUE)
+  for (i in seq_along(tips)) t <- sub(paste0(lineage[i], "(?![0-9])"), tips[i], t, perl = TRUE)
   ape::read.tree(text = gsub("#", "_", t))
 }
 # assign_homoeologs(): the published criterion
