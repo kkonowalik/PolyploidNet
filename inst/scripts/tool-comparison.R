@@ -99,13 +99,22 @@ species_table <- function(g, ploidy) {
 # infer_parents(); the MUL tree gets one tip per genome, as those of the others
 likelihood <- function(g, binary, ploidy, dir) {
   r <- infer_parents(g, species_table(g, ploidy), "O")
-  t <- r$trees[[1]]
+  list(mul_tree = one_tip_per_genome(r$trees[[1]]), support = min(max(r$models$support), r$parents$support))
+}
+# parent_probabilities(): the most probable parents
+probabilities <- function(g, binary, ploidy, dir) {
+  r <- parent_probabilities(g, species_table(g, ploidy), "O", cycles = 400, chains = 2)
+  t <- r$tree
+  t$node.label <- NULL
+  list(mul_tree = one_tip_per_genome(t), support = r$scenarios$probability[1])
+}
+one_tip_per_genome <- function(t) {
   n <- attr(t, "genomes")
   k <- 0
   tips <- vapply(n, function(m) { x <- paste0("T#", k + seq_len(m)); k <<- k + m; if (m > 1) paste0("(", paste(x, collapse = ","), ")") else x }, "")
   t <- ape::write.tree(plain(t))
   for (i in seq_along(tips)) t <- sub(paste0("T_", i, "(?![0-9])"), tips[i], t, perl = TRUE)
-  list(mul_tree = ape::read.tree(text = gsub("#", "_", t)), support = min(max(r$models$support), r$parents$support))
+  ape::read.tree(text = gsub("#", "_", t))
 }
 # assign_homoeologs(): the published criterion
 polyploidnet <- function(g, binary, ploidy, dir, ...) assign_homoeologs(g, species_table(g, ploidy), "O", ...)
@@ -220,7 +229,7 @@ grampa <- function(g, binary, ploidy, dir) {
   list(mul_tree = number_copies(t))
 }
 
-tools <- list("infer_parents" = likelihood, "assign_homoeologs" = polyploidnet, "assign_homoeologs + check" = checked)
+tools <- list("infer_parents" = likelihood, "parent_probabilities" = probabilities, "assign_homoeologs" = polyploidnet, "assign_homoeologs + check" = checked)
 if (nzchar(env("ALLCOPOL"))) tools[["AllCoPol"]] <- allcopol
 if (nzchar(env("PHYLONET_NETWORK_JAR"))) tools[["MPAllopp"]] <- function(...) {
   options(PolyploidNet.phylonet = env("PHYLONET_NETWORK_JAR")); mpallopp(...)

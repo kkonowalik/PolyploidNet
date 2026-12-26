@@ -17,6 +17,8 @@ parent_probabilities(
   cycles = 1000,
   chains = 4,
   leave_out = FALSE,
+  polyploid_prior = 0.5,
+  origin_prior = 0.5,
   hybrid_prior = 0.1,
   cores = 1L,
   seed = 1L
@@ -31,7 +33,10 @@ allele table, and the outgroup species.}
 \item{hybrids}{\code{TRUE}: every diploid of the ingroup may be a hybrid; or the names of
 the species that may be hybrids. Default: none.}
 
-\item{sequences, pool_accessions, min_length}{As in \code{\link[=infer_parents]{infer_parents()}}.}
+\item{sequences, min_length}{As in \code{\link[=infer_parents]{infer_parents()}}.}
+
+\item{pool_accessions}{\code{FALSE}: every accession of a polyploid species is analysed separately
+and compared with the others, see above. \code{TRUE}: they are one polyploid.}
 
 \item{sets}{What to do with several gene trees per locus (\code{\link[=tree_sets]{tree_sets()}}): use their
 majority-rule consensus, or change between them while the calculation runs
@@ -44,6 +49,12 @@ For the latter, use many trees per locus.}
 
 \item{leave_out}{Repeat the analysis without each of the loci? See above.}
 
+\item{polyploid_prior}{Probability that a polyploid descends from at least one of the other polyploids
+that could be its parents, before the data are seen.}
+
+\item{origin_prior}{Probability that an accession has the same origin as one of the
+other accessions of its species, before the data are seen.}
+
 \item{hybrid_prior}{Probability that a diploid is a hybrid, before the data are seen.}
 
 \item{cores}{Number of processor cores.}
@@ -55,22 +66,26 @@ An object of class \code{parent_probabilities}, a list of tables. All have a
 column \code{polyploid}, and most of them \code{probability}, \code{error} and \code{prior}:
 \itemize{
 \item \code{origin}: one row per polyploid, with the probabilities of \code{auto} and \code{allo},
-the most probable number of parents, and \code{unsampled};
+the most probable number of parents, \code{unsampled}, and \code{from_polyploid}, the probability that
+one of the other polyploids, or a relative of several of them, is a parent;
 \item \code{n_parents}: the probability of every number of different parents;
 \item \code{parents}: the probability that a parental lineage is closest to a species, or to a
 group of species; with \code{sets}, the mean number of chromosome sets from there if
 it is a parent, and \code{split};
 \item \code{groups}: the same for all groups of related diploids (at least one
 parent belongs to the group), and \code{where}, the smallest group for each parent;
-\item \code{scenarios}: combinations of parents, with \code{cumulative} probabilities and the
-possible \code{cross};
-\item \code{polyploid_parents}, \code{hybrids} and \code{leave_out}: see above;
+\item \code{scenarios}: combinations of parents, with the most probable chromosome \code{sets} from
+each of them (in the same order), \code{cumulative} probabilities and the possible \code{cross};
+\item \code{links}: the \emph{direct} parents (\code{type}): a \code{"species"}, an \code{"unsampled"} relative of a group of
+species, another \code{"polyploid"}, or a relative of several \code{"polyploids"}, with the mean number of chromosome \code{sets} from them. If \code{leave_out = TRUE},
+\code{lowest} and \code{highest} are the range without any one of the loci;
+\item \code{polyploid_parents}, \code{taxa}, \code{accessions}, \code{taxon_parents}, \code{hybrids} and \code{leave_out}: see above;
 \item \code{alleles}: for every allele of a polyploid the most probable closest diploids of its
 parental lineage;
-\item \code{tree}: a \code{phylo} that represents the sampled trees: the one with the most
-frequent clades. Node labels are the frequencies of the clades. Every parental
-lineage is a tip, \verb{<name>_1}, \verb{<name>_2}, ...; the attribute \code{genomes} has their
-numbers of genomes;
+\item \code{tree}: a \code{phylo} that represents the sampled trees: among those with the most
+probable parents, the one with the most frequent clades. Node labels are the
+frequencies of the clades. Every parental lineage is a tip, \verb{<name>_1},
+\verb{<name>_2}, ...; the attribute \code{genomes} has their numbers of genomes;
 \item \code{loglik} (one vector per chain), \code{notes}, \code{settings}, and \code{model} (for
 \code{\link[=loci_needed]{loci_needed()}}).
 }
@@ -92,6 +107,10 @@ about each other, and it shows all alternatives with their probabilities.
 
 Before the data are seen, every number of parents is equally probable (from one up
 to the number of genomes), and so are all places of a parental lineage in the tree.
+Two more assumptions can be changed: that a polyploid descends from one
+of the other polyploids that could be its parents has the probability \code{polyploid_prior},
+and that an accession has the same origin as another one of its species has
+the probability \code{origin_prior}.
 The column \code{prior} of the tables shows the probability before the data. A
 probability that is not clearly higher than \code{prior} means that the data say
 nothing about it.
@@ -105,7 +124,8 @@ that contains it with a probability of at least 0.9, and at \code{groups}.
 
 All this is true if the model is true: gene trees without errors, differences
 between them by incomplete lineage sorting only, no selection. Errors in the gene
-trees make the probabilities too extreme.
+trees make the probabilities too extreme. To save time, ways to divide the alleles that are much
+less probable than others are left out; this can change the probabilities by a few hundredths.
 }
 
 \section{How sure is the result?}{
@@ -128,12 +148,18 @@ more data. This takes as many times longer as there are loci.
 \section{Polyploids as parents}{
 
 All polyploids are in the tree together, so nothing has to be decided in advance,
-and every order of events is considered. A polyploid of \emph{lower} ploidy counts as a
+and every order of events is considered. Which polyploids are possible parents depends on
+the ploidy only. A parent with an even ploidy gives half of its chromosomes, or all
+of them in an unreduced gamete: a hexaploid can come from a tetraploid (4x crossed with 2x,
+then doubling), and a triploid from a tetraploid (4x crossed with 2x),
+too. A parent with an odd ploidy has to double its chromosomes (a hexaploid from a triploid).
+Possible parents always have fewer chromosome sets, except in the
+case of odd ploidies. A polyploid counts as a
 parent if each of its parental lineages is the closest relative of a lineage of the
 other one. The table \code{polyploid_parents} gives the probability of this (\code{parent})
 and of sharing at least one lineage (\code{shares_lineage}), for example because both have a
-parent in common. For polyploids with the same or a higher ploidy only the
-latter is given: gene trees cannot tell which of the two is older.
+parent in common. For polyploids that cannot be parents (with the same or a higher ploidy)
+only the latter is given: gene trees cannot tell which of the two is older.
 
 The column \code{cross} of \code{scenarios} says how the ploidy could have come about, e.g.
 \code{"4x crossed with 2x, and doubling or unreduced gametes"} for a hexaploid. It is a
@@ -142,6 +168,33 @@ two subgenomes of a parent is found, because the other one was lost or not
 sequenced, or if the parent is a close relative of the polyploid in the data set,
 the same signal appears. Read "parent" as "this polyploid or a relative with the
 same subgenomes".
+}
+
+\section{Several accessions of a species}{
+
+Accessions of a polyploid species can have different origins, or the species can
+be more complicated than its name suggests. Therefore every accession is a
+polyploid of its own by default, but all are in the same tree and have the same name in
+the column \code{species} of the allele table. The result has three more tables:
+\itemize{
+\item \code{taxa}, one row per species: the probability that all accessions have a common
+origin (\code{one_origin}: each lineage of one accession has its closest relative in the
+others, with no other species in between), and that all have the \code{same_parents}. The
+second without the first means that the same cross happened more than once.
+\item \code{accessions}, the same for every pair. It shows which accessions belong together.
+\item \code{taxon_parents}, a summary for the species: the mean probability of every direct
+parent, the lowest (\code{from}) and the highest (\code{to}) of the accessions, and the
+probability that it is a parent of \code{all} or of \code{any} of them.
+}
+
+If the accessions have a common origin, repeat the analysis with \code{pool_accessions = TRUE}: they become one polyploid with more alleles, which gives a clearer answer.
+If not, keep them apart: the name stands for several origins, or for
+several species. A polyploid species with several accessions counts as a parent of another
+polyploid if one of the accessions does.
+
+Alleles of a diploid species always belong together, because more alleles per species show better how old
+they are. To see whether the accessions of a diploid species differ as parents, give each of them a name of its
+own in the column \code{species}.
 }
 
 \section{Parents that were not sampled or are extinct}{
@@ -163,7 +216,8 @@ alleles of the diploid at several loci.
 
 With \code{hybrids = TRUE}, or with the names of some species, a diploid can have two
 parental lineages, too. Each of its alleles comes from one of them, with a share that
-is estimated. The table \code{hybrids} gives the probability, the most probable
+is estimated. The table \code{hybrids} gives the probability that these two lineages have different closest
+species, the most probable
 parents and the shares. \code{hybrid_prior} is the probability before the data are seen. This
 covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 between species long ago. If a hybrid diploid was itself the parent of a polyploid,

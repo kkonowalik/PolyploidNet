@@ -453,3 +453,27 @@ test_that("print, plot and wrong input", {
   k <- ex$alleles; k$subgenome <- NA; k$subgenome[k$species == "T"][1] <- "A"
   expect_match(infer_parents(ex$trees, k, "O")$notes, "subgenome", all = FALSE)
 })
+
+test_that("a locus without alleles of the outgroup, and a polytomy at the root", {
+  # O and its branch must not matter: all lineages have coalesced before, or do it above the root
+  value <- function(gene, tree, tips, eps) {
+    t <- coal_tree(ape::read.tree(text = gene))
+    s <- phylo_to_coal(ape::read.tree(text = tree), tips)
+    first <- length(tips) - 2L
+    s$tip[s$tip >= first] <- -2L - (s$tip[s$tip >= first] - first)
+    s$genomes <- c(1L, 2L)
+    z <- match(sub("[0-9]+$", "", t$tips), tips) - 1L
+    z[startsWith(t$tips, "P")] <- -1L
+    .Call(C_coal_tree, list(list(t$parent), list(z), 0L, 1, 1), first, s, FALSE, c(eps, -1, 0.05, 8, 1, 0, 8, 3, 1, 2e6))$fit$loglik
+  }
+  tips <- c("O", "A", "B", "C", "P_1", "P_2")
+  set.seed(3)
+  for (g in c("(A1,P1,(B1,P2));", "(A1,A2,(B1,B2),(P1,P2));", "((A1,P1),(B1,P2));")) for (i in 1:8) {
+    s <- ape::rtree(5, tip.label = sample(tips[-1L]), rooted = TRUE, br = stats::rexp)
+    with_o <- sprintf("(%s:%g,O:2);", sub(";", "", ape::write.tree(s)), round(3 * stats::rexp(1), 3))
+    expect_equal(value(g, with_o, tips, 1e-7), value(g, ape::write.tree(s), tips, 0), tolerance = 1e-3)
+  }
+  # nothing is impossible with long branches, although only one lineage is left
+  d <- value("((A1,P1),(B1,P2));", "((((((A:1,P_1:1):1,(B:1,P_2:1):1):4,C:6):4,D:10):4,E:14):4,O:18);", c("O", "A", "B", "C", "D", "E", "P_1", "P_2"), 0.1)
+  expect_gt(d, -2)
+})

@@ -515,7 +515,7 @@ class DataW : public Data {
         int j = 0, sum = 0, part[32];
         for (size_t q = 0; q < g.kids[p].size(); q++) if (n[g.kids[p][q]] >= 0) { if (j == 32) throw std::runtime_error("too many states"); part[j++] = g.kids[p][q]; }
         const int r = c + j;
-        if (r == 0) { n[p] = -1; continue; }       // it has gone up as one lineage
+        if (r == 0) { n[p] = -1; h[p] = 1; continue; }   // it has gone up as one lineage (perhaps the root itself)
         for (int q = 0; q < j; q++) sum += n[part[q]];
         n[p] = sum + r - 1;
         if (r == 1) h[p] = j ? h[part[0]] : 1;

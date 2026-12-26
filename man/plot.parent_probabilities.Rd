@@ -4,19 +4,54 @@
 \alias{plot.parent_probabilities}
 \title{Plot the probabilities of the parents}
 \usage{
-\method{plot}{parent_probabilities}(x, what = c("parents", "tree"), polyploid = NULL, ...)
+\method{plot}{parent_probabilities}(
+  x,
+  what = c("floors", "parents", "network", "tree"),
+  polyploid = NULL,
+  by = c("species", "accession"),
+  min = 0.1,
+  numbers = TRUE,
+  main = NULL,
+  ...
+)
 }
 \arguments{
 \item{x}{A result of \code{\link[=parent_probabilities]{parent_probabilities()}}.}
 
-\item{what}{\code{"parents"}: bars with the probability that a parental lineage is closest to
-a species. Pale bars stand for the ancestor of several species, or a relative
-that was not sampled. \code{"tree"}: the tree that represents the
-sampled trees, with the frequencies of its clades.}
+\item{what}{\itemize{
+\item \code{"floors"}: a flow chart. The diploids are at the top, with their tree, and every
+ploidy has a floor of its own below. Lines connect the polyploids with
+their probable \emph{direct} parents, diploids or other polyploids; their width is the
+probability. Dashed lines come from relatives that were not sampled or are extinct;
+a \verb{?} in the tree shows whose relatives they are.
+\itemize{
+\item \code{"parents"}: bars for every polyploid with the probability that a parental lineage
+is closest to a diploid species. Pale bars stand for the ancestor of several
+species, or a relative that was not sampled. (If a polyploid comes from
+another one, the diploid parents of the latter are shown here, too.)
+\item \code{"network"}: the most probable species tree as a network, in which the
+lineages of every polyploid come together (\code{\link[=mul_to_network]{mul_to_network()}}).
+\item \code{"tree"}: the same tree with every parental lineage as a tip, and the frequencies of
+the clades.
+}
+}}
 
-\item{polyploid}{Name of one polyploid (default: all; only for \code{"parents"}).}
+\item{polyploid}{Name of one polyploid or species (default: all; for \code{"floors"} and
+\code{"parents"}). \code{"floors"} also shows the polyploids that are its parents.}
 
-\item{...}{Passed on to \code{\link[graphics:plot.default]{graphics::plot()}} or \code{\link[ape:plot.phylo]{ape::plot.phylo()}}.}
+\item{by}{For \code{"floors"}, if there are several accessions of a species: one box per
+\code{"species"}, with the mean of the accessions, or one per \code{"accession"}.}
+
+\item{min}{For \code{"floors"}: lines below this probability are left out.}
+
+\item{numbers}{For \code{"floors"}: write the probabilities on the lines? In brackets there is
+the range without any one of the loci (after \code{leave_out = TRUE}) or, for species with several
+accessions, the range of the accessions.}
+
+\item{main}{Title of the chart \code{"floors"}.}
+
+\item{...}{Passed on to \code{\link[graphics:plot.default]{graphics::plot()}} (\code{"parents"}) or \code{\link[ape:plot.phylo]{ape::plot.phylo()}} (\code{"tree"},
+\code{"network"}).}
 }
 \value{
 \code{x}, invisibly.
@@ -30,5 +65,6 @@ ex <- read_matlab_input(
   polyploids = c(T = 4L))
 r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2)
 plot(r)
+plot(r, "parents")
 plot(r, "tree")
 }

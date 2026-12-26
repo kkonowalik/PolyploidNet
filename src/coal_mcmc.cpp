@@ -20,7 +20,9 @@
 // Prior: all trees with the same leaves are equally probable; branch lengths are
 // exponential with mean 1; 1, 2, ... sources are equally probable, and so are all
 // divisions of the genomes among them. A diploid is a hybrid with probability
-// `hybrid`, and its share from the first parent is uniform.
+// `hybrid`, and its share from the first parent is uniform. This can be multiplied by
+// factors for every polyploid (Relations): for its number of different parents, and for
+// being a descendant of another polyploid. R chooses them.
 #include "coal.h"
 #include "mdc.h"
 #include <R_ext/Random.h>
@@ -39,6 +41,7 @@ enum Kind { PLAIN = 0, POLYPLOID = 1, HYBRID = 2 };    // HYBRID: a diploid that
 
 struct Species {
   int kind, genomes, ploidy, per, slot, slots;         // its leaves are slot, slot + 1, ...
+  int taxon;                                           // the same for accessions of one species
 };
 struct Locus {
   std::vector<int> sp, acc;                            // of the alleles
@@ -58,6 +61,201 @@ struct State {
 };
 int any(const std::vector<int> &x) { return x[pick((int)x.size())]; }
 
+// Can a polyploid be a parent of another one? With an even ploidy it gives half of its
+// chromosome sets, and the descendant doubles them if its ploidy is even: 4x -> 6x, 8x, ...,
+// but also 4x -> 3x and 6x -> 5x. Uneven polyploids are (almost) sterile unless their genome
+// is doubled: 3x -> 6x. No two polyploids can be parents of each other.
+inline bool may_descend(int parent, int child) {
+  return parent % 2 ? 2 * parent <= child : child % 2 ? parent < 2 * child : parent < child;
+}
+typedef std::vector<uint64_t> Bits;
+inline int count_bits(uint64_t x) { int n = 0; for (; x; x &= x - 1) n++; return n; }
+
+// A question about the tree: is a group of polyploids (accessions of one species)
+// PARENT: a parent of the polyploid `child`? Every lineage of one of the accessions must
+//   have a lineage of the child next to it, with nothing else in between (other
+//   accessions of the same species do not matter).
+// ORIGIN: of the same origin as `child`, another accession of the species? The same, and
+//   the child must not have any other lineages.
+// ANY: does `child` descend from any polyploid, or from a relative of several of them? Like
+//   PARENT, for all possible parents together.
+struct Relation {
+  int kind, child, taxon;
+  std::vector<int> of;                                 // accessions
+  std::vector<double> no, yes;                         // factors of the prior (logarithms), by the number of lineages
+  std::vector<uint64_t> among, same;                   // leaves that matter; those of the species
+};
+enum { PARENT = 0, ORIGIN = 1, ANY = 2 };
+
+// Relationships in the tree, and the factors of the prior that depend on them
+class Relations {
+ public:
+  std::vector<std::vector<double>> number;             // [species][number of different parents - 1]: factor
+  std::vector<Relation> list;
+  void prepare(const std::vector<int> &owner_, const std::vector<Species> &sp) {
+    owner = owner_;
+    W = (int)(owner.size() + 63) / 64;
+    dip = Bits(W, 0);
+    leaves.assign(sp.size(), Bits(W, 0));
+    for (size_t k = 0; k < owner.size(); k++) {
+      set(leaves[owner[k]], (int)k);
+      if (sp[owner[k]].kind != POLYPLOID) set(dip, (int)k);
+    }
+    twice.clear();
+    for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind == HYBRID) twice.push_back((int)s);
+    for (size_t i = 0; i < list.size(); i++) {
+      Relation &r = list[i];
+      r.among = dip; r.same = Bits(W, 0);
+      for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind == POLYPLOID && (int)s != r.child) {
+        if (r.kind == ANY ? std::find(r.of.begin(), r.of.end(), (int)s) != r.of.end() : sp[s].taxon == r.taxon) add(r.same, leaves[s]);
+        if (r.kind != ORIGIN ? may_descend(sp[s].ploidy, sp[r.child].ploidy) : !may_descend(sp[r.child].ploidy, sp[s].ploidy)) add(r.among, leaves[s]);
+      }
+    }
+  }
+  // Is it true, and how many lineages does the other one have? (the lowest number of the accessions)
+  void answer(const Tree &T, std::vector<int> &whole, std::vector<int> &size) const {
+    std::vector<int> o;
+    std::vector<uint64_t> below;
+    leaves_below(T, o, below);
+    answer(T, o, below, whole, size);
+  }
+  double prior(const Tree &T) const {
+    if (number.empty()) return 0;
+    std::vector<int> n, whole, size;
+    state(T, n, whole, size);
+    double x = 0;
+    for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) x += number[s][n[s] - 1];
+    for (size_t i = 0; i < list.size(); i++) if (!list[i].no.empty()) {
+      const std::vector<double> &t = whole[i] ? list[i].yes : list[i].no;
+      x += t[cell(i, size)];
+    }
+    return x;
+  }
+  // Finds the factors that give the wanted probabilities (`aims`): in a chain without data, the factor
+  // of the present state becomes a little smaller, and all others larger, in steps
+  // that get shorter and shorter (stochastic approximation). The result is the mean of
+  // the second half.
+  std::vector<std::vector<double>> aims;               // [species][number of different parents - 1]
+  std::vector<double> aim;                             // [relation]: probability that it is true, or < 0
+  void learn(const Tree &T, int now, int cycles) {
+    std::vector<int> n, whole, size;
+    state(T, n, whole, size);
+    if (now == 1) {
+      visits.resize(list.size());
+      for (size_t i = 0; i < list.size(); i++) visits[i].assign(list[i].yes.size(), 0);
+      mean.assign(factors().size(), 0.0);
+      added = 0;
+    }
+    const double most = 25;
+    for (size_t s = 0; s < number.size(); s++) for (size_t k = 0; k < number[s].size(); k++) {
+      double &x = number[s][k];
+      x = std::min(most, std::max(-most, x + gain(now) * (aims[s][k] - (n[s] == (int)k + 1))));
+    }
+    for (size_t i = 0; i < list.size(); i++) if (aim[i] >= 0) {
+      const size_t z = cell(i, size);
+      double &x = list[i].yes[z];
+      x = std::min(most, std::max(-most, x + gain(++visits[i][z]) * (aim[i] - whole[i])));
+    }
+    if (2 * now <= cycles) return;
+    const std::vector<double> f = factors();
+    for (size_t i = 0; i < f.size(); i++) mean[i] += f[i];
+    added++;
+  }
+  std::vector<double> learned() const { std::vector<double> x = mean; for (size_t i = 0; i < x.size(); i++) x[i] /= added; return x; }
+
+ private:
+  int W;
+  std::vector<int> owner, twice;                       // species of a leaf; possible hybrids
+  Bits dip;                                            // leaves of diploids
+  std::vector<Bits> leaves;                            // of a species
+  static void set(Bits &x, int k) { x[k / 64] |= (uint64_t)1 << (k % 64); }
+  static void add(Bits &x, const Bits &y) { for (size_t w = 0; w < x.size(); w++) x[w] |= y[w]; }
+  static bool common(const Bits &x, const Bits &y) { for (size_t w = 0; w < x.size(); w++) if (x[w] & y[w]) return true; return false; }
+  void leaves_below(const Tree &T, std::vector<int> &o, std::vector<uint64_t> &below) const {
+    postorder(T, T.root, o);
+    below.assign(T.v.size() * W, 0);
+    for (size_t i = 0; i < o.size(); i++) {
+      uint64_t *b = &below[o[i] * W];
+      const Node &x = T.v[o[i]];
+      if (x.left < 0) b[x.tip / 64] |= (uint64_t)1 << (x.tip % 64);
+      else for (int w = 0; w < W; w++) b[w] = below[x.left * W + w] | below[x.right * W + w];
+    }
+  }
+  // The first group of relatives of leaf v that has leaves of `among`: these leaves. Returns the node.
+  int closest(const Tree &T, const std::vector<uint64_t> &below, int v, const Bits &among, Bits &c) const {
+    c.assign(W, 0);
+    for (int p = T.v[v].parent; p >= 0; p = T.v[p].parent) {
+      for (int w = 0; w < W; w++) c[w] = below[p * W + w] & among[w];
+      if (common(c, c)) return p;
+    }
+    return -1;
+  }
+  std::vector<std::vector<int>> visits;
+  std::vector<double> mean;                            // sum of the factors in the second half
+  int added;
+  static double gain(int n) { return std::min(0.5, 30.0 / n); }
+  size_t cell(size_t i, const std::vector<int> &size) const { return std::min((size_t)size[i], list[i].yes.size()) - 1; }
+  std::vector<double> factors() const {
+    std::vector<double> x;
+    for (size_t s = 0; s < number.size(); s++) x.insert(x.end(), number[s].begin(), number[s].end());
+    for (size_t i = 0; i < list.size(); i++) x.insert(x.end(), list[i].yes.begin(), list[i].yes.end());
+    return x;
+  }
+  // The number of different parents of every polyploid, and the answers for all relations
+  void state(const Tree &T, std::vector<int> &n, std::vector<int> &whole, std::vector<int> &size) const {
+    std::vector<int> o;
+    std::vector<uint64_t> below;
+    leaves_below(T, o, below);
+    std::vector<std::vector<Bits>> parents(leaves.size());
+    for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) {
+      const int s = owner[T.v[o[i]].tip];
+      if (number[s].empty()) continue;
+      Bits d;
+      closest(T, below, o[i], dip, d);
+      for (size_t h = 0; h < twice.size(); h++) if (common(d, leaves[twice[h]])) add(d, leaves[twice[h]]);
+      if (std::find(parents[s].begin(), parents[s].end(), d) == parents[s].end()) parents[s].push_back(d);
+    }
+    n.assign(leaves.size(), 0);
+    for (size_t s = 0; s < n.size(); s++) n[s] = (int)std::min(parents[s].size(), number[s].size());
+    answer(T, o, below, whole, size);
+  }
+  void answer(const Tree &T, const std::vector<int> &o, const std::vector<uint64_t> &below, std::vector<int> &whole, std::vector<int> &size) const {
+    whole.assign(list.size(), 0); size.assign(list.size(), 1);
+    if (list.empty()) return;
+    const uint64_t *all = &below[T.root * W];
+    std::vector<std::vector<int>> at(leaves.size());   // nodes of the lineages of a polyploid
+    for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) at[owner[T.v[o[i]].tip]].push_back(o[i]);
+    Bits c, have;
+    for (size_t i = 0; i < list.size(); i++) {
+      const Relation &r = list[i];
+      const std::vector<int> &mine = at[r.child];
+      int fewest = 0;
+      bool alone = true;
+      if (r.kind == ORIGIN) for (size_t k = 0; k < mine.size() && alone; k++) {
+        closest(T, below, mine[k], r.among, c);
+        for (int w = 0; w < W; w++) if (c[w] & ~r.same[w]) alone = false;
+      }
+      for (size_t a = 0; a < r.of.size(); a++) {
+        const Bits &other = leaves[r.of[a]];
+        int n = 0;
+        for (int w = 0; w < W; w++) n += count_bits(all[w] & other[w]);
+        if (!fewest || n < fewest) fewest = n;
+        if (!alone || whole[i]) continue;
+        have.assign(W, 0);
+        for (size_t k = 0; k < mine.size(); k++) {
+          const int p = closest(T, below, mine[k], other, c);
+          bool only = p >= 0;
+          for (int w = 0; w < W && only; w++) if (below[p * W + w] & r.among[w] & ~r.same[w]) only = false;
+          if (only) add(have, c);
+        }
+        whole[i] = 1;
+        for (int w = 0; w < W; w++) if (have[w] != (all[w] & other[w])) whole[i] = 0;
+      }
+      size[i] = std::max(fewest, 1);
+    }
+  }
+};
+
 class Chain {
  public:
   std::vector<Species> sp;
@@ -68,6 +266,8 @@ class Chain {
   int outgroup;                                        // slot of the species at the root
   bool prior_only;
   double ref_free, ref_focal;
+  Relations relations;
+  double Lb;                                           // its value for the present tree
   Tree T;
   std::vector<std::vector<int>> genomes;               // [species][source]
   std::vector<std::vector<double>> share;
@@ -82,10 +282,10 @@ class Chain {
   std::vector<double> each;                            // log-likelihoods of the loci with all alleles assigned
   std::vector<int> half[2];                            // loci with fewer and with more alleles
   double total() const { double x = 0; for (size_t l = 0; l < each.size(); l++) x += each[l]; return x; }
-  double waits;                                        // how often a species was left out
+  double waits, tries;                                 // how often a species was left out, of all attempts
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
 
-  Chain() : longest(8), hybrid(0.1), outgroup(0), prior_only(false), ref_free(-1), ref_focal(-1), f(-1), block(5), some_fixed(false), Lq(0), Ls(0), waits(0) {}
+  Chain() : longest(8), hybrid(0.1), outgroup(0), prior_only(false), ref_free(-1), ref_focal(-1), Lb(0), f(-1), block(5), some_fixed(false), Lq(0), Ls(0), waits(0), tries(0) {}
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -174,11 +374,12 @@ class Chain {
     // Two steps (delayed acceptance): loci with many states are only
     // calculated if the others agree.
     double q = 0, s = 0;
+    const double b = relations.prior(N.T);
     if (!possible([&] { q = focal_value(N, quick); })) return false;
-    if (!(std::log(u01()) < q - Lq + logq)) return false;
+    if (!(std::log(u01()) < q - Lq + logq + b - Lb)) return false;
     if (!possible([&] { s = focal_value(N, slow); })) return false;
     if (!slow.empty() && !(std::log(u01()) < s - Ls)) return false;
-    S = N; Lq = q; Ls = s;
+    S = N; Lq = q; Ls = s; Lb = b;
     m.second++;
     return true;
   }
@@ -300,6 +501,7 @@ class Chain {
       std::vector<double> value1(loci.size());
       const Tree X = focal_tree(S);
       // (if the sum has too many states, this species has to wait for a better tree)
+      tries++;
       if (!possible([&] { for (size_t l = 0; l < loci.size(); l++) { part[l]->share = S.share; value1[l] = value(*part[l], X, capacity(S)); } })) { waits++; return; }
       split_loci();
       Lq = Ls = 0;
@@ -376,14 +578,15 @@ class Chain {
     m.first++;
     renumber(N);
     std::vector<double> l[2];
-    double d = logq;
+    const double b = steps ? relations.prior(N) : Lb;           // (without `steps`, only a length changed)
+    double d = logq + b - Lb;
     for (int k = 0; k < 2; k++) {
       if (!possible([&] { l[k] = free_value(N, half[k]); })) return;
       for (size_t i = 0; i < half[k].size(); i++) d += l[k][i] - each[half[k][i]];
       if (steps || k == 1) { if (!(std::log(u01()) < d)) return; d = 0; }
     }
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < half[k].size(); i++) each[half[k][i]] = l[k][i];
-    T = N; m.second++;
+    T = N; Lb = b; m.second++;
   }
   void length() {
     Tree N = T;
@@ -449,6 +652,7 @@ class Chain {
     for (int k = 0; k < 2; k++) { const std::vector<double> x = free_value(T, half[k]); for (size_t i = 0; i < x.size(); i++) each[half[k][i]] = x[i]; }
   }
   void free(int n) {
+    tries++;
     if (!possible([&] { ready(); })) { waits++; each.assign(loci.size(), NA_REAL); return; }
     for (int i = 0; i < n; i++) {
       if (i % 16 == 0) check_interrupt();
@@ -461,6 +665,7 @@ class Chain {
     std::vector<int> o;
     for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind != PLAIN) o.push_back((int)s);
     for (size_t i = o.size(); i > 1; i--) std::swap(o[i - 1], o[pick((int)i)]);
+    Lb = relations.prior(T);
     for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); free(free_moves); }
   }
   // Another start: the sources of the polyploids at random places
@@ -480,6 +685,7 @@ struct Lines {
   std::vector<int> sample, species, source;
   std::vector<double> amount, own, other;              // genomes or share; length of the branches to the closest species
   std::vector<std::string> diploids, parents, any;     // the closest leaves (slots) of different kinds
+  std::vector<int> whole, size;                        // [sample][relation]
 };
 std::string join(const std::vector<int> &x) { std::string s; for (size_t i = 0; i < x.size(); i++) s += (i ? "+" : "") + std::to_string(x[i]); return s; }
 
@@ -500,7 +706,7 @@ void describe(const Chain &C, int number, Lines &out) {
     if (C.sp[s].kind == PLAIN) continue;
     out.sample.push_back(number); out.species.push_back(s); out.source.push_back(k);
     out.amount.push_back(C.sp[s].kind == POLYPLOID ? C.genomes[s][k] : C.share[s][k]);
-    for (int what = 0; what < 3; what++) {              // diploids; also polyploids of lower ploidy; all others
+    for (int what = 0; what < 3; what++) {              // diploids; also polyploids that can be parents; all other species
       std::vector<int> c;
       int p = (int)v;
       while (c.empty() && T.v[p].parent >= 0) {
@@ -509,7 +715,7 @@ void describe(const Chain &C, int number, Lines &out) {
           const int t = C.owner[below[p][i]];
           if (t == s) continue;
           const bool dip = C.sp[t].kind != POLYPLOID;
-          if (dip || what == 2 || (what == 1 && C.sp[t].ploidy < C.sp[s].ploidy)) c.push_back(below[p][i]);
+          if (dip || (what == 2 && C.sp[t].taxon != C.sp[s].taxon) || (what == 1 && may_descend(C.sp[t].ploidy, C.sp[s].ploidy))) c.push_back(below[p][i]);
         }
       }
       std::sort(c.begin(), c.end());
@@ -530,6 +736,9 @@ void describe(const Chain &C, int number, Lines &out) {
       } else (what == 1 ? out.parents : out.any).push_back(join(c));
     }
   }
+  std::vector<int> whole, size;
+  C.relations.answer(T, whole, size);
+  out.whole.insert(out.whole.end(), whole.begin(), whole.end()); out.size.insert(out.size.end(), size.begin(), size.end());
 }
 void newick(const Tree &T, int v, std::string &s) {
   const Node &x = T.v[v];
@@ -563,6 +772,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     Species x;
     x.kind = INTEGER(VECTOR_ELT(species, 0))[s]; x.genomes = INTEGER(VECTOR_ELT(species, 1))[s];
     x.ploidy = INTEGER(VECTOR_ELT(species, 2))[s]; x.per = INTEGER(VECTOR_ELT(species, 3))[s];
+    x.taxon = Rf_length(species) > 4 ? INTEGER(VECTOR_ELT(species, 4))[s] : s;
     x.slot = (int)C.owner.size(); x.slots = x.kind == POLYPLOID ? x.genomes : x.kind == HYBRID ? 2 : 1;
     if (x.slots < 1) throw std::runtime_error("a species without genomes");
     C.owner.insert(C.owner.end(), x.slots, s);
@@ -574,6 +784,45 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
   }
   if (C.outgroup < 0 || C.outgroup >= S || C.sp[C.outgroup].kind != PLAIN) throw std::runtime_error("the outgroup must be a diploid species");
   C.outgroup = C.sp[C.outgroup].slot;
+  if (Rf_length(species) > 5) {                                  // relations
+    SEXP r = VECTOR_ELT(species, 5), of = VECTOR_ELT(r, 2);
+    for (int i = 0; i < Rf_length(of); i++) {
+      Relation x;
+      x.kind = INTEGER(VECTOR_ELT(r, 0))[i]; x.child = INTEGER(VECTOR_ELT(r, 1))[i];
+      SEXP y = VECTOR_ELT(of, i);
+      x.of.assign(INTEGER(y), INTEGER(y) + Rf_length(y));
+      bool good = x.child >= 0 && x.child < S && C.sp[x.child].kind == POLYPLOID && !x.of.empty();
+      for (size_t k = 0; k < x.of.size(); k++) if (x.of[k] < 0 || x.of[k] >= S || x.of[k] == x.child || C.sp[x.of[k]].kind != POLYPLOID) good = false;
+      if (!good) throw std::runtime_error("a wrong relation between polyploids");
+      x.taxon = C.sp[x.of[0]].taxon;
+      C.relations.list.push_back(x);
+    }
+  }
+  if (Rf_length(species) > 6 && Rf_length(VECTOR_ELT(species, 6)) >= 2) {   // factors of the prior
+    SEXP number = VECTOR_ELT(VECTOR_ELT(species, 6), 0), tab = VECTOR_ELT(VECTOR_ELT(species, 6), 1);
+    if (Rf_length(number) != S || (size_t)Rf_length(tab) != C.relations.list.size()) throw std::runtime_error("wrong factors of the prior");
+    for (int s = 0; s < S; s++) {
+      SEXP x = VECTOR_ELT(number, s);
+      if ((Rf_length(x) > 0) != (C.sp[s].kind == POLYPLOID)) throw std::runtime_error("wrong factors of the prior");
+      C.relations.number.push_back(std::vector<double>(REAL(x), REAL(x) + Rf_length(x)));
+    }
+    if (Rf_length(VECTOR_ELT(species, 6)) == 4) {                          // the wanted probabilities: find the factors
+      SEXP a = VECTOR_ELT(VECTOR_ELT(species, 6), 2), b = VECTOR_ELT(VECTOR_ELT(species, 6), 3);
+      if (!C.prior_only || Rf_length(a) != S || Rf_length(b) != Rf_length(tab)) throw std::runtime_error("wrong factors of the prior");
+      for (int s = 0; s < S; s++) {
+        SEXP x = VECTOR_ELT(a, s);
+        if (Rf_length(x) != (int)C.relations.number[s].size()) throw std::runtime_error("wrong factors of the prior");
+        C.relations.aims.push_back(std::vector<double>(REAL(x), REAL(x) + Rf_length(x)));
+      }
+      C.relations.aim.assign(REAL(b), REAL(b) + Rf_length(b));
+    }
+    for (int i = 0; i < Rf_length(tab); i++) {
+      const int n = Rf_length(VECTOR_ELT(tab, i)) / 2;                       // (0: no factors)
+      const double *x = REAL(VECTOR_ELT(tab, i));
+      C.relations.list[i].no.assign(x, x + n); C.relations.list[i].yes.assign(x + n, x + 2 * n);
+    }
+  }
+  C.relations.prepare(C.owner, C.sp);
   for (int l = 0; l < nl; l++) {
     SEXP x = VECTOR_ELT(loci, l), tr = VECTOR_ELT(x, 2);
     Locus L;
@@ -620,7 +869,13 @@ extern "C" {
 
 // loci: list(species, accession of the alleles; gene trees as list(parent of
 //   every node, allele of every leaf); weights of the gene trees)
-// species: list(kind, genomes, ploidy, sequences per genome)
+// species: list(kind, genomes, ploidy, sequences per genome, taxon, relations, factors); the
+//   last three can be missing. relations: list(kind, child, list of other polyploids).
+//   factors of the prior, as logarithms: NULL or list(for every species the values for 1, 2, ...
+//   different parents; for every relation numeric() or a matrix with a row for each
+//   number of lineages of the other polyploid and the columns "no" and "yes"). With two more
+//   elements, the probabilities that are wanted (for every species a vector; for every
+//   relation a number, or -1), the chain improves these factors and returns them.
 // start: list(left, right, tip, length) in postorder, one leaf per species
 // control: outgroup, eps, max_states, longest, hybrid, prior_only, cycles, every,
 //   focal moves, free moves, shake, block
@@ -628,9 +883,9 @@ extern "C" {
 // log-likelihoods.
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
   static const char *const nm[] = {"sample", "species", "source", "amount", "own", "other", "diploids", "parents", "any",
-                                   "tree", "backbone", "loglik", "move", "proposed", "accepted", "origin"};
+                                   "tree", "backbone", "loglik", "move", "proposed", "accepted", "origin", "whole", "size", "factors"};
   char errmsg[256] = "";
-  SEXP ans = PROTECT(Rf_allocVector(VECSXP, 16));
+  SEXP ans = PROTECT(Rf_allocVector(VECSXP, 19));
   GetRNGstate();
   try {
     Chain C;
@@ -644,6 +899,8 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
     std::vector<int> origin;                                      // source of every allele, except for plain diploids
     for (int i = 1; i <= cycles; i++) {
       C.cycle(focal, loose);
+      if (i == cycles / 4) C.waits = C.tries = 0;                 // (the first trees are often bad)
+      if (!C.relations.aims.empty()) C.relations.learn(C.T, i, cycles);
       if (i % every) continue;
       describe(C, i / every, out);
       std::string s;
@@ -656,12 +913,14 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
     for (std::map<std::string, std::pair<double, double>>::const_iterator m = C.moves.begin(); m != C.moves.end(); ++m) {
       what.push_back(m->first); tried.push_back(m->second.first); taken.push_back(m->second.second);
     }
-    what.push_back("left out"); tried.push_back((double)cycles); taken.push_back(C.waits);
+    what.push_back("left out"); tried.push_back(C.tries); taken.push_back(C.waits);
     SET_VECTOR_ELT(ans, 0, integers(out.sample)); SET_VECTOR_ELT(ans, 1, integers(out.species)); SET_VECTOR_ELT(ans, 2, integers(out.source));
     SET_VECTOR_ELT(ans, 3, numbers(out.amount)); SET_VECTOR_ELT(ans, 4, numbers(out.own)); SET_VECTOR_ELT(ans, 5, numbers(out.other));
     SET_VECTOR_ELT(ans, 6, text(out.diploids)); SET_VECTOR_ELT(ans, 7, text(out.parents)); SET_VECTOR_ELT(ans, 8, text(out.any));
     SET_VECTOR_ELT(ans, 9, text(trees)); SET_VECTOR_ELT(ans, 10, text(back)); SET_VECTOR_ELT(ans, 11, numbers(lik));
     SET_VECTOR_ELT(ans, 12, text(what)); SET_VECTOR_ELT(ans, 13, numbers(tried)); SET_VECTOR_ELT(ans, 14, numbers(taken)); SET_VECTOR_ELT(ans, 15, integers(origin));
+    SET_VECTOR_ELT(ans, 16, integers(out.whole)); SET_VECTOR_ELT(ans, 17, integers(out.size));
+    if (!C.relations.aims.empty()) SET_VECTOR_ELT(ans, 18, numbers(C.relations.learned()));
     named(ans, nm);
   } catch (std::exception &e) { std::snprintf(errmsg, sizeof(errmsg), "%s", e.what()); }
   PutRNGstate();

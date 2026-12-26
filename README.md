@@ -17,7 +17,8 @@ support values, and polyploids that are parents of other polyploids.
 `infer_parents()` goes a step further. It calculates how probable the gene trees
 are with one, two, three or more parents, and so tells auto- from allopolyploids,
 finds the parents and how many chromosome sets each of them contributed, and says
-how sure all this is.
+how sure all this is. `parent_probabilities()` gives the probability of *every* possible
+parent, also of other polyploids, and of parents that were not sampled.
 
 ## Installation
 
@@ -58,6 +59,10 @@ ex <- read_matlab_input(
 who <- infer_parents(ex$trees, ex$alleles, outgroup = "O")
 who                       # auto or allo? which parents? with support
 plot(who)
+
+p <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O")
+p                         # how probable is every possible parent?
+plot(p)
 
 res <- assign_homoeologs(ex$trees, ex$alleles, outgroup = "O")
 res                       # alleles of each subgenome, origin, MUL tree
@@ -156,11 +161,36 @@ the replicates of `homoeolog_support()`. For high polyploids:
   their relatives matters much more than the ploidy: see
   [`docs/validation.md`](docs/validation.md).
 
+## How probable is every possible parent?
+
+`parent_probabilities()` builds one species tree with all diploids and all
+polyploids and visits thousands of versions of it, each as often as it is
+probable. It answers:
+
+- **Auto- or allopolyploid?** With a probability instead of "not decided".
+- **Which parents?** Every diploid and every polyploid of lower ploidy is a
+  candidate. If the data cannot tell related species apart, look at the probability of
+  the group.
+- **Which combination?** For example, was an octoploid 4x + 4x, 6x + 2x, or a doubled
+  4x? All of them are compared, and no order of events has to be assumed. Uneven
+  ploidies (3x, 5x) work too.
+- **Is a parent missing?** A parent that was not sampled or is extinct is recognised if
+  its lineage branched off before several of the sampled species separated.
+- **Are there hybrids among the diploids?** With `hybrids = TRUE`.
+- **How sure is this?** Besides the probability there are the error of the
+  calculation and, with `leave_out = TRUE`, the range of the probability when one locus at a
+  time is left out.
+- **Would more loci help?** `loci_needed()` simulates data like yours with more loci.
+
+@@RESULTS@@
+
 ## Polyploids as parents of polyploids
 
 A tetraploid can double to an octoploid, or cross with an octoploid to give a
 12x. The new polyploid then has the whole set of subgenomes of its polyploid
-parent. Analyse all of them together with `method = "search"`:
+parent. `parent_probabilities()` says how probable this is. For high ploidies, or to
+get the subgenomes themselves, analyse all polyploids together with
+`method = "search"`:
 
 ```r
 res <- assign_homoeologs(trees, tab, outgroup = "Species1", method = "search")

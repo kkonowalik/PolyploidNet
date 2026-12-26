@@ -212,7 +212,7 @@ test_that("a diploid hybrid is found, and others are not taken for one", {
 })
 
 test_that("the way from the ploidies of the parents to the polyploid", {
-  d <- list(names = c("A", "B", "Q", "R", "S"), ploidy = c(2L, 2L, 4L, 4L, 6L))
+  d <- list(names = c("A", "B", "Q", "R", "S"), ploidy = c(2L, 2L, 4L, 4L, 6L), taxa = c("A", "B", "Q", "R", "S"), taxon = 1:5)
   f <- function(parts, ploidy) cross_text(parts, ploidy, d)
   expect_equal(f(c("Q", "R"), 4L), "4x crossed with 4x")
   expect_equal(f(c("Q", "R"), 8L), "4x crossed with 4x, and doubling or unreduced gametes")
@@ -237,6 +237,12 @@ test_that("several outgroups, several trees per locus and leaving out loci", {
   }
   l <- r$leave_out
   expect_true(all(l$lowest <= l$highest))
+  expect_true(all(l$lowest <= l$probability + 0.5))
+  expect_true(all(r$links$lowest <= r$links$highest))
+  # a group is not less probable than a species that belongs to it
+  a <- l[l$result == "a parent near A", ]
+  g <- l[grepl("^a parent near A \\+", l$result), ]
+  if (nrow(a) && nrow(g)) expect_true(all(g$lowest >= a$lowest))
   expect_true(all(l$without %in% names(x$trees)))
 })
 
@@ -252,4 +258,193 @@ test_that("wrong settings are explained", {
   expect_error(f(leave_out = NA), "TRUE or FALSE")
   expect_error(f(sequences = 3), "1, 2 or NULL")
   expect_error(loci_needed(1), "parent_probabilities")
+})
+
+# The same questions as in class Relations of coal_mcmc.cpp, answered in R from the text of a tree
+relation_in_tree <- function(tree, d, r) {
+  t <- ape::read.tree(text = tree)
+  n <- length(t$tip.label)
+  owner <- d$owner[as.integer(t$tip.label) + 1L]
+  below <- lapply(seq_len(n + t$Nnode), function(v) if (v <= n) v else ape::prop.part(t)[[v - n]])
+  climb <- function(v, wanted) {
+    repeat {
+      v <- t$edge[match(v, t$edge[, 2L]), 1L]
+      if (is.na(v) || any(below[[v]] %in% wanted)) return(if (is.na(v)) integer() else below[[v]])
+    }
+  }
+  child <- r$child
+  other <- setdiff(which(d$kind == 1L), child)
+  can <- function(a, b) may_descend(d$ploidy[a], d$ploidy[b])
+  down <- r$what %in% c("parent", "any")
+  matters <- if (down) other[can(other, child)] else other[!can(child, other)]
+  same <- which(owner %in% if (r$what == "any") r$of[[1L]] else other[d$taxon[other] == r$taxon])
+  among <- which(owner %in% c(which(d$kind != 1L), matters))
+  mine <- which(owner == child)
+  alone <- down || all(vapply(mine, function(v) all(intersect(climb(v, among), among) %in% same), TRUE))
+  whole <- vapply(r$of[[1L]], function(q) {
+    q <- which(owner == q)
+    have <- lapply(mine, function(v) { x <- climb(v, q); if (all(intersect(x, among) %in% same)) intersect(x, q) })
+    setequal(unlist(have), q)
+  }, TRUE)
+  c(alone && any(whole), min(vapply(r$of[[1L]], function(q) sum(owner == q), 1L)))
+}
+accession_data <- function(newick, loci) {
+  x <- probability_data(newick, c(Ta = 4L, Tb = 4L, Tc = 4L, X = 6L, Y = 3L), loci)
+  x$alleles$species <- sub("^T.$", "T", x$alleles$species)
+  x
+}
+
+test_that("which polyploids can be parents of others", {
+  expect_equal(may_descend(c(3L, 4L, 5L, 6L, 8L), 6L), c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_equal(may_descend(c(3L, 4L, 5L, 6L, 8L), 5L), c(FALSE, TRUE, FALSE, TRUE, TRUE))
+  expect_equal(may_descend(4L, c(3L, 4L, 5L, 6L)), c(TRUE, FALSE, TRUE, TRUE))
+  # never in both directions
+  p <- 3:22
+  m <- outer(p, p, may_descend)
+  expect_false(any(m & t(m)))
+})
+
+test_that("relations between polyploids, and the prior for them", {
+  set.seed(15)
+  x <- accession_data("(((A:1,(Ta:.5,(Tb:.3,Tc:.3):.2):.5):1,(B:1,(X:.5,Y:.5):.5):1):2,O:4);", 2)
+  o <- run_options(list(pool_accessions = FALSE, cores = 1L))
+  d <- joint_data(coal_prepare(x$trees, x$alleles, "O", o, "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
+  expect_equal(d$taxa[d$taxon], c("O", "A", "B", "T", "T", "T", "X", "Y")[match(d$names, c("O", "A", "B", "Ta", "Tb", "Tc", "X", "Y"))])
+  r <- d$relations
+  # T (4x) can be a parent of X (6x) and Y (3x), and Y of X
+  p <- r[r$what == "parent", ]
+  expect_setequal(paste(d$taxa[p$taxon], d$names[p$child]), c("T X", "Y X", "T Y"))
+  expect_equal(d$names[r$child[r$what == "any"]], "X")
+  expect_equal(sum(r$what == "origin"), 2L)
+  con <- joint_control(d, 100)
+  s <- joint_samples(list(joint_prior(d, con, 1500)), 0)
+  now <- lapply(seq_len(s$n), function(i) vapply(seq_len(nrow(r)), function(k) relation_in_tree(s$tree[i], d, r[k, ]), numeric(2)))
+  whole <- do.call(rbind, lapply(now, function(m) m[1L, ]))
+  expect_equal(whole, s$whole * 1)
+  expect_equal(do.call(rbind, lapply(now, function(m) m[2L, ])), s$size * 1)
+  expect_true(all(colSums(whole) > 0 & colSums(whole) < s$n))
+  # after tuning, the prior is what was asked for
+  d$belief <- joint_belief(d, con, 0.5, 0.4)
+  s <- joint_samples(list(joint_prior(d, con, 40000)), 0.02)
+  for (j in which(d$kind == 1L)) {
+    expect_true(all(abs(tabulate(different_parents(s, j), d$genomes[j]) / s$n - 1 / d$genomes[j]) < 0.07))
+  }
+  share <- function(what, child) unname(colMeans(s$whole[, r$what == what & d$names[r$child] == child, drop = FALSE]))
+  expect_true(abs(share("any", "X") - 0.5) < 0.07)        # T, Y or a relative of both
+  expect_true(all(abs(share("parent", "X") - (1 - 0.5^(1 / 3))) < 0.07))
+  expect_true(abs(share("parent", "Y") - 0.5) < 0.07)     # only T
+  expect_true(all(abs(colMeans(s$whole[, r$what == "origin"]) - 0.4) < 0.08))
+})
+
+test_that("accessions of a species with one and with two origins", {
+  f <- function(newick) {
+    set.seed(16)
+    x <- accession_data(newick, 10)
+    parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+  }
+  r <- f("((((A:.8,((Ta_1:.2,Tb_1:.2):.2,X_1:.4):.4):1.2,B:2):1,((C:.8,((Ta_2:.2,Tb_2:.2):.2,X_2:.4):.4):1.2,(D:.5,X_3:.5):1.5):1):1,O:5);")
+  expect_equal(r$taxa$taxon, c("T", "X"))
+  expect_gt(r$taxa$one_origin[1L], 0.8)
+  expect_true(is.na(r$taxa$one_origin[2L]))
+  l <- r$links[r$links$polyploid == "X", ]
+  expect_equal(l$parent[1:2][order(l$parent[1:2])], c("D", "T"))
+  expect_setequal(r$taxon_parents$parent[r$taxon_parents$taxon == "T" & r$taxon_parents$all > 0.5], c("A", "C"))
+  expect_match(paste(capture.output(print(r)), collapse = "\n"), "T (4x, 2 accessions): common origin", fixed = TRUE)
+  r2 <- f("((((A:.5,Ta_1:.5):1.5,(B:.5,Tc_1:.5):1.5):1,((C:.5,Ta_2:.5):1.5,(D:.5,Tc_2:.5):1.5):1):1,O:5);")
+  expect_lt(r2$taxa$one_origin, 0.1)
+  expect_lt(r2$taxa$same_parents, 0.1)
+  t <- r2$taxon_parents
+  expect_setequal(t$parent[t$any > 0.8], c("A", "B", "C", "D"))
+  expect_true(all(t$from[1:4] < 0.2 & t$to[1:4] > 0.8))
+
+  # the chart
+  for (by in c("species", "accession")) {
+    y <- layout_floors(r, by)
+    expect_equal(y$ploidies, c(4L, 6L))
+    n <- y$nodes[order(y$nodes$floor, y$nodes$x), ]
+    apart <- diff(n$x) >= (n$width[-1L] + n$width[-nrow(n)]) / 2 - 1e-6
+    expect_true(all(apart[diff(n$floor) == 0]))
+    expect_equal(anyDuplicated(y$tree$x[seq_len(y$tree$n)]), 0L)
+    expect_true(all(is.finite(c(y$links$x0, y$links$x1))))
+    skip_floor <- y$links$floor1 - y$links$floor0 == 2L
+    expect_equal(vapply(y$links$via, function(v) sum(!is.na(v)), 1L), as.integer(skip_floor))
+  }
+  expect_equal(nrow(layout_floors(r, "species", polyploid = "X")$nodes), 2L)
+  expect_equal(nrow(layout_floors(r, "species", polyploid = "T")$nodes), 1L)
+  f <- tempfile(fileext = ".pdf")
+  grDevices::pdf(f)
+  expect_invisible(plot(r))
+  expect_invisible(plot(r2, by = "accession", numbers = FALSE, main = "Two origins"))
+  expect_invisible(plot(r, "network"))
+  expect_error(plot(r, polyploid = "Ta"), "must be one of: T, X")
+  expect_error(plot(r, min = 2), "between 0 and 1")
+  grDevices::dev.off()
+  unlink(f)
+})
+
+test_that("a triploid from a tetraploid and a diploid", {
+  set.seed(17)
+  x <- probability_data("((((A:.6,(Q_1:.3,P_1:.3):.3):1.4,B:2):1,((C:.6,(Q_2:.3,P_2:.3):.3):1.4,(D:.4,P_3:.4):1.6):1):1,O:5);", c(Q = 4L, P = 3L), 12)
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+  s <- r$scenarios[r$scenarios$polyploid == "P", ]
+  expect_equal(s$parents[1L], "D x Q")
+  expect_equal(s$cross[1L], "4x crossed with 2x")
+  l <- r$links[r$links$polyploid == "P", ]
+  expect_equal(l$sets[match(c("D", "Q"), l$parent)], c(1, 2), tolerance = 0.2)
+  # the parent has the higher ploidy: its floor is below, and the line goes up
+  f <- tempfile(fileext = ".pdf")
+  grDevices::pdf(f)
+  expect_invisible(plot(r))
+  grDevices::dev.off()
+  unlink(f)
+})
+
+test_that("two related tetraploids, and hexaploids that come from their relative", {
+  set.seed(18)
+  x <- probability_data("((((A:.8,((Q_1:.2,R_1:.2):.3,P_1:.5):.3):1.2,B:2):1,((C:.8,((Q_2:.2,R_2:.2):.3,P_2:.5):.3):1.2,(D:.4,P_3:.4):1.6):1):1,O:5);",
+                        c(Q = 4L, R = 4L, P = 6L), 12)
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+  expect_gt(r$origin$from_polyploid[r$origin$polyploid == "P"], 0.8)
+  expect_equal(r$origin$from_polyploid[r$origin$polyploid == "Q"], 0)
+  l <- r$links[r$links$polyploid == "P", ]
+  expect_true(all(c("Q + R", "D") %in% l$parent))
+  expect_equal(l$type[l$parent == "Q + R"], "polyploids")
+  expect_equal(r$groups_of[["Q + R"]], c("Q", "R"))
+  s <- r$scenarios[r$scenarios$polyploid == "P", ]
+  expect_match(s$cross[s$parents == "D x (Q + R)"], "4x crossed with 2x")
+  f <- tempfile(fileext = ".pdf")
+  grDevices::pdf(f)
+  expect_invisible(plot(r))
+  grDevices::dev.off()
+  unlink(f)
+})
+
+test_that("few diploids, names, and the tree that is shown", {
+  expect_equal(possible_parents(list(kind = c(0L, 0L, 0L, 1L))), 3L)        # O and two others
+  expect_equal(possible_parents(list(kind = c(0L, 0L, 2L, 1L))), 5L)
+  set.seed(19)
+  x <- probability_data("(((A:1,P_1:1):1,(B:1,P_2:1):1):2,O:4);", c(P = 8L), 5)
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 60, chains = 2)
+  expect_equal(r$n_parents$prior[4L], 0)
+  expect_true(all(abs(r$n_parents$prior[1:3] - 1 / 3) < 0.1))
+  one <- x$alleles[x$alleles$species != "B", ]
+  trees <- structure(lapply(x$trees, function(t) ape::keep.tip(t, intersect(t$tip.label, one$allele))), class = "multiPhylo")
+  expect_error(parent_probabilities(trees, one, outgroup = "O", cycles = 20), "At least two diploid species")
+  x$alleles$species[x$alleles$species == "B"] <- x$alleles$accession[x$alleles$accession == "B"] <- "A_1"
+  expect_error(parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 20, hybrids = "A"), "rename it")
+  # the tree has the most probable parents
+  ex <- example_data()
+  for (seed in 1:3) {
+    r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2, seed = seed)
+    t <- ape::drop.tip(r$tree, setdiff(r$tree$tip.label, c("A", "B", "T_1", "T_2")))
+    expect_true(ape::is.monophyletic(t, c("A", "T_1")) != ape::is.monophyletic(t, c("A", "T_2")))
+    expect_true(ape::is.monophyletic(t, c("B", "T_1")) != ape::is.monophyletic(t, c("B", "T_2")))
+  }
+})
+
+test_that("changes that are left out are reported", {
+  f <- function(tried, not) list(move = c("jump", "left out"), proposed = c(50, tried), accepted = c(10, not), loglik = c(-1, -2))
+  expect_null(skipped_note(list(f(100, 1), f(100, 0))))
+  expect_match(skipped_note(list(f(100, 1), f(100, 30))), "^30% of the changes")
+  expect_error(skipped_note(list(f(100, 1), f(100, 95))), "too large")
 })

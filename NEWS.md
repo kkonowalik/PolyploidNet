@@ -1,3 +1,23 @@
+# PolyploidNet 0.6.0
+
+## How probable is every possible parent?
+
+* **`parent_probabilities()`** puts all diploids and all polyploids into one species
+  tree and visits thousands of possible trees, each as often as it is probable. It
+  gives the probability that a polyploid is an allopolyploid, of every possible
+  parent and combination of parents, and of groups of related species, if the data
+  cannot tell which of them it was.
+* **Polyploids as parents** are part of the same analysis: 4x + 2x, 4x + 4x or
+  6x + 2x for an octoploid, uneven ploidies, and so on. No order has to be assumed.
+* **Parents that were not sampled or are extinct** are recognised if their lineage
+  branched off before several of the sampled species separated.
+* **Diploids that are hybrids** can be included with `hybrids = TRUE`.
+* The confidence is shown separately: `error` (did the calculation run long enough?)
+  and, with `leave_out = TRUE`, the lowest and highest probability without one of
+  the loci.
+* **`loci_needed()`** estimates how many loci would give a clear answer.
+* `infer_parents()` gives the same results as before and is up to twice as fast.
+
 # PolyploidNet 0.5.0
 
 ## Auto- or allopolyploid, and how many parents?

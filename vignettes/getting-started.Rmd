@@ -105,6 +105,50 @@ plot(who)                      # one colour per parent
 With `bootstrap = 100` the number of parents is tested with simulated data, too.
 This takes 100 times as long.
 
+### How probable is every possible parent?
+
+`infer_parents()` shows the best answer. `parent_probabilities()` shows all of them,
+each with its probability. It builds one species tree with all diploids and all
+polyploids, changes it thousands of times, and counts how often each possible parent
+occurs. Probable trees are visited more often, so the counts are probabilities:
+
+```{r probabilities}
+p <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 200,
+                          chains = 2, seed = 1)
+p
+```
+
+```{r probabilities-plot, fig.width = 7, fig.height = 4}
+plot(p)                        # what = "tree" shows the species tree
+```
+
+* **Probability** says which answer is the more likely one, given the gene trees.
+  `p$parents` has every candidate. If two related species share the
+  probability, `p$groups` shows how probable it is that the parent was one of
+  them.
+* **`scenarios`** are whole combinations of parents. All rows up to a `cumulative`
+  probability of 0.95 should be taken seriously.
+* **`error`** says whether the calculation ran long enough. If it is
+  above 0.05, use more `cycles`.
+* **Does one gene decide everything?** With `leave_out = TRUE` the analysis is
+  repeated without each of the loci. The columns `lowest` and `highest` then show
+  how far the probability moves.
+* **"their ancestor, or a relative that was not sampled"**: the parental lineage
+  branched off before these species separated. The parent may be extinct, or missing
+  in your data.
+
+How many loci would make the answer clear? `loci_needed(p)` simulates data like
+yours with 2, 5, 10, ... loci:
+
+```{r loci-needed, eval = FALSE}
+loci_needed(p)
+```
+
+If a diploid species could be a hybrid itself, add `hybrids = TRUE`. It then can have
+two parental lineages, too.
+
+### A quick check
+
 `compare_subgenomes()` is an older and simpler check. It counts how many extra
 lineages another subgenome saves, and how many it could save by chance:
 
@@ -251,6 +295,23 @@ homoeolog_support(trees, tab, outgroup = "O", reference = both,
 ```
 
 Use `method = "search"`, which assigns the alleles of all polyploids together.
+
+`parent_probabilities()` always has all polyploids in the same tree, and compares all
+possible histories: here `X` could also come from `A`, `B` and `C` directly, or
+from `T` alone.
+
+```{r parents-probabilities}
+px <- parent_probabilities(trees, tab, outgroup = "O", cycles = 100,
+                           chains = 2, seed = 1)
+px$polyploid_parents
+px$scenarios[px$scenarios$polyploid == "X",
+             c("parents", "sets", "probability", "cross")]
+```
+
+`parent` is the probability that `T`, with all its subgenomes, is a parent of `X`;
+`shares_lineage` that they have at least one parental lineage in common. For the other
+direction only the latter is given, because a parent must have the lower ploidy.
+
 Keep in mind what gene trees cannot show:
 
 * The parent can also be a relative with the same genomes, for example its
