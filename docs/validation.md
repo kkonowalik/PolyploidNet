@@ -486,7 +486,16 @@ The probabilities can be taken literally, as long as the model is right. More ch
 - **The sampler does not change the distribution that it samples from.** In an
   independent review, trees and data were drawn from the prior, the sampler ran for some cycles,
   and the trees before and after were compared (Geweke's test, 9,000 to 14,000 repeats for each of
-  four settings, 51 to 69 statistics each): no significant difference.
+  four settings, 51 to 69 statistics each): no significant difference. After the review we added
+  a step in which related polyploids exchange their lineages together, and repeated the test
+  in 16 settings with up to 120,000 repeats each. A version with a deliberate error was
+  detected clearly (z = 48). Some runs with a possible hybrid *and* a polyploid showed
+  deviations of up to z = 3.9, but a different one each time, and they did not come back with other
+  random numbers. The parts of the calculation were then checked one by one: the summed
+  likelihood is equal to the sum over all assignments of the alleles (15,000 random trees, differences
+  below 10^-12), and the random assignments have their exact probabilities (2,100 random trees).
+  For four single data sets, the probabilities from the sampler were the same as those from a
+  million weighted trees, within the random error of this comparison (0.001 to 0.008).
 - **Another way to the same result:** trees drawn from the prior, weighted by a likelihood
   that was calculated with the separately tested engine of `infer_parents()`, give the same
   probabilities (package tests).
@@ -499,4 +508,57 @@ The probabilities can be taken literally, as long as the model is right. More ch
 
 ### Does it find the parents?
 
-@@SIM@@
+Ten data sets for each kind of origin and 10 or 20 loci, with one sequence for
+each genome of a polyploid and two for each diploid species (true gene trees, two chains of 200
+cycles). There were four diploid species, whose lineages had separated from those of the
+polyploids 0.4 to 0.8 coalescent units before today (2 to 2.5 if the parent was an extinct
+sister). In how many data sets was the most
+probable combination of parents right, and (in brackets) which probability had the right
+one on average?
+
+| Origin of the polyploid | 10 loci | 20 loci |
+|---|---|---|
+| Autotetraploid | 10 of 10 (0.86) | 10 of 10 (0.99) |
+| Allotetraploid | 10 of 10 (1.00) | 10 of 10 (1.00) |
+| 6x from 4x and 2x | 10 of 10 (0.99) | 10 of 10 (0.98) |
+| 6x and 4x with common diploid parents (the 4x is *not* a parent) | 9 of 10 (0.87) | 10 of 10 (0.97) |
+| 8x from 4x and 4x | 8 of 10 (0.72) | 9 of 10 (0.83) |
+| 8x from 6x and 2x | 10 of 10 (0.94) | 10 of 10 (1.00) |
+| 3x from 4x and 2x | 10 of 10 (0.95) | 10 of 10 (1.00) |
+| 5x from 6x and 4x | 10 of 10 (0.79) | 10 of 10 (0.93) |
+| 4x, one parent an extinct sister of species C (found: C) | 10 of 10 (1.00) | 10 of 10 (0.99) |
+| 4x, one parent an extinct sister of species A (found: A) | 10 of 10 (0.98) | 10 of 10 (1.00) |
+| 4x, one parent an extinct sister of A + B | 9 of 10 (0.85) | 9 of 10 (0.88) |
+| 4x, and one of the diploids is a hybrid; with `hybrids = TRUE` | 10 of 10 (0.91) | 10 of 10 (0.98) |
+| 4x with a hybrid diploid as a parent; with `hybrids = TRUE` | 8 of 10 (0.72) | 9 of 10 (0.83) |
+| the same without `hybrids = TRUE` | 7 of 10 (0.62) | 8 of 10 (0.70) |
+
+- **The probability shows how sure the result is.** For all 360 data sets, with those
+  of the accessions below:
+
+  | Probability of the best combination | below 0.5 | 0.5 to 0.7 | 0.7 to 0.9 | 0.9 to 0.98 | above 0.98 |
+  |---|---|---|---|---|---|
+  | Right | 3 of 9 | 14 of 20 | 36 of 37 | 60 of 61 | 233 of 233 |
+
+- **Unsampled parents:** if the lineage of the parent had branched off before two sampled species
+  separated, it was recognised as not sampled in 18 of 20 data sets. The extinct sister of a
+  single species cannot be told from this species. When all parents had been sampled, the
+  probability of an unsampled one was 0.006 on average, and never above 0.2.
+- **Hybrids among the diploids:** the hybrid had a mean probability of 1.00 if it was not
+  a parent, and 0.65 to 0.74 if it was the parent of the tetraploid. In the second case each locus of the
+  tetraploid comes from one or the other lineage of the hybrid, which the model does not
+  know. The other diploids had a probability of at most 0.05 on average.
+- **Accessions of a tetraploid** (10 data sets each for 10 and 20 loci; the parents were
+  right in all 60):
+
+  | | Probability of a common origin | Probability of the same parents |
+  |---|---|---|
+  | One origin | 1.00 and 1.00 | 1.00 and 1.00 |
+  | The same cross happened twice | 0.28 and 0.02 | 1.00 and 1.00 |
+  | One common parent, the other one different | 0.00 and 0.00 | 0.00 and 0.00 |
+
+- **Related polyploids:** at first, chains for an octoploid and its tetraploid parents stayed
+  at different values, because at some loci both had their copies the other way round, and one
+  species alone could hardly change this. Since they can exchange their lineages together,
+  the chains of the data set in which we had seen this reach the same values. The parents
+  had been the same before.

@@ -1,21 +1,22 @@
 # PolyploidNet and other programs for polyploid phylogenies
 
-2026-12-24. Six programs that start from gene trees were run on the same data:
+2026-12-26. Six programs that start from gene trees were run on the same data:
 simulated gene trees with known parents, and the data of the 2017 paper. The
 script is `inst/scripts/tool-comparison.R`. We wrote PolyploidNet, so please read
 the [limits of this comparison](#limits-of-this-comparison) as well.
 
-The simulated data are new in version 0.5.0. The
+The simulated data are those of version 0.5.0; `parent_probabilities()` was added in
+version 0.6.0. The
 [comparison for version 0.4.0](https://github.com/kkonowalik/PolyploidNet/blob/v0.4.0/docs/tool-comparison.md)
 used fewer and easier data sets, but also some with 50 loci and with two sequences
 per genome.
 
 ## The programs
 
-| | PolyploidNet 0.5 | AllCoPol 0.1.2 | MPAllopp (PhyloNet 3.8.5) | Polyphest | GRAMPA 1.4 | PADRE 2.0 |
+| | PolyploidNet 0.6 | AllCoPol 0.1.2 | MPAllopp (PhyloNet 3.8.5) | Polyphest | GRAMPA 1.4 | PADRE 2.0 |
 |---|---|---|---|---|---|---|
 | Reference | Oberprieler et al. 2017 (extra lineages); Wu 2012 (likelihood) | Lautenschlager et al. 2020 | Yan et al. 2022 | Yan et al. 2024 | Thomas et al. 2017 | Huber et al. 2006, Lott et al. 2009 |
-| Idea | fewest extra lineages, or likelihood under the coalescent (`infer_parents()`) | fewest extra lineages (with PhyloNet) | fewest extra lineages on a network | frequent clusters of the gene trees | fewest gene duplications and losses | clusters in at least *t* gene trees |
+| Idea | fewest extra lineages, or likelihood under the coalescent (`infer_parents()`, `parent_probabilities()`) | fewest extra lineages (with PhyloNet) | fewest extra lineages on a network | frequent clusters of the gene trees | fewest gene duplications and losses | clusters in at least *t* gene trees |
 | Models incomplete lineage sorting | yes | yes | yes | allows for it | no | no |
 | Result | parents, number of genomes from each, subgenome of every allele, MUL tree, network | subgenome of every allele, MUL tree | network | MUL tree, network | MUL tree, place of the doubling | MUL tree (network in the graphical version) |
 | Assigns alleles to subgenomes | yes | yes | no | no | no | no |
@@ -25,7 +26,7 @@ per genome.
 | Polyploid as parent of a polyploid | yes | no | yes | yes | no | yes |
 | Unrooted trees, polytomies | yes, yes | no, yes | no, yes | no, yes | no, no | no, crashed often |
 | Several gene trees per locus | yes | yes | yes | no | no | no |
-| Support values | yes | with own scripts from repeated runs | no | no | no | no |
+| Support values | yes, also probabilities of all alternatives | with own scripts from repeated runs | no | no | no | no |
 | Further input needed | allele table | allele table | allele table, maximum number of hybridisations | copies of each species | species tree with the polyploid in it | threshold |
 | Needs | R | Python, Java, PhyloNet | Java | Python | Python | Java |
 | Licence | GPL-3 | MIT | GPL-3 | MIT | GPL-3 | not stated |
@@ -60,6 +61,7 @@ tree only by incomplete lineage sorting. All programs got the same trees.
 
 | | 4x allo | 4x allo, close | 4x allo, very close | 4x auto | 4x auto, very close relative | 6x allo | 8x allo | **all** |
 |---|---|---|---|---|---|---|---|---|
+| **PolyploidNet, `parent_probabilities()`** | 48 | 50 | 34 | 50 | 43 | 50 | 50 | **93%** |
 | **PolyploidNet, `infer_parents()`** | 48 | 50 | 31 | 49 | 44 | 50 | 50 | **92%** |
 | PolyploidNet, `compare_subgenomes()` | 47 | 46 | 27 | 49 | 42 | 50 | 48 | 88% |
 | Polyphest | 48 | 45 | 27 | 48 | 36 | 50 | 44 | 85% |
@@ -73,6 +75,7 @@ tree only by incomplete lineage sorting. All programs got the same trees.
 
 | | 4x allo | 4x allo, close | 4x allo, very close | 4x auto | 4x auto, very close relative | 6x allo | 8x allo | **all** |
 |---|---|---|---|---|---|---|---|---|
+| **PolyploidNet, `parent_probabilities()`** | 49 | 48 | 38 | 50 | 41 | 50 | 50 | **93%** |
 | **PolyploidNet, `infer_parents()`** | 49 | 47 | 37 | 50 | 43 | 50 | 50 | **93%** |
 | PolyploidNet, `compare_subgenomes()` | 49 | 48 | 36 | 48 | 34 | 50 | 49 | 90% |
 | Polyphest | 49 | 44 | 30 | 50 | 37 | 50 | 47 | 88% |
@@ -84,7 +87,12 @@ tree only by incomplete lineage sorting. All programs got the same trees.
 `-`: not run. GRAMPA knows only one doubling, and AllCoPol takes several minutes
 for each data set. "All" is the mean of the cases that a program was run with.
 
-- **Is the difference more than chance?** With ML trees, `infer_parents()` was right
+- **`parent_probabilities()`** (the most probable tree; two chains of 400 cycles) and
+  `infer_parents()` use the same likelihood, and they agree in 689 of 700 data sets on whether
+  the parents are right: 7 times only the first one was right, 4 times only the second.
+- **Is the difference more than chance?** With ML trees, `parent_probabilities()` was right
+  and Polyphest wrong in 32 data sets, and the other way round in 5 (sign test:
+  p = 0.000007; true trees: 25 and 6, p = 0.0009). `infer_parents()` was right
   and Polyphest wrong in 29 data sets, and the other way round in 5 (sign test:
   p = 0.00004; true trees: 26 and 7, p = 0.001). For `compare_subgenomes()` it was 17
   and 4 (p = 0.007), and for all other programs the difference was larger.
@@ -97,9 +105,20 @@ for each data set. "All" is the mean of the cases that a program was run with.
 - **Numbers of genomes:** in the octoploid, `infer_parents()` also found the right
   number of genomes from each parent in all 50 data sets, Polyphest in 44.
   `compare_subgenomes()` does not give these numbers.
-- **More information about the result:** only PolyploidNet gives support values. If
-  the lowest support for the number of parents and for each parent was above 0.95,
-  the result of `infer_parents()` was right in all 267 data sets (ML and true trees), with
+- **More information about the result:** only PolyploidNet gives support values. The
+  probability of the parents from `parent_probabilities()` can be compared with how often they
+  were right (ML and true trees):
+
+  | Probability | below 0.5 | 0.5 to 0.6 | 0.6 to 0.7 | 0.7 to 0.8 | 0.8 to 0.9 | 0.9 to 0.95 | above 0.95 |
+  |---|---|---|---|---|---|---|---|
+  | Data sets | 57 | 52 | 48 | 56 | 100 | 75 | 312 |
+  | Right | 60% | 75% | 88% | 91% | 99% | 99% | 100% |
+
+  They were right more often than the probabilities say, probably because the parents in these
+  data are clearer than in the average tree of the prior, where branches can be very short.
+  (For data that follow the prior, the probabilities are exact: `docs/validation.md`,
+  section 7.) If the lowest support for the number of parents and for each parent was above
+  0.95, the result of `infer_parents()` was right in all 267 data sets (ML and true trees), with
   0.8 to 0.95 in 206 of 208, and below 0.6 only in 52 of 86.
 - **PADRE** crashed in 99 of the 700 runs, mostly for the octoploid. These count as
   wrong.
@@ -109,6 +128,8 @@ for each data set. "All" is the mean of the cases that a program was run with.
   correction changed none of the 700 answers. The second one, which lets one
   parent have more than two lineages in the tree, made two more of them right (both
   octoploids) and none wrong. The settings were not adjusted to these data.
+  `parent_probabilities()` is newer than the data, so for this function the test is not
+  independent, but it has no settings that were chosen with these results.
 
 **Seconds per data set** (median of a few data sets for each case, ML trees, one
 processor core):
@@ -117,6 +138,7 @@ processor core):
 |---|---|---|---|
 | PolyploidNet, best MUL tree only | 0.05 | 0.3 | 0.5 |
 | PolyploidNet, `infer_parents()` | 0.2 | 0.6 | 0.8 |
+| PolyploidNet, `parent_probabilities()` | @@SEC4@@ | @@SEC6@@ | @@SEC8@@ |
 | PolyploidNet, `compare_subgenomes()` | 0.2 | 0.8 | 1.0 |
 | PADRE | 0.2 | 0.2 | 0.2 |
 | Polyphest | 0.5 | 0.6 | 0.6 |
@@ -153,7 +175,8 @@ seconds:
 
 | You want to ... | Use |
 |---|---|
-| decide between auto- and allopolyploidy, or find out how many parents a polyploid has | **PolyploidNet** with `infer_parents()`; **Polyphest** as a check with another idea |
+| know how probable every possible parent is, also other polyploids, unsampled parents and hybrids, or compare accessions | **PolyploidNet** with `parent_probabilities()` |
+| decide quickly between auto- and allopolyploidy, or find out how many parents a polyploid has | **PolyploidNet** with `infer_parents()`; **Polyphest** as a check with another idea |
 | know which allele belongs to which parental genome, with support values | **PolyploidNet** (or AllCoPol, slower) |
 | analyse a high polyploid, up to 22x, or a polyploid that is itself a parent | **PolyploidNet** |
 | use several sequences per genome or species, incomplete data, or several gene trees per locus | **PolyploidNet**, AllCoPol, MPAllopp |

@@ -256,6 +256,7 @@ right parents of the polyploid were found.
 
 | | 4x allo | 4x allo, close parents | 4x allo, very close parents | 4x auto | 4x auto, very close relative | 6x allo | 8x allo | **all** | Seconds (4x) |
 |---|---|---|---|---|---|---|---|---|---|
+| **PolyploidNet**, `parent_probabilities()` | 48 | 50 | 34 | 50 | 43 | 50 | 50 | **93%** | @@SEC4@@ |
 | **PolyploidNet**, `infer_parents()` | 48 | 50 | 31 | 49 | 44 | 50 | 50 | **92%** | 0.2 |
 | PolyploidNet, `compare_subgenomes()` | 47 | 46 | 27 | 49 | 42 | 50 | 48 | 88% | 0.2 |
 | [Polyphest](https://github.com/NakhlehLab/Polyphest) | 48 | 45 | 27 | 48 | 36 | 50 | 44 | 85% | 0.5 |
@@ -265,14 +266,16 @@ right parents of the polyploid were found.
 | PADRE | 47 | 47 | 29 | 37 | 18 | 49 | 5 | 66% | 0.2 |
 | [AllCoPol](https://github.com/AGOberprieler/allcopol) (10 data sets each) | 10 of 10 | 10 of 10 | 7 of 10 | 7 of 10 | 1 of 10 | 10 of 10 | - | 75% | 110 |
 
-- `infer_parents()` was right more often than every other program, and the
-  difference to the next one, Polyphest, is more than chance (p = 0.00004).
-- It is not the best in every case. The programs that look for the fewest extra
+- `parent_probabilities()` and `infer_parents()` were right more often than every other
+  program, and the difference to the next one, Polyphest, is more than chance (p = 0.000007
+  and 0.00004). The two find the same parents nearly always; the first one also gives the
+  probability of every alternative.
+- They are not the best in every case. The programs that look for the fewest extra
   lineages, and GRAMPA, recognised more allotetraploids with very close parents,
   because they take nearly every polyploid for an allopolyploid, autopolyploids
   included.
-- It also says how sure it is: when all its support values were above 0.95, the
-  result was right in all of 267 data sets.
+- They also say how sure they are: when the parents had a probability above 0.95, they were
+  right in all of 312 data sets, and with 0.5 to 0.6 in 39 of 52.
 - We know our own program best, and the simulation suits methods that model
   incomplete lineage sorting. Please read the details, the results on real data and
   the limits in [`docs/tool-comparison.md`](docs/tool-comparison.md).
@@ -281,7 +284,8 @@ right parents of the polyploid were found.
 
 | You want to ... | Use |
 |---|---|
-| decide between auto- and allopolyploidy, or find out how many parents a polyploid has | **PolyploidNet** with `infer_parents()`; **Polyphest** as a check with another idea |
+| know how probable every possible parent is, also other polyploids, unsampled parents and hybrids, or compare accessions | **PolyploidNet** with `parent_probabilities()` |
+| decide quickly between auto- and allopolyploidy, or find out how many parents a polyploid has | **PolyploidNet** with `infer_parents()`; **Polyphest** as a check with another idea |
 | know which allele belongs to which parental genome, with support values | **PolyploidNet** (or AllCoPol, slower) |
 | analyse a high polyploid, up to 22x, or a polyploid that is itself a parent | **PolyploidNet** |
 | use several sequences per genome or species, incomplete data, or several gene trees per locus | **PolyploidNet**, AllCoPol, MPAllopp |
