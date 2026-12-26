@@ -72,38 +72,6 @@ int count_parents(const Tree &T) {
   return (int)std::set<Diploids>(s.begin(), s.end()).size();
 }
 
-// ---- changes of a tree ----
-int insert_leaf(Tree &T, int edge, int tip, double length) {     // on the branch above `edge`
-  const int leaf = (int)T.v.size(), q = leaf + 1, p = T.v[edge].parent;
-  const double t = T.v[edge].length;
-  T.v.push_back(Node{-1, -1, q, tip, length});
-  T.v.push_back(Node{edge, leaf, p, -1, t / 2});
-  T.v[edge].length = t / 2; T.v[edge].parent = q;
-  if (p >= 0) { if (T.v[p].left == edge) T.v[p].left = q; else T.v[p].right = q; } else T.root = q;
-  return leaf;
-}
-void remove_leaf(Tree &T, int leaf) {
-  const int p = T.v[leaf].parent, s = T.v[p].left == leaf ? T.v[p].right : T.v[p].left, g = T.v[p].parent;
-  T.v[s].length += T.v[p].length; T.v[s].parent = g;
-  if (g >= 0) { if (T.v[g].left == p) T.v[g].left = s; else T.v[g].right = s; } else T.root = s;
-  T.v[p].parent = T.v[leaf].parent = -2;                          // not in the tree any more
-}
-void renumber(Tree &T) {
-  std::vector<int> o, id(T.v.size(), -1);
-  postorder(T, T.root, o);
-  Tree N;
-  N.genomes = T.genomes;
-  for (size_t i = 0; i < o.size(); i++) id[o[i]] = (int)i;
-  for (size_t i = 0; i < o.size(); i++) {
-    Node x = T.v[o[i]];
-    x.left = x.left < 0 ? -1 : id[x.left]; x.right = x.right < 0 ? -1 : id[x.right];
-    x.parent = o[i] == T.root ? -1 : id[x.parent];
-    N.v.push_back(x);
-  }
-  N.root = (int)o.size() - 1;
-  T = N;
-}
-
 class Search {
  public:
   Data &D;
@@ -461,14 +429,6 @@ Tree read_tree(SEXP x, int nd) {                                          // lis
   T.root = n - 1;
   T.genomes.assign(INTEGER(VECTOR_ELT(x, 4)), INTEGER(VECTOR_ELT(x, 4)) + Rf_length(VECTOR_ELT(x, 4)));
   return T;
-}
-SEXP named(SEXP list, const char *const *names) {
-  const int n = Rf_length(list);
-  SEXP nm = PROTECT(Rf_allocVector(STRSXP, n));
-  for (int i = 0; i < n; i++) SET_STRING_ELT(nm, i, Rf_mkChar(names[i]));
-  Rf_setAttrib(list, R_NamesSymbol, nm);
-  UNPROTECT(1);
-  return list;
 }
 SEXP write_fit(const Fit &f) {
   static const char *const nm[] = {"left", "right", "tip", "length", "genomes", "loglik", "score", "parents", "locus", "lead"};

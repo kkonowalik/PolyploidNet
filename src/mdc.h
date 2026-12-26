@@ -98,6 +98,15 @@ std::vector<GeneTree> read_encoded_trees(SEXP enc);
 
 void check_interrupt();  // throws if the user interrupted
 
+inline SEXP named(SEXP list, const char *const *names) {
+  const int n = Rf_length(list);
+  SEXP nm = PROTECT(Rf_allocVector(STRSXP, n));
+  for (int i = 0; i < n; i++) SET_STRING_ELT(nm, i, Rf_mkChar(names[i]));
+  Rf_setAttrib(list, R_NamesSymbol, nm);
+  UNPROTECT(1);
+  return list;
+}
+
 // ---- species trees -----------------------------------------------------------
 
 // A rooted binary species tree: nodes with left/right children, or a leaf.

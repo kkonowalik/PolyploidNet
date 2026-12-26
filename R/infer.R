@@ -163,27 +163,9 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
   validate_options(outgroup, opt)
   local_seed(seed)
 
-  trees <- as_tree_sets(trees)
-  notes <- character()
-  if (!is.null(min_length)) {
-    has <- vapply(unclass(trees), function(s) all(vapply(s, function(t) !is.null(t$edge.length), TRUE)), TRUE)
-    if (any(has)) {
-      cut <- collapse_branches(trees[has], length = min_length)
-      trees[has] <- cut
-      n <- sum(attr(cut, "collapsed")$collapsed)
-      if (n) notes <- c(notes, paste0(n, " internal branches of the gene trees with (almost) zero length were collapsed"))
-    }
-  }
-  warn_gene_trees(structure(lapply(unclass(trees), lapply, function(t) { t$edge.length <- NULL; t }), class = "tree_sets"),
-                  "rooted", unrooted_ok = FALSE)
-  several <- sum(lengths(unclass(trees)) > 1L)
-  if (sets == "consensus" && several) {
-    notes <- c(notes, paste0("the majority-rule consensus of the trees of each locus was used (loci with several trees: ", several, ")"))
-  }
-  ctx <- prepare_input(trees, alleles, outgroup, opt)
-  if (!all(is.na(ctx$tab$known))) {
-    notes <- c(notes, "the column `subgenome` of the allele table was not used (assign_homoeologs() uses it)")
-  }
+  pre <- coal_prepare(trees, alleles, outgroup, opt, sets, min_length)
+  ctx <- pre$ctx
+  notes <- pre$notes
   all_names <- vapply(ctx$plans, `[[`, "", "name")
   if (is.null(polyploids)) polyploids <- all_names
   bad <- setdiff(polyploids, all_names)
@@ -209,6 +191,33 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
                                  sequences = stats::setNames(vapply(dat, `[[`, 1, "sequences"), polyploids),
                                  ploidy = stats::setNames(vapply(dat, `[[`, 1L, "ploidy"), polyploids), call = match.call())),
             class = "parent_inference")
+}
+
+# Gene trees and alleles as the likelihood methods need them: zero-length
+# branches collapsed, internal names (prepare_input()), and notes for the user.
+coal_prepare <- function(trees, alleles, outgroup, opt, sets, min_length) {
+  trees <- as_tree_sets(trees)
+  notes <- character()
+  if (!is.null(min_length)) {
+    has <- vapply(unclass(trees), function(s) all(vapply(s, function(t) !is.null(t$edge.length), TRUE)), TRUE)
+    if (any(has)) {
+      cut <- collapse_branches(trees[has], length = min_length)
+      trees[has] <- cut
+      n <- sum(attr(cut, "collapsed")$collapsed)
+      if (n) notes <- c(notes, paste0(n, " internal branches of the gene trees with (almost) zero length were collapsed"))
+    }
+  }
+  warn_gene_trees(structure(lapply(unclass(trees), lapply, function(t) { t$edge.length <- NULL; t }), class = "tree_sets"),
+                  "rooted", unrooted_ok = FALSE)
+  several <- sum(lengths(unclass(trees)) > 1L)
+  if (sets == "consensus" && several) {
+    notes <- c(notes, paste0("the majority-rule consensus of the trees of each locus was used (loci with several trees: ", several, ")"))
+  }
+  ctx <- prepare_input(trees, alleles, outgroup, opt)
+  if (!all(is.na(ctx$tab$known))) {
+    notes <- c(notes, "the column `subgenome` of the allele table was not used (assign_homoeologs() uses it)")
+  }
+  list(ctx = ctx, notes = notes)
 }
 
 # Errors of the engine about the size of the data, in the user's terms.

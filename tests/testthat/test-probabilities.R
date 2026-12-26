@@ -1,0 +1,255 @@
+# Sampler of species trees (src/coal_mcmc.cpp) and parent_probabilities()
+
+mcmc_species <- function(kind, genomes, ploidy) list(as.integer(kind), as.integer(genomes), as.integer(ploidy), rep(1L, length(kind)))
+# outgroup 0, then a ladder of all others
+mcmc_start <- function(n) {
+  k <- seq_len(n - 1L)
+  l <- r <- tip <- integer()
+  last <- NA
+  for (i in k) {
+    l <- c(l, -1L); r <- c(r, -1L); tip <- c(tip, i)
+    if (i > 1L) { l <- c(l, last); r <- c(r, length(l) - 2L); tip <- c(tip, -1L) }
+    last <- length(l) - 1L
+  }
+  l <- c(l, -1L, last); r <- c(r, -1L, length(l) - 2L); tip <- c(tip, 0L, -1L)
+  list(as.integer(l), as.integer(r), as.integer(tip), rep(1, length(l)))
+}
+mcmc_control <- function(cycles, prior, hybrid = 0.3, block = 5, every = 1, eps = 1e-6) {
+  c(0, eps, 2e6, 8, hybrid, prior, cycles, every, 8, 10, 0, block)
+}
+# simulated gene trees and their allele table; polyploids: named ploidies
+probability_data <- function(newick, polyploids, loci, alleles = 1L, more = 2L) {
+  sp <- ape::read.tree(text = newick)
+  name <- sub("_.*", "", sp$tip.label)
+  n <- stats::setNames(ifelse(name %in% names(polyploids), alleles, more), sp$tip.label)
+  g <- simulate_gene_trees(sp, loci, n)
+  tab <- do.call(rbind, lapply(names(g), function(l) {
+    tips <- g[[l]]$tip.label
+    s <- sub("_.*", "", tips)
+    data.frame(locus = l, allele = tips, species = s, accession = s, ploidy = as.integer(ifelse(s %in% names(polyploids), polyploids[s], 2L)))
+  }))
+  list(trees = g, alleles = tab)
+}
+
+test_that("without data, the sampler visits all trees equally often", {
+  set.seed(1)
+  n <- 30000
+  x <- .Call(C_coal_mcmc, list(), mcmc_species(c(0, 0, 0, 0, 1), c(1, 1, 1, 1, 2), c(2, 2, 2, 2, 4)), mcmc_start(5L), mcmc_control(n, 1))
+  k <- tabulate(x$sample, n)
+  expect_equal(mean(k == 1), 0.5, tolerance = 0.03)
+  # one lineage: 15 trees of the ingroup, whatever the number of the lineage
+  shape <- vapply(gsub(":[0-9.e+-]+", "", x$tree[k == 1]), function(s) {
+    t <- ape::read.tree(text = s)
+    t$tip.label[t$tip.label == "5"] <- "4"
+    paste(sort(vapply(ape::prop.part(t), function(i) paste(sort(t$tip.label[i]), collapse = ""), "")), collapse = " ")
+  }, "")
+  expect_length(unique(shape), 15L)
+  expect_true(all(abs(table(shape) / length(shape) * 15 - 1) < 0.2))
+  # branch lengths: exponential with mean 1
+  len <- as.numeric(sub(":", "", unlist(regmatches(x$tree, gregexpr(":[0-9.e+-]+", x$tree)))))
+  expect_equal(mean(len), 1, tolerance = 0.03)
+  expect_equal(stats::median(len), log(2), tolerance = 0.04)
+})
+
+test_that("without data, hybrids and the numbers of genomes follow the prior", {
+  set.seed(2)
+  n <- 30000
+  x <- .Call(C_coal_mcmc, list(), mcmc_species(c(0, 0, 0, 2, 1), c(1, 1, 1, 1, 3), c(2, 2, 2, 2, 6)), mcmc_start(5L), mcmc_control(n, 1))
+  expect_equal(mean(tabulate(x$sample[x$species == 3], n) == 2), 0.3, tolerance = 0.06)
+  sets <- vapply(split(x$amount[x$species == 4], x$sample[x$species == 4]), function(v) paste(sort(v), collapse = "+"), "")
+  expect_equal(as.numeric(table(sets)[c("3", "1+2", "1+1+1")]) / n, rep(1 / 3, 3), tolerance = 0.06)
+  share <- x$amount[x$species == 3 & x$amount < 1]
+  expect_equal(mean(share < 0.25), 0.25, tolerance = 0.08)
+})
+
+# The posterior by a second way: trees from the prior, weighted by the likelihood
+# that the engine gives for fixed trees with known origins of all alleles
+weighted_prior <- function(loci, species, start, n, value) {
+  p <- .Call(C_coal_mcmc, list(), species, start, mcmc_control(3 * n, 1, every = 3))
+  kind <- species[[1L]]
+  size <- ifelse(kind == 0L, 1L, ifelse(kind == 2L, 2L, species[[2L]]))
+  slot <- cumsum(c(0L, size))[seq_along(size)]
+  rows <- split(seq_along(p$sample), p$sample)
+  tips <- as.character(seq_len(sum(size)) - 1L)
+  l <- vapply(seq_len(n), function(i) {
+    r <- rows[[i]]
+    t <- phylo_to_coal(ape::read.tree(text = p$tree[i]), tips)
+    t$length <- pmin(t$length, 8)
+    z <- lapply(loci, function(x) {
+      z <- slot[x[[1L]] + 1L]
+      for (j in which(kind != 0L)) {
+        w <- which(x[[1L]] == j - 1L)
+        q <- r[p$species[r] == j - 1L]
+        from <- if (kind[j] == 2L) p$source[q][sample.int(length(q), length(w), TRUE, p$amount[q])]
+                else rep(p$source[q], p$amount[q])[sample.int(sum(p$amount[q]), length(w))]
+        z[w] <- slot[j] + from
+      }
+      as.integer(z)
+    })
+    k <- length(loci)
+    .Call(C_coal_tree, list(lapply(loci, function(x) x[[3L]][[1L]][[1L]]), z, seq_len(k) - 1L, rep(1, k), rep(1, k)), length(tips), t, FALSE,
+          c(0, 1, 0.05, 8, 1, length(tips) - 1, 8, 3, 1, 2e6))$fit$loglik
+  }, 0)
+  w <- exp(l - max(l))
+  list(estimate = colSums(w * value(p, n)) / sum(w), size = sum(w)^2 / sum(w^2))
+}
+
+test_that("the sampler agrees with weighted samples from the prior", {
+  sp <- mcmc_species(c(0, 0, 0, 2, 1), c(1, 1, 1, 1, 2), c(2, 2, 2, 2, 4))
+  owner <- c(0L, 1L, 2L, 3L, 3L, 4L, 4L)
+  set.seed(4)
+  g <- simulate_gene_trees(ape::read.tree(text = "((((1:.7,(3:.3,5:.3):.4):.3,(4:.4,6:.4):.6):.4,2:1.4):1,0:2);"), 1, 1)
+  loci <- lapply(unclass(g), function(x) {
+    t <- coal_tree(x)
+    s <- owner[as.integer(sub("_a.*", "", t$tips)) + 1L]
+    list(s, rep(0L, length(s)), list(list(t$parent, seq_along(s) - 1L)), 1)
+  })
+  value <- function(x, n) {
+    has <- function(j, p) seq_len(n) %in% x$sample[x$species == j & x$diploids == p]
+    cbind(hybrid = tabulate(x$sample[x$species == 3L], n) == 2, one = tabulate(x$sample[x$species == 4L], n) == 1,
+          H1 = has(3L, "1"), H2 = has(3L, "2"), P1 = has(4L, "1"), P2 = has(4L, "2"), P3 = has(4L, "3"))
+  }
+  w <- weighted_prior(unname(loci), sp, mcmc_start(5L), 6000, value)
+  expect_gt(w$size, 100)
+  # (one allele at a time: the others keep their lineage, which must not matter)
+  for (block in c(5, 1)) {
+    m <- .Call(C_coal_mcmc, unname(loci), sp, mcmc_start(5L), mcmc_control(5000, 0, block = block))
+    expect_lt(max(abs(colMeans(value(m, 5000)) - w$estimate)), 0.12)
+  }
+})
+
+test_that("every allele has a lineage that is in the tree", {
+  ex <- example_data()
+  pre <- coal_prepare(ex$trees, ex$alleles, "O", run_options(list(pool_accessions = FALSE, cores = 1L)), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, NULL, TRUE, TRUE)
+  set.seed(1)
+  x <- joint_call(d, joint_control(d, 60, 0.3))
+  sp <- unlist(lapply(d$loci, `[[`, 1L))
+  sp <- sp[d$kind[sp + 1L] != 0L]
+  z <- matrix(x$origin, ncol = 60)
+  there <- paste(x$sample, x$species, x$source)
+  expect_true(all(paste(col(z), sp, z) %in% there))
+  expect_true(any(x$source[x$species == 0L] == 1L))
+})
+
+test_that("the published example has the parents A and B", {
+  ex <- example_data()
+  r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 80, chains = 3)
+  expect_s3_class(r, "parent_probabilities")
+  expect_gt(r$origin$allo, 0.9)
+  expect_equal(r$origin$auto + r$origin$allo, 1)
+  expect_equal(r$scenarios$parents[1L], "A x B")
+  expect_equal(r$scenarios$cross[1L], "2x crossed with 2x, and doubling or unreduced gametes")
+  expect_equal(sum(r$scenarios$probability), 1)
+  expect_true(all(diff(r$scenarios$probability) <= 0))
+  expect_setequal(r$where$group, c("A", "B"))
+  expect_equal(nrow(r$alleles), 40L)
+  expect_true(all(r$alleles$probability > 0 & r$alleles$probability <= 1 + 1e-9))
+  # the same result with the same seed, also on two cores; R's generator is left alone
+  set.seed(9)
+  before <- .Random.seed
+  again <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 80, chains = 3, cores = if (.Platform$OS.type == "windows") 1L else 2L)
+  expect_identical(.Random.seed, before)
+  expect_identical(again$scenarios, r$scenarios)
+  out <- paste(capture.output(print(r)), collapse = "\n")
+  expect_match(out, "T (4x): allopolyploid", fixed = TRUE)
+  expect_match(out, "A x B", fixed = TRUE)
+  f <- tempfile(fileext = ".pdf")
+  grDevices::pdf(f)
+  expect_invisible(plot(r))
+  expect_invisible(plot(r, "tree"))
+  expect_error(plot(r, polyploid = "X"), "must be one of: T")
+  grDevices::dev.off()
+  unlink(f)
+  l <- loci_needed(r, loci = c(2, 6), replicates = 2, cycles = 30)
+  expect_equal(l$loci, c(2L, 6L))
+  expect_true(all(l$type >= 0 & l$type <= 1 & l$parents <= 1))
+})
+
+test_that("a tetraploid is found as a parent of a hexaploid", {
+  set.seed(11)
+  x <- probability_data("(((A:2,(Q_1:.3,P_1:.3):1.7):1,((B:2,(Q_2:.3,P_2:.3):1.7):.5,(C:.5,P_3:.5):2):.5):2,O:5);", c(Q = 4L, P = 6L), 12)
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 100, chains = 2)
+  p <- r$polyploid_parents
+  expect_gt(p$parent[p$polyploid == "P" & p$other == "Q"], 0.8)
+  expect_true(is.na(p$parent[p$polyploid == "Q" & p$other == "P"]))
+  s <- r$scenarios[r$scenarios$polyploid == "P", ]
+  expect_equal(s$parents[1L], "C x Q")
+  expect_equal(s$cross[1L], "4x crossed with 2x, and doubling or unreduced gametes")
+})
+
+test_that("a parent that was not sampled is noticed", {
+  set.seed(12)
+  x <- probability_data("((((A:1,B:1):1.5,P_2:2.5):1.5,(C:.4,P_1:.4):3.6):1,O:5);", c(P = 4L), 12)
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 100, chains = 2)
+  expect_gt(r$origin$unsampled, 0.8)
+  expect_equal(r$scenarios$parents[1L], "(A + B) x C")
+  expect_false(r$parents$sampled[r$parents$closest_diploids == "A + B"])
+})
+
+test_that("a diploid hybrid is found, and others are not taken for one", {
+  set.seed(13)
+  sp <- ape::read.tree(text = "((((A:.5,H_1:.5):2,X:2.5):1.5,((C:.5,H_2:.5):2,Y:2.5):1.5):1,O:5);")
+  g <- lapply(1:12, function(i) {
+    n <- c(A = 2, H_1 = 0, X = 2, C = 2, H_2 = 0, Y = 2, O = 2)
+    from <- table(factor(sample(c("H_1", "H_2"), 2, TRUE), c("H_1", "H_2")))
+    n[names(from)] <- as.numeric(from)
+    unclass(simulate_gene_trees(sp, 1, n))[[1L]]
+  })
+  names(g) <- paste0("L", 1:12)
+  class(g) <- "multiPhylo"
+  tab <- do.call(rbind, lapply(names(g), function(l) data.frame(locus = l, allele = g[[l]]$tip.label, species = sub("_.*", "", g[[l]]$tip.label))))
+  tab$accession <- tab$species
+  tab$ploidy <- 2L
+  # (a data set without polyploids has nothing to ask for: X is called a tetraploid)
+  tab$ploidy[tab$species == "X"] <- 4L
+  r <- parent_probabilities(g, tab, outgroup = "O", cycles = 100, chains = 2, hybrids = TRUE)
+  h <- r$hybrids
+  expect_gt(h$hybrid[h$species == "H"], 0.9)
+  expect_true(all(h$hybrid[h$species != "H"] < 0.5))
+  expect_match(h$parents[h$species == "H"], "A x C")
+  expect_match(paste(capture.output(print(r)), collapse = "\n"), "Diploids that may be hybrids")
+})
+
+test_that("the way from the ploidies of the parents to the polyploid", {
+  d <- list(names = c("A", "B", "Q", "R", "S"), ploidy = c(2L, 2L, 4L, 4L, 6L))
+  f <- function(parts, ploidy) cross_text(parts, ploidy, d)
+  expect_equal(f(c("Q", "R"), 4L), "4x crossed with 4x")
+  expect_equal(f(c("Q", "R"), 8L), "4x crossed with 4x, and doubling or unreduced gametes")
+  expect_equal(f(c("S", "A"), 8L), "6x crossed with 2x, and doubling or unreduced gametes")
+  expect_equal(f(c("S", "A"), 4L), "6x crossed with 2x")
+  expect_equal(f(c("Q", "A"), 3L), "4x crossed with 2x")
+  expect_equal(f(c("S", "Q"), 5L), "6x crossed with 4x")
+  expect_equal(f(c("S", "Q"), 8L), "6x crossed with 4x, one unreduced gamete")
+  expect_equal(f("A", 4L), "2x doubled")
+  expect_equal(f("Q", 6L), "4x, one unreduced gamete")
+  expect_equal(f(c("A", "B", "Q"), 8L), "3 parents: at least one more polyploid in between")
+})
+
+test_that("several outgroups, several trees per locus and leaving out loci", {
+  set.seed(14)
+  x <- probability_data("((((A:.5,P_1:.5):1,(B:.5,P_2:.5):1):1,C:2.5):2,(O:2,U:2):2.5);", c(P = 4L), 4)
+  sets <- tree_sets(stats::setNames(lapply(names(x$trees), function(l) structure(list(x$trees[[l]], x$trees[[l]]), class = "multiPhylo")), names(x$trees)))
+  for (s in c("consensus", "average")) {
+    r <- parent_probabilities(sets, x$alleles, outgroup = c("O", "U"), cycles = 30, chains = 2, sets = s, leave_out = s == "average")
+    expect_false(any(grepl("(root)", r$tree$tip.label, fixed = TRUE)))
+    expect_false(any(grepl("(root)", r$parents$closest_diploids, fixed = TRUE)))
+  }
+  l <- r$leave_out
+  expect_true(all(l$lowest <= l$highest))
+  expect_true(all(l$without %in% names(x$trees)))
+})
+
+test_that("wrong settings are explained", {
+  ex <- example_data()
+  f <- function(...) parent_probabilities(ex$trees, ex$alleles, outgroup = "O", ...)
+  expect_error(f(cycles = 5), "at least 20")
+  expect_error(f(chains = 0), "at least 1")
+  expect_error(f(hybrids = "Z"), "Not a diploid species of the ingroup: Z")
+  expect_error(f(hybrids = "O"), "Not a diploid species of the ingroup: O")
+  expect_error(f(polyploids = "Z"), "Not a polyploid")
+  expect_error(f(hybrid_prior = 1), "between 0 and 1")
+  expect_error(f(leave_out = NA), "TRUE or FALSE")
+  expect_error(f(sequences = 3), "1, 2 or NULL")
+  expect_error(loci_needed(1), "parent_probabilities")
+})
