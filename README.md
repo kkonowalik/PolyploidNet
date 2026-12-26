@@ -231,9 +231,9 @@ across the loci, and the search only assigns the rest.
 - **Allopolyploid or autopolyploid?** The best assignment puts alleles that
   differ by chance into different subgenomes. The MUL tree therefore often
   shows two parents, also for an autopolyploid, when the possible parents are
-  closely related. Use `infer_parents()` to decide. "Not decided" is a result as
-  well: with few loci, one parent and two close ones often explain the gene trees
-  equally well. (`compare_subgenomes()` is a quicker, simpler check.)
+  closely related. Use `infer_parents()` or `parent_probabilities()` to decide. "Not
+  decided" is a result as well: with few loci, one parent and two close ones often
+  explain the gene trees equally well. (`compare_subgenomes()` is a quicker, simpler check.)
 - **A low score is not support.** Use `homoeolog_support()`, and simulate data
   like yours with `simulate_gene_trees()`.
 - Up to 12 taxa and subgenomes (16 for the final tree) the best tree is found

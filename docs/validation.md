@@ -1,9 +1,10 @@
-# How well does it work? Checks and simulations for PolyploidNet 0.5.0
+# How well does it work? Checks and simulations for PolyploidNet 0.6.0
 
 Sections 2 to 5 can be repeated with `inst/scripts/simulations.R`, section 6
-with `inst/scripts/estimated-trees.R`, and most checks of section 1 are package
+with `inst/scripts/estimated-trees.R`, the simulations of section 7 with
+`inst/scripts/parent-probabilities.R`, and most checks of section 1 are package
 tests (`tests/testthat`). The comparison of 3,284 PhyloNet trees and the times
-were done once and have no script. The gene trees of sections 2 to 5 are true
+were done once and have no script. The gene trees of sections 2 to 5 and 7 are true
 trees without estimation error, so real data will do worse; section 6 shows how
 much. Other programs are compared in [tool-comparison.md](tool-comparison.md).
 
@@ -455,3 +456,47 @@ for each parent) had this value (ML and MrBayes consensus trees)?
 Limits: 20 data sets per setting, the same substitution model for simulation
 and inference, no rate variation, no recombination, no missing alleles. Real
 data are harder.
+
+## 7. Probabilities of the parents: `parent_probabilities()` (version 0.6.0)
+
+### Are the probabilities right?
+
+A probability of 0.8 is right if such statements are true in 80% of the cases. To
+test this, species trees were drawn at random from the prior of the method, gene
+trees were simulated on them, and the method was asked for its probabilities. The
+species were three diploids and an outgroup, a tetraploid with two accessions, a triploid
+and a hexaploid, with four loci: 260 data sets, chains of 300 cycles. Each cell shows the mean
+probability / how often it was true (number of statements):
+
+| Probability | all statements | number of parents | closest to species X | another polyploid is a parent | the accessions have a common origin |
+|---|---|---|---|---|---|
+| 0 to 0.05 | 0.00 / 0.00 (4312) | 0.00 / 0.01 (1314) | 0.00 / 0.01 (2323) | 0.00 / 0.00 (557) | 0.00 / 0.00 (118) |
+| 0.05 to 0.2 | 0.11 / 0.12 (595) | 0.11 / 0.10 (139) | 0.11 / 0.13 (397) | 0.11 / 0.13 (54) | 0.12 / 0.20 (5) |
+| 0.2 to 0.4 | 0.29 / 0.30 (364) | 0.30 / 0.35 (77) | 0.28 / 0.29 (238) | 0.30 / 0.27 (45) | 0.33 / 0.50 (4) |
+| 0.4 to 0.6 | 0.50 / 0.49 (275) | 0.50 / 0.49 (68) | 0.50 / 0.48 (168) | 0.53 / 0.67 (30) | 0.49 / 0.33 (9) |
+| 0.6 to 0.8 | 0.70 / 0.71 (288) | 0.70 / 0.68 (72) | 0.70 / 0.72 (169) | 0.70 / 0.74 (38) | 0.74 / 0.67 (9) |
+| 0.8 to 0.95 | 0.88 / 0.88 (392) | 0.88 / 0.89 (125) | 0.88 / 0.84 (192) | 0.88 / 0.95 (61) | 0.87 / 0.93 (14) |
+| 0.95 to 1 | 0.99 / 0.99 (1834) | 0.99 / 0.99 (805) | 0.99 / 0.99 (673) | 0.99 / 0.99 (255) | 0.99 / 0.98 (101) |
+
+The probabilities can be taken literally, as long as the model is right. More checks:
+
+- **Hybrids among the diploids** (`hybrids = TRUE`, three diploids that may all be hybrids, a
+  tetraploid, five loci, 600 data sets): the mean probability of being a hybrid was 0.176, standard error
+  0.005; it must be equal to the prior, 0.178.
+- **The sampler does not change the distribution that it samples from.** In an
+  independent review, trees and data were drawn from the prior, the sampler ran for some cycles,
+  and the trees before and after were compared (Geweke's test, 9,000 to 14,000 repeats for each of
+  four settings, 51 to 69 statistics each): no significant difference.
+- **Another way to the same result:** trees drawn from the prior, weighted by a likelihood
+  that was calculated with the separately tested engine of `infer_parents()`, give the same
+  probabilities (package tests).
+- **The answers about polyploids as parents and accessions** were calculated a second time from
+  the sampled trees with other programs, by the package tests and in the review (9,200 answers): no
+  difference.
+- **The shortcut that saves time** (improbable ways to divide the alleles are left out)
+  changed the probabilities of 60 data sets by 0.02 to 0.06 (standard deviation, which includes the
+  chance in the calculation itself), without a tendency.
+
+### Does it find the parents?
+
+@@SIM@@

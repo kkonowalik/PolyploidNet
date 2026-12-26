@@ -16,6 +16,7 @@
 //      assignments (Data::draw).
 //   3. `free` moves: with all alleles assigned, a gene tree is calculated very
 //      quickly. All branches and the whole tree can change.
+//   4. `swap` moves: at one locus, several species exchange their sources together.
 //
 // Prior: all trees with the same leaves are equally probable; branch lengths are
 // exponential with mean 1; 1, 2, ... sources are equally probable, and so are all
@@ -694,6 +695,96 @@ class Chain {
     if (!possible([&] { b = value(*D, T, std::vector<int>()); })) return;
     if (std::log(u01()) < b - each[l]) { loci[l].all = std::move(D); loci[l].now = t; each[l] = b; m.second++; }
   }
+  // The assignment changes for one species at a time, but the alleles of related polyploids
+  // belong together: if a 4x is a parent of an 8x, and at one locus both have their two
+  // copies the other way round, neither of them can turn alone. `swaps` lists exchanges of
+  // sources in several species: of the lineages below two branches of the tree. Every
+  // exchange is its own reverse, and the list does not depend on the assignment.
+  std::vector<int> several() const {                                // species with more than one source
+    std::vector<int> x;
+    for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind != PLAIN && std::count_if(genomes[s].begin(), genomes[s].end(), [](int g) { return g > 0; }) > 1) x.push_back((int)s);
+    return x;
+  }
+  std::vector<std::vector<int>> swaps(const std::vector<int> &who) const {
+    const int V = (int)T.v.size(), W = (int)who.size();
+    std::vector<int> o, same;
+    for (size_t k = 0; k < owner.size(); k++) same.push_back((int)k);
+    postorder(T, T.root, o);
+    std::vector<std::vector<int>> n(V, std::vector<int>(W, 0)), one(V, std::vector<int>(W, -1));   // sources below a branch
+    std::vector<std::vector<char>> below(V, std::vector<char>(V, 0));
+    for (size_t i = 0; i < o.size(); i++) {
+      const int v = o[i];
+      below[v][v] = 1;
+      if (T.v[v].left < 0) {
+        for (int j = 0; j < W; j++) if (owner[T.v[v].tip] == who[j]) { n[v][j] = 1; one[v][j] = T.v[v].tip; }
+      } else for (int side = 0; side < 2; side++) {
+        const int c = side ? T.v[v].right : T.v[v].left;
+        for (int j = 0; j < W; j++) if (n[c][j]) { n[v][j] += n[c][j]; one[v][j] = one[c][j]; }
+        for (int w = 0; w < V; w++) if (below[c][w]) below[v][w] = 1;
+      }
+    }
+    std::set<std::vector<int>> found;
+    for (size_t a = 0; a < o.size(); a++) for (size_t b = 0; b < a; b++) {
+      const int v = o[a], w = o[b];
+      if (below[v][w] || below[w][v]) continue;
+      std::vector<int> p = same;
+      int changed = 0;
+      for (int j = 0; j < W; j++) if (n[v][j] == 1 && n[w][j] == 1) { std::swap(p[one[v][j]], p[one[w][j]]); changed++; }
+      if (changed > 1) found.insert(p);
+    }
+    return std::vector<std::vector<int>>(found.begin(), found.end());
+  }
+  // The probability of an assignment, without the gene tree (as a logarithm)
+  double assignment(const Locus &l, const std::vector<int> &z) const {
+    std::map<std::pair<int, int>, std::vector<int>> n;              // species and accession: alleles of every source
+    for (size_t a = 0; a < z.size(); a++) if (sp[l.sp[a]].kind != PLAIN) {
+      std::vector<int> &x = n[std::make_pair(l.sp[a], l.acc[a])];
+      x.resize(sp[l.sp[a]].slots, 0);
+      x[z[a]]++;
+    }
+    double b = 0;
+    for (auto &x : n) for (size_t k = 0; k < x.second.size(); k++) {
+      const int s = x.first.first;
+      if (sp[s].kind == HYBRID) { if (x.second[k]) b += x.second[k] * std::log(share[s][k]); continue; }
+      const int c = genomes[s][k] * sp[s].per;
+      if (x.second[k] > c) return R_NegInf;
+      for (int i = 0; i < x.second[k]; i++) b += std::log((double)(c - i));
+    }
+    return b;
+  }
+  void swap_sources() {
+    const std::vector<int> who = several();
+    if (prior_only || who.size() < 2) return;
+    const std::vector<std::vector<int>> known = swaps(who);
+    std::pair<double, double> &m = moves["swap"];
+    for (size_t l = 0; l < loci.size(); l++) for (int i = 0; i < 4; i++) {
+      Locus &L = loci[l];
+      std::vector<int> z = L.z, p;
+      if (!known.empty() && u01() < 0.75) p = known[pick((int)known.size())];
+      else {                                                        // any sources
+        for (size_t k = 0; k < owner.size(); k++) p.push_back((int)k);
+        for (size_t j = 0; j < who.size(); j++) if (u01() < 0.5) {
+          std::vector<int> k;
+          for (size_t q = 0; q < genomes[who[j]].size(); q++) if (genomes[who[j]][q]) k.push_back(sp[who[j]].slot + (int)q);
+          const int x = pick((int)k.size());
+          int y = pick((int)k.size() - 1);
+          if (y >= x) y++;
+          std::swap(p[k[x]], p[k[y]]);
+        }
+      }
+      for (size_t a = 0; a < z.size(); a++) if (sp[L.sp[a]].kind != PLAIN) z[a] = p[sp[L.sp[a]].slot + z[a]] - sp[L.sp[a]].slot;
+      if (z == L.z) continue;
+      m.first++;
+      const double d = assignment(L, z) - assignment(L, L.z);
+      if (d == R_NegInf) continue;
+      std::swap(z, L.z);
+      std::unique_ptr<Data> D;
+      double b = 0;
+      if (possible([&] { D = data(L, L.now, -1); b = value(*D, T, std::vector<int>()); }) && std::log(u01()) < b - each[l] + d) {
+        L.all = std::move(D); each[l] = b; m.second++;
+      } else std::swap(z, L.z);
+    }
+  }
   void ready() {                                                    // after a new assignment
     if (!prior_only) for (size_t l = 0; l < loci.size(); l++) loci[l].all = data(loci[l], loci[l].now, -1);
     if (half[0].empty() && half[1].empty()) {
@@ -714,6 +805,7 @@ class Chain {
       if (u < 0.6) length(); else if (u < 0.85) exchange(); else prune();
     }
     if (!prior_only) for (size_t l = 0; l < loci.size(); l++) if (loci[l].trees.size() > 1) for (int i = 0; i < 3; i++) other_gene_tree((int)l);
+    swap_sources();
   }
   void cycle(int focal_moves, int free_moves) {
     std::vector<int> o;

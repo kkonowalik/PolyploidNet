@@ -577,8 +577,11 @@ lineages.
   right parent if it split from its closest relative less than about half a
   coalescent unit before the polyploid formed, whatever the ploidy.
   `simulate_gene_trees()` lets you test data sets like yours.
-* The method knows only incomplete lineage sorting and polyploid origins.
+* Most functions know only incomplete lineage sorting and polyploid origins.
   Gene flow, hidden paralogues or recombinant sequences look like either.
+  `parent_probabilities(hybrids = TRUE)` also allows hybrids among the diploids.
+* A parent that was not sampled, or is extinct, can only be noticed if it was not the
+  closest relative of a species in the data. Otherwise this species takes its place.
 * Up to 12 taxa and subgenomes (16 for the final tree) the best tree is found
   with certainty, above that by a heuristic, as always for the assignment with
   `method = "search"`. If only few starts reach the best score, increase

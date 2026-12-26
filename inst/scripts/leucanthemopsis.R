@@ -4,12 +4,17 @@
 # package repository.
 #
 #   Rscript leucanthemopsis.R            built-in engine (about 3 minutes)
+#   Rscript leucanthemopsis.R probabilities [file]
+#                                        parent_probabilities() (some hours on 4
+#                                        cores); saves the results in the file
 #   Rscript leucanthemopsis.R phylonet   also the original pipeline with
 #                                        PhyloNet 3.8.2 (needs Java and
 #                                        install_phylonet("3.8.2"))
 
 library(PolyploidNet)
-with_phylonet <- "phylonet" %in% commandArgs(trailingOnly = TRUE)
+args <- commandArgs(trailingOnly = TRUE)
+with_phylonet <- "phylonet" %in% args
+cores <- if (.Platform$OS.type == "windows") 1L else 4L
 
 d <- read_matlab_input(
   system.file("extdata", "Input_Mainz.txt", package = "PolyploidNet"),
@@ -17,6 +22,33 @@ d <- read_matlab_input(
 )
 trees <- root_gene_trees(d$trees, d$alleles, outgroup = "IA2170")
 print(check_alleles(trees, d$alleles, outgroup = "IA2170"))
+
+if ("probabilities" %in% args) {
+  # species names instead of the codes
+  name <- c(IA2170 = "Castrilanthemum", LPS131 = "Hymenostemma", LPS135 = "Prolongoa", LPS134 = "pulverulenta",
+            LPS138 = "bilbilitanum", LPS163 = "virescens", LPS166 = "pectinata", LPS064 = "alpina", LPS181 = "tomentosa",
+            LPS119_7 = "alpina 4x", LPS150_1 = "spathulifolia", LPS168_9 = "cuneata", LPS189 = "longipectinata")
+  a <- d$alleles
+  poly <- a$ploidy > 2L
+  a$species <- unname(name[a$species])
+  a$accession[poly] <- a$species[poly]
+  file <- if (length(args) > 1L) args[2L] else "leucanthemopsis-probabilities.rds"
+  cat("\n### Probabilities of the parents, all polyploids in one tree\n")
+  p <- parent_probabilities(trees, a, outgroup = "Castrilanthemum", cycles = 500, leave_out = TRUE, cores = cores)
+  saveRDS(p, file)
+  print(p)
+  print(p$links, digits = 2, row.names = FALSE)
+  print(p$polyploid_parents, digits = 2, row.names = FALSE)
+  print(p$leave_out, digits = 2, row.names = FALSE)
+  cat("\n### Would more loci help?\n")
+  more <- loci_needed(p, loci = c(10, 20), replicates = 4, cores = cores)
+  print(more)
+  cat("\n### Are there hybrids among the diploids?\n")
+  h <- parent_probabilities(trees, a, outgroup = "Castrilanthemum", cycles = 400, hybrids = TRUE, cores = cores)
+  saveRDS(list(probabilities = p, loci = more, hybrids = h), file)
+  print(h)
+  quit()
+}
 
 cat("\n### Permutation method (as published)\n")
 perm <- assign_homoeologs(trees, d$alleles, outgroup = "IA2170", method = "permutation")
@@ -31,7 +63,7 @@ print(compare_subgenomes(trees, d$alleles, outgroup = "IA2170"))
 
 cat("\n### The same question with the coalescent likelihood\n")
 who <- infer_parents(trees, d$alleles, outgroup = "IA2170",
-                     cores = if (.Platform$OS.type == "windows") 1L else 4L)
+                     cores = cores)
 print(who)
 
 cat("\n### Two subgenomes for the hexaploids, as in Fig. 4a, one for the tetraploids\n")

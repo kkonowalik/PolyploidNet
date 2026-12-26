@@ -45,7 +45,9 @@ Added by the user while this was being built:
   impossible, so they take turns: the alleles of one are summed while its lineages
   change; then they are assigned at random with their exact probabilities; then
   everything else in the tree changes. With more than five alleles per locus,
-  five random ones are summed at a time.
+  five random ones are summed at a time. Related polyploids can also exchange their
+  lineages together at a locus: otherwise a 4x and its 8x descendant, one at a time,
+  could hardly change to the other way round.
 - `parent_probabilities()`: probabilities of auto/allo, of the number of parents, of every
   possible parent, of groups of relatives, of combinations of parents, of
   polyploids as parents, of unsampled parents and of hybrids among the diploids.

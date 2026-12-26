@@ -178,6 +178,42 @@ test_that("a tetraploid is found as a parent of a hexaploid", {
   expect_equal(s$cross[1L], "4x crossed with 2x, and doubling or unreduced gametes")
 })
 
+test_that("related polyploids exchange their lineages together", {
+  # Five loci show that P comes from Q, and Q from A and B. The last one does not show which
+  # pair of alleles comes from A, so both answers are equally good and must be visited about
+  # equally often. (One species at a time can hardly change from one to the other.)
+  clear <- "(((A,(Q1,P1)),(B,(Q2,P2))),(O1,O2));"
+  open <- "(((A,B),((Q1,P1),(Q2,P2))),(O1,O2));"
+  g <- lapply(1:6, function(l) {
+    t <- ape::read.tree(text = if (l < 6L) clear else open)
+    t$tip.label <- paste0(t$tip.label, "_", l)
+    t
+  })
+  names(g) <- paste0("l", 1:6)
+  class(g) <- "multiPhylo"
+  tab <- do.call(rbind, lapply(names(g), function(l) {
+    tips <- g[[l]]$tip.label
+    s <- substr(tips, 1L, 1L)
+    data.frame(locus = l, allele = tips, species = s, accession = s, ploidy = c(A = 2L, B = 2L, O = 2L, Q = 4L, P = 8L)[s])
+  }))
+  r <- parent_probabilities(g, tab, outgroup = "O", cycles = 20, chains = 1)
+  d <- r$model$data
+  set.seed(1)
+  x <- joint_call(d, joint_control(d, 400))
+  expect_gt(x$accepted[x$move == "swap"], 50)
+  s <- joint_samples(list(x))
+  sp <- unlist(lapply(d$loci, function(l) l[[1L]][d$kind[l[[1L]] + 1L] != 0L])) + 1L
+  id <- unlist(lapply(seq_along(d$loci), function(l) names(d$loci[[l]][[1L]])[d$kind[d$loci[[l]][[1L]] + 1L] != 0L]))
+  expect_length(sp, nrow(s$origin))
+  # how often an allele of Q has the same lineage as Q1 of the first locus
+  q <- which(sp == match("Q", d$names))
+  same <- rowMeans(s$origin[q, ] == rep(s$origin[q[1L], ], each = length(q)))
+  same <- matrix(same, 2L)
+  same <- pmin(same[1L, ], same[2L, ])                              # 0: always the same pairs
+  expect_lt(max(same[1:5]), 0.25)
+  expect_gt(same[6L], 0.3)
+})
+
 test_that("a parent that was not sampled is noticed", {
   set.seed(12)
   x <- probability_data("((((A:1,B:1):1.5,P_2:2.5):1.5,(C:.4,P_1:.4):3.6):1,O:5);", c(P = 4L), 12)
