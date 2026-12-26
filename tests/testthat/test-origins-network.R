@@ -169,6 +169,10 @@ test_that("polyploid parents need the whole set of subgenomes", {
   u <- swap(t, c(X_1 = "X_4", X_4 = "X_1", X_2 = "X_3", X_3 = "X_2"))
   expect_equal(polyploid_parents(u, c(T = 4, X = 8))[, 1:4], polyploid_parents(t, c(T = 4, X = 8))[, 1:4])
   expect_equal(polyploid_parents(u, c(T = 4, X = 8))$parent, c("A", "B", "T", "C", "D"))
+  # a triploid from a tetraploid, but not the other way round
+  v <- ape::read.tree(text = "(O,(((A,(T_1,X_1)),(B,(T_2,X_2))),(C,X_3)));")
+  expect_equal(polyploid_parents(v, c(T = 4, X = 3))$parent, c("A", "B", "T", "C"))
+  expect_equal(polyploid_parents(v, c(T = 3, X = 4))$parent, c("A", "B", "A", "B", "C"))
   expect_error(polyploid_parents(rt("(O,(A,T_1));"), c(X = 4)), "no subgenomes")
   expect_error(polyploid_parents(rt("(O,(A,T_1));")), "ploidy")
 })

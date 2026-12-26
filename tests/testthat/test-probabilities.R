@@ -323,6 +323,17 @@ test_that("relations between polyploids, and the prior for them", {
   expect_equal(whole, s$whole * 1)
   expect_equal(do.call(rbind, lapply(now, function(m) m[2L, ])), s$size * 1)
   expect_true(all(colSums(whole) > 0 & colSums(whole) < s$n))
+  # the direct parents: a whole parent, or a relative of several exactly if "any" is true
+  for (j in which(d$kind == 1L)) {
+    x <- polyploid_draws(s, d, j)$table
+    poly <- tapply(x$type %in% c("polyploid", "polyploids"), factor(x$sample, seq_len(s$n)), any)
+    k <- which(r$child == j & r$what %in% c("any", "parent"))
+    if (!length(k)) { expect_false(any(poly)); next }
+    expect_equal(as.vector(poly), s$whole[, k[1L]] == 1L)
+    for (q in k[r$what[k] == "parent"]) {
+      expect_equal(seq_len(s$n) %in% x$sample[x$label == d$taxa[r$taxon[q]]], s$whole[, q] == 1L)
+    }
+  }
   # after tuning, the prior is what was asked for
   d$belief <- joint_belief(d, con, 0.5, 0.4)
   s <- joint_samples(list(joint_prior(d, con, 40000)), 0.02)
@@ -368,6 +379,8 @@ test_that("accessions of a species with one and with two origins", {
     expect_true(all(is.finite(c(y$links$x0, y$links$x1))))
     skip_floor <- y$links$floor1 - y$links$floor0 == 2L
     expect_equal(vapply(y$links$via, function(v) sum(!is.na(v)), 1L), as.integer(skip_floor))
+    y$links$via[[1L]][1L] <- 50                          # (also far away lines are in the picture)
+    expect_equal(floor_span(y)[2L], 50)
   }
   expect_equal(nrow(layout_floors(r, "species", polyploid = "X")$nodes), 2L)
   expect_equal(nrow(layout_floors(r, "species", polyploid = "T")$nodes), 1L)
@@ -419,9 +432,72 @@ test_that("two related tetraploids, and hexaploids that come from their relative
   unlink(f)
 })
 
+test_that("a relative of several polyploids: which of them, and which lineages", {
+  # P (6x) and three tetraploids; the trees are given, only their description is tested
+  set.seed(18)
+  x <- probability_data("(((A:1,(P_1:.5,Q_1:.5,S_1:.5):.5):1,(B:1,P_2:1,R_1:1):1,(C:1,(P_3:.4,Q_2:.4,R_2:.4,S_2:.4):.6):1):2,O:4);", c(P = 6L, Q = 4L, R = 4L, S = 4L), 1)
+  o <- run_options(list(pool_accessions = FALSE, cores = 1L))
+  d <- joint_data(coal_prepare(x$trees, x$alleles, "O", o, "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
+  s <- joint_samples(list(joint_prior(d, joint_control(d, 100), 4000)), 0)
+  p <- match("P", d$names)
+  t <- polyploid_draws(s, d, p)$table
+  r <- d$relations
+  some <- unique(t$sample[t$type == "polyploids"])
+  expect_gt(length(some), 20L)
+  for (i in utils::head(some, 150L)) {
+    tree <- ape::read.tree(text = s$tree[i])
+    own <- d$owner[as.integer(tree$tip.label) + 1L]
+    up <- function(v) tree$edge[match(v, tree$edge[, 2L]), 1L]
+    below <- function(v) { while (any(v > length(own))) v <- unlist(lapply(v, function(k) if (k <= length(own)) k else tree$edge[tree$edge[, 1L] == k, 2L])); v }
+    row <- t[t$sample == i, ]
+    leaf <- match(d$slot[p] + row$source - 1L, as.integer(tree$tip.label))
+    free <- leaf[row$type != "polyploid"]
+    # for each tetraploid q: the lineages of P with only tetraploids up to the first lineage of q
+    found <- lapply(which(d$names %in% c("Q", "R", "S")), function(q) {
+      group <- lapply(free, function(v) { repeat { v <- up(v); b <- below(v); if (any(own[b] == q)) return(setdiff(b, which(own == p))) } })
+      ok <- vapply(group, function(b) all(d$kind[own[b]] == 1L), TRUE)
+      have <- unlist(group[ok])
+      if (all(which(own == q) %in% have)) list(taxa = sort(unique(d$names[own[have]])), leaf = free[ok])
+    })
+    found <- Filter(Negate(is.null), found)
+    best <- found[[which.min(vapply(found, function(f) length(f$taxa), 1L))]]
+    expect_equal(unique(row$label[row$type == "polyploids"]), paste(best$taxa, collapse = " + "))
+    expect_setequal(leaf[row$type == "polyploids"], best$leaf)
+  }
+})
+
+test_that("possible hybrids: number of parents in the prior, names in the chart", {
+  set.seed(19)
+  # 22x from three diploids: at most seven different groups, although there are eleven lineages
+  x <- probability_data(paste0("((A:1,B:1,(C:.5,", paste0("P_", 1:11, ":.5", collapse = ","), "):.5):2,O:4);"), c(P = 22L), 1)
+  o <- run_options(list(pool_accessions = FALSE, cores = 1L))
+  d <- joint_data(coal_prepare(x$trees, x$alleles, "O", o, "consensus", 1e-5)$ctx, NULL, NULL, TRUE, TRUE)
+  expect_equal(possible_parents(d), 7L)
+  con <- joint_control(d, 100)
+  d$belief <- joint_belief(d, con, 0.5, 0.5)
+  s <- joint_samples(list(joint_prior(d, con, 40000)), 0.02)
+  n <- tabulate(different_parents(s, match("P", d$names)), 11L) / s$n
+  expect_true(all(abs(n[n > 0] - 1 / sum(n > 0)) < 0.1))
+  # a diploid with a name like that of a second lineage
+  x <- probability_data("((((A:.5,P_1:.5):1.5,D:2):1,((B:.5,P_2:.5):1.5,C:2):1):1,O:4);", c(P = 4L), 8)
+  x$alleles$species <- x$alleles$accession <- sub("^A$", "al_1", sub("^B$", "al_2", x$alleles$species))
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 60, chains = 2)
+  l <- layout_floors(r, min = 0.3)
+  expect_setequal(l$tree$label, c("al_1", "al_2", "C", "D", "O"))
+  expect_setequal(l$links$from, c("al_1", "al_2"))
+  # errors that explain themselves
+  y <- probability_data("((A:1,(B:.5,P_1:.5):.5,P_2:.7):2,O:4);", c(P = 4L), 2)
+  expect_error(parent_probabilities(y$trees, y$alleles, "O", hybrids = TRUE), "at least three diploid species")
+  y <- probability_data("((A:1,(X:.5,P_1:.5):.5,P_2:.7):2,O:4);", c(P = 4L), 2)
+  y$alleles$species[y$alleles$species == "X"] <- "P_2"
+  y$alleles$accession[y$alleles$accession == "X"] <- "P_2"
+  expect_error(parent_probabilities(y$trees, y$alleles, "O"), "rename the accession or the species")
+})
+
 test_that("few diploids, names, and the tree that is shown", {
   expect_equal(possible_parents(list(kind = c(0L, 0L, 0L, 1L))), 3L)        # O and two others
-  expect_equal(possible_parents(list(kind = c(0L, 0L, 2L, 1L))), 5L)
+  expect_equal(possible_parents(list(kind = c(0L, 0L, 2L, 1L))), 3L)        # A, H, and both
+  expect_equal(possible_parents(list(kind = c(0L, 0L, 0L, 2L, 1L))), 7L)
   set.seed(19)
   x <- probability_data("(((A:1,P_1:1):1,(B:1,P_2:1):1):2,O:4);", c(P = 8L), 5)
   r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 60, chains = 2)
@@ -430,8 +506,9 @@ test_that("few diploids, names, and the tree that is shown", {
   one <- x$alleles[x$alleles$species != "B", ]
   trees <- structure(lapply(x$trees, function(t) ape::keep.tip(t, intersect(t$tip.label, one$allele))), class = "multiPhylo")
   expect_error(parent_probabilities(trees, one, outgroup = "O", cycles = 20), "At least two diploid species")
-  x$alleles$species[x$alleles$species == "B"] <- x$alleles$accession[x$alleles$accession == "B"] <- "A_1"
-  expect_error(parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 20, hybrids = "A"), "rename it")
+  y <- probability_data("(((A:1,P_1:1):1,(B:1,P_2:1):1,C:2):2,O:4);", c(P = 4L), 2)
+  y$alleles$species[y$alleles$species == "B"] <- y$alleles$accession[y$alleles$accession == "B"] <- "A_1"
+  expect_error(parent_probabilities(y$trees, y$alleles, outgroup = "O", cycles = 20, hybrids = "A"), "rename it")
   # the tree has the most probable parents
   ex <- example_data()
   for (seed in 1:3) {

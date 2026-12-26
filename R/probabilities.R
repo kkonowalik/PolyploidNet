@@ -115,8 +115,9 @@
 #' parental lineages, too. Each of its alleles comes from one of them, with a share that
 #' is estimated. The table `hybrids` gives the probability that these two lineages have different closest
 #' species, the most probable
-#' parents and the shares. `hybrid_prior` is the probability before the data are seen. This
-#' covers hybrid species and strong recent introgression. It does not cover a single gene that moved
+#' parents and the shares. `hybrid_prior` is the probability of two lineages before the data are
+#' seen. By chance both can have the same closest species, so the column `prior` is lower. At least
+#' three diploid species are needed besides the outgroup. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 #' between species long ago. If a hybrid diploid was itself the parent of a polyploid,
 #' the polyploid can show the lineages of both parents of the diploid.
 #'
@@ -124,7 +125,9 @@
 #' One cycle changes the lineages of every polyploid and the rest of the tree. Its
 #' time grows with the number of alleles and species. The example takes a
 #' few seconds; the five loci and 13 species of the *Leucanthemopsis* data about one
-#' second per cycle and chain. Chains run in parallel with `cores`. Start
+#' second per cycle and chain. Chains run in parallel with `cores`. Before
+#' them, a calculation without data finds the balance of the prior. It takes a few seconds, or some
+#' minutes with 20 polyploids or accessions, whatever the number of `cycles` and `cores`. Start
 #' with 200 cycles to see how long it takes. For very high ploidies (above
 #' 12x) use [infer_parents()].
 #'
@@ -147,11 +150,11 @@
 #'   that could be its parents, before the data are seen.
 #' @param origin_prior Probability that an accession has the same origin as one of the
 #'   other accessions of its species, before the data are seen.
-#' @param hybrid_prior Probability that a diploid is a hybrid, before the data are seen.
+#' @param hybrid_prior Probability that a diploid has two parental lineages, before the data are seen.
 #' @param cores Number of processor cores.
 #' @param seed Random seed; the state of R's generator is not changed.
-#' @return An object of class `parent_probabilities`, a list of tables. All have a
-#'   column `polyploid`, and most of them `probability`, `error` and `prior`:
+#' @return An object of class `parent_probabilities`, a list of tables. Most of them have the
+#'   columns `polyploid`, `probability`, `error` and `prior`:
 #'   * `origin`: one row per polyploid, with the probabilities of `auto` and `allo`,
 #'     the most probable number of parents, `unsampled`, and `from_polyploid`, the probability that
 #'     one of the other polyploids, or a relative of several of them, is a parent;
@@ -164,9 +167,13 @@
 #'   * `scenarios`: combinations of parents, with the most probable chromosome `sets` from
 #'     each of them (in the same order), `cumulative` probabilities and the possible `cross`;
 #'   * `links`: the *direct* parents (`type`): a `"species"`, an `"unsampled"` relative of a group of
-#'     species, another `"polyploid"`, or a relative of several `"polyploids"`, with the mean number of chromosome `sets` from them. If `leave_out = TRUE`,
-#'     `lowest` and `highest` are the range without any one of the loci;
-#'   * `polyploid_parents`, `taxa`, `accessions`, `taxon_parents`, `hybrids` and `leave_out`: see above;
+#'     species, another `"polyploid"`, or a relative of several `"polyploids"`, with the mean number of
+#'     chromosome `sets` from them. If `leave_out = TRUE`, `lowest` and `highest` are the range
+#'     without any one of the loci. For a relative of several species, the list `groups_of` has
+#'     their names;
+#'   * `polyploid_parents`, `taxa`, `accessions`, `taxon_parents`, `hybrids` and `leave_out`: see
+#'     above. (`taxa`, `accessions` and `taxon_parents` have the species in the column `taxon`,
+#'     `hybrids` in the column `species`);
 #'   * `alleles`: for every allele of a polyploid the most probable closest diploids of its
 #'     parental lineage;
 #'   * `tree`: a `phylo` that represents the sampled trees: among those with the most
@@ -270,6 +277,7 @@ joint_data <- function(ctx, polyploids, sequences, hybrids, consensus) {
   if (is.logical(hybrids)) hybrids <- if (isTRUE(hybrids)) names_[setdiff(seq_along(dip), og)] else character()
   bad <- setdiff(hybrids, names_[setdiff(seq_along(dip), og)])
   if (length(bad)) stop("Not a diploid species of the ingroup: ", paste(bad, collapse = ", "), call. = FALSE)
+  if (length(hybrids) && length(dip) - length(og) < 3L) stop("`hybrids` needs at least three diploid species besides the outgroup: a hybrid and two different parents.", call. = FALSE)
   clash <- intersect(outer(hybrids, 1:2, paste, sep = "_"), names_)
   if (length(clash)) stop("The parental lineages of a possible hybrid get the names <name>_1 and <name>_2, but there is a species called ", clash[1L], ": rename it.", call. = FALSE)
   kind <- ifelse(seq_along(sid) > length(dip), 1L, ifelse(names_ %in% hybrids, 2L, 0L))
@@ -381,8 +389,13 @@ joint_belief <- function(d, control, share, origin, cycles = 30000) {
   list(lapply(f[seq_along(number)], function(v) if (length(v)) v - max(v) else v),
        lapply(f[-seq_along(number)], function(v) if (length(v)) cbind(0, v, deparse.level = 0) else v))
 }
-# With n diploids there are only 2n - 1 groups that can be closest to a lineage
-possible_parents <- function(d) 2L * (sum(d$kind == 0L) - 1L + 2L * sum(d$kind == 2L)) - 1L
+# A tree with n diploids has only 2n - 1 groups that can be closest to a lineage. (Possible
+# hybrids have two leaves, but there are not more groups than combinations of species.)
+possible_parents <- function(d) {
+  n <- sum(d$kind == 0L) - 1L
+  h <- sum(d$kind == 2L)
+  as.integer(min(2 * (n + 2 * h) - 1, 2^(n + h) - 1))
+}
 
 # Number of different groups of closest diploids of polyploid j in every sample
 different_parents <- function(s, j) {
@@ -414,7 +427,7 @@ joint_samples <- function(chains, burnin = 0.25) {
     x <- chains[[i]]
     k <- x$sample > skip
     data.frame(sample = x$sample[k] - skip + (i - 1L) * (n - skip), species = x$species[k] + 1L, source = x$source[k] + 1L,
-               amount = x$amount[k], own = x$own[k], other = x$other[k], diploids = x$diploids[k], parents = x$parents[k],
+               amount = x$amount[k], own = x$own[k], other = x$other[k], diploids = x$diploids[k], direct = x$direct[k],
                any = x$any[k], stringsAsFactors = FALSE)
   })
   later <- function(name) unlist(lapply(chains, function(x) x[[name]][-seq_len(skip)]))
@@ -476,35 +489,16 @@ may_descend <- function(parent, child) {
 polyploid_draws <- function(s, d, j) {
   t <- s$table[s$table$species == j, , drop = FALSE]
   t$sets <- t$amount * if (d$ploidy[j] %% 2L == 0L) 2 else 1
-  # closest taxon that can be a parent, or 0
-  u <- unique(t$parents)
-  near <- vapply(split_ids(u), function(i) {
-    o <- d$owner[i + 1L]
-    x <- unique(d$taxon[o])
-    if (length(x) == 1L && all(d$kind[o] == 1L)) x else 0L
-  }, 1L)
-  t$near <- near[match(t$parents, u)]
-  # is it a parent as a whole? All its lineages must be there.
-  r <- which(d$relations$what == "parent" & d$relations$child == j)
-  k <- match(t$near, d$relations$taxon[r])
-  t$whole <- !is.na(k)
-  t$whole[t$whole] <- s$whole[cbind(t$sample, r[k])[t$whole, , drop = FALSE]] == 1L
-  t$label <- ifelse(t$whole, d$taxa[pmax(t$near, 1L)], species_text(t$diploids, d))
-  t$type <- ifelse(t$whole, "polyploid", ifelse(grepl("+", t$diploids, fixed = TRUE), "unsampled", "species"))
-  # not one of the polyploids, but a relative of several of them
-  members <- list()
-  r <- which(d$relations$what == "any" & d$relations$child == j)
-  if (length(r)) {
-    taxa <- lapply(split_ids(u), function(i) { o <- d$owner[i + 1L]; if (all(d$kind[o] == 1L)) sort(unique(d$taxon[o])) else integer() })
-    k <- which(s$whole[t$sample, r] == 1L & !t$whole & lengths(taxa)[match(t$parents, u)] > 0L)
-    for (i in split(k, t$sample[k])) {
-      q <- sort(unique(unlist(taxa[match(t$parents[i], u)])))
-      if (length(q) < 2L) next
-      t$label[i] <- text <- paste(d$taxa[q], collapse = " + ")
-      t$type[i] <- "polyploids"
-      members[[text]] <- q
-    }
-  }
+  # the parent: a species, a relative of several species, a polyploid (with all of its
+  # lineages), or a relative of several polyploids
+  u <- unique(t$direct)
+  taxa <- lapply(split_ids(u), function(q) q + 1L)
+  text <- vapply(taxa, function(q) paste(sort(d$taxa[q]), collapse = " + "), "")
+  k <- match(t$direct, u)
+  several <- lengths(taxa)[k]
+  t$label <- ifelse(several > 0L, text[k], species_text(t$diploids, d))
+  t$type <- ifelse(several > 1L, "polyploids", ifelse(several == 1L, "polyploid", ifelse(grepl("+", t$diploids, fixed = TRUE), "unsampled", "species")))
+  members <- stats::setNames(taxa, text)[lengths(taxa) > 1L]
   list(table = t, n_parents = different_parents(s, j), members = members)
 }
 
@@ -1007,7 +1001,7 @@ joint_leave_out <- function(d, control, chains, cores, all) {
 
 #' @export
 print.parent_probabilities <- function(x, ...) {
-  pr <- function(p) ifelse(p > 0.995, ">0.99", ifelse(p < 0.005, "<0.01", sprintf("%.2f", p)))
+  pr <- number_text
   cat("Probable parents of polyploids (all species in one tree, multispecies coalescent)\n")
   cat(length(x$settings$loci), " loci, ", x$settings$chains, " chains of ", x$settings$cycles, " cycles\n", sep = "")
   for (i in seq_len(nrow(x$origin))) {
@@ -1066,7 +1060,7 @@ print.parent_probabilities <- function(x, ...) {
 #' Plot the probabilities of the parents
 #'
 #' @param x A result of [parent_probabilities()].
-#' @param what
+#' @param what One of these charts:
 #'   * `"floors"`: a flow chart. The diploids are at the top, with their tree, and every
 #'     ploidy has a floor of its own below. Lines connect the polyploids with
 #'     their probable *direct* parents, diploids or other polyploids; their width is the
@@ -1076,8 +1070,8 @@ print.parent_probabilities <- function(x, ...) {
 #'     is closest to a diploid species. Pale bars stand for the ancestor of several
 #'     species, or a relative that was not sampled. (If a polyploid comes from
 #'     another one, the diploid parents of the latter are shown here, too.)
-#'   * `"network"`: the most probable species tree as a network, in which the
-#'     lineages of every polyploid come together ([mul_to_network()]).
+#'   * `"network"`: the most probable species tree, with curves that join the
+#'     parental lineages of every polyploid. (For other programs: `write_network(mul_to_network(x$tree), file)`.)
 #'   * `"tree"`: the same tree with every parental lineage as a tip, and the frequencies of
 #'     the clades.
 #' @param polyploid Name of one polyploid or species (default: all; for `"floors"` and
@@ -1088,9 +1082,8 @@ print.parent_probabilities <- function(x, ...) {
 #' @param numbers For `"floors"`: write the probabilities on the lines? In brackets there is
 #'   the range without any one of the loci (after `leave_out = TRUE`) or, for species with several
 #'   accessions, the range of the accessions.
-#' @param main Title of the chart `"floors"`.
-#' @param ... Passed on to [graphics::plot()] (`"parents"`) or [ape::plot.phylo()] (`"tree"`,
-#'   `"network"`).
+#' @param main Title of the charts `"floors"` and `"network"`.
+#' @param ... Passed on to [graphics::plot()] (`"parents"`) or [ape::plot.phylo()] (`"tree"`).
 #' @return `x`, invisibly.
 #' @examples
 #' ex <- read_matlab_input(
@@ -1118,17 +1111,13 @@ plot.parent_probabilities <- function(x, what = c("floors", "parents", "network"
     return(invisible(x))
   }
   if (what == "network") {
-    t <- x$tree
-    t$node.label <- NULL
-    own <- names_[names_ %in% sub("_[0-9]+$", "", names(attr(t, "genomes")))]
-    draw(graphics::plot, list(mul_to_network(t, own)), list())
+    draw_network(x, main)
     return(invisible(x))
   }
   pal <- stats::setNames(species_colours(x$settings$taxon[names_], x$origin$ploidy), names_)
   if (what == "tree") {
     tr <- x$tree
-    own <- names_[match(sub("_[0-9]+$", "", tr$tip.label), names_)]
-    own[tr$tip.label %in% setdiff(tr$tip.label, names(attr(tr, "genomes")))] <- NA
+    own <- lineage_owner(x, tr$tip.label)
     col <- ifelse(is.na(own), "black", pal[own])
     draw(ape::plot.phylo, list(tr), list(tip.color = col, use.edge.length = FALSE, show.node.label = TRUE, cex = 0.9))
     return(invisible(x))
@@ -1140,18 +1129,18 @@ plot.parent_probabilities <- function(x, what = c("floors", "parents", "network"
   y <- seq_len(nrow(p)) + 1.6 * (match(p$polyploid, names_) - 1L) * -1
   y <- y - min(y) + 1
   lab <- trunc_line(p$closest_diploids, 34L)
-  old <- graphics::par(mar = c(4.2, 0.62 * max(nchar(lab)) + 1, 2, 3.5))
+  old <- graphics::par(mar = c(4.2, 0.42 * max(nchar(lab)) + 1, 2, 3.5))
   on.exit(graphics::par(old), add = TRUE)
   draw(graphics::plot, list(NA, xlim = c(0, 1), ylim = c(0.4, max(y) + 1.4)),
        list(xlab = "probability that a parent is closest to", ylab = "", axes = FALSE, main = "", xaxs = "i"))
   graphics::abline(v = c(0.25, 0.5, 0.75, 1), col = "grey88")
   graphics::axis(1, c(0, 0.25, 0.5, 0.75, 1), col = NA, col.ticks = "grey60")
-  graphics::rect(0, y - 0.36, p$probability, y + 0.36, col = ifelse(p$sampled, pal[p$polyploid], grDevices::adjustcolor(pal[p$polyploid], 0.4)), border = NA)
+  graphics::rect(0, y - 0.3, p$probability, y + 0.3, col = ifelse(p$sampled, pal[p$polyploid], grDevices::adjustcolor(pal[p$polyploid], 0.4)), border = NA)
   graphics::text(-0.015, y, lab, adj = 1, xpd = NA, cex = 0.85)
-  graphics::text(p$probability + 0.015, y, sprintf("%.2f", p$probability), adj = 0, xpd = NA, cex = 0.8, col = "grey30")
+  graphics::text(p$probability + 0.015, y, number_text(p$probability), adj = 0, xpd = NA, cex = 0.8, col = "grey30")
   for (n in unique(p$polyploid)) {
     o <- x$origin[x$origin$polyploid == n, ]
-    graphics::text(0, max(y[p$polyploid == n]) + 0.85, sprintf("%s (%dx): allopolyploid %.2f", n, o$ploidy, o$allo), adj = 0, xpd = NA, font = 2, col = pal[[n]])
+    graphics::text(0, max(y[p$polyploid == n]) + 0.85, paste0(n, " (", o$ploidy, "x): ", if (o$allo >= 0.5) "allopolyploid " else "autopolyploid ", number_text(max(o$allo, o$auto))), adj = 0, xpd = NA, font = 2)
   }
   invisible(x)
 }

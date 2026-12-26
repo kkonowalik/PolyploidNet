@@ -19,6 +19,15 @@ wants the evidence that was ignored so far to be used:
 
 Time matters, but it is not the main criterion.
 
+Added by the user while this was being built:
+
+- a chart like a building: diploids on the top floor, tetraploids below, then hexaploids, ...,
+  with lines whose width is the probability, and numbers for the probability and the
+  confidence; also a tree or network, and the present chart per polyploid;
+- a good way to deal with several accessions of a species: a summary for the species, and
+  each accession separately, because differences can mean a taxonomic problem or
+  several origins.
+
 ## Approaches
 
 1. **One polyploid after the other, lower ploidies first**, with `infer_parents()`.
@@ -47,15 +56,27 @@ Time matters, but it is not the main criterion.
 ## Decisions
 
 - **Prior:** every number of different parents is equally probable. This is what the
-  probabilities are relative to; the column `prior` shows it for every row.
-- **A polyploid as a parent** must have a lower ploidy and give all its parental
-  lineages. With the same or a higher ploidy, only "shares a lineage" is reported,
-  because gene trees do not show the direction.
+  probabilities are relative to; the column `prior` shows it for every row. A
+  polyploid descends from another one with probability 0.5 (`polyploid_prior`), whatever
+  the number of its lineages. Otherwise parents with several different genomes would have a
+  great disadvantage: more lineages must be in the right place (found with an 8x
+  from 6x + 2x). The sampler finds the necessary factors in a chain without data.
+- **A polyploid as a parent** must give all its parental lineages, and its gametes must
+  fit: 4x can be a parent of 6x, but also of 3x; 3x only after doubling. If it cannot be
+  a parent, only "shares a lineage" is reported, because gene trees do not show the
+  direction. If several polyploids are equally close, the parent is "a relative of" them.
+- **Accessions** of a polyploid species are separate polyploids in one tree. As possible parents
+  of others they are one taxon. A common origin means that each lineage of one accession has its
+  closest relative in another one, with no other species in between; its prior is 0.5
+  (`origin_prior`). For a clearer answer, pool the accessions if they agree.
 - **Unsampled parents:** a lineage whose closest relatives are several species
   branched off before they separated. A parent that is the sister of a sampled species cannot be
   told from this species; the length of the branch (`split`) is a hint.
 - **Hybrid diploids** have two lineages with estimated shares. Off by default,
   because it adds many possibilities.
+- **Charts:** `"floors"` shows only *direct* parents, so that a hexaploid from a tetraploid hangs
+  below the tetraploid. Relatives that were not sampled are dashed. Lines that skip a floor get a place of
+  their own there. The confidence is the range without one of the loci, or between the accessions.
 - `infer_parents()` stays: it is fast, and the only way above about 12x.
 
 ## Checks

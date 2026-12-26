@@ -19,18 +19,20 @@ A data frame with one row per polyploid and parent: \code{polyploid},
 its genomes) and \code{subgenomes} (those that come from it).
 }
 \description{
-A polyploid can itself be the parent of a polyploid of higher ploidy: a
+A polyploid can itself be the parent of another polyploid, usually of a higher ploidy: a
 tetraploid can double to an octoploid, or cross with an octoploid to give a
 dodecaploid. The higher polyploid then has the \emph{whole} set of subgenomes of
 its polyploid parent. In the MUL tree every subgenome of the parent has a
 subgenome of the descendant next to it, with no diploid in between. This
 function looks for such complete sets and explains each polyploid by as few
-parents as possible, polyploids of lower ploidy and diploid lineages.
+parents as possible, other polyploids and diploid lineages.
 }
 \details{
 For every subgenome of a polyploid the closest relatives are the species in
-the smallest clade that contains it and any diploid or any polyploid of
-lower ploidy. A polyploid counts as a parent if all its subgenomes are the
+the smallest clade that contains it and any diploid or any polyploid that can be
+a parent. This depends on the ploidies: a polyploid with an even ploidy can have descendants of
+higher ploidy, but also a triploid can come from a tetraploid (4x crossed with 2x); one with an odd ploidy
+has to double its genome (3x to 6x). A polyploid counts as a parent if all its subgenomes are the
 closest relatives of different subgenomes. It can be a parent several times
 (\code{copies}): an octoploid that is a doubled tetraploid has it twice. Among
 the possible explanations the one that covers most subgenomes is taken, and

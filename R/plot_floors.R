@@ -6,10 +6,20 @@
 # Fixed order of colours that differ for people with colour vision deficiencies, too
 chart_colours <- c("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 
+# Probabilities are never written as 1 or 0: the samples cannot show that
+number_text <- function(p) ifelse(p > 0.995, ">0.99", ifelse(p < 0.005, "<0.01", sprintf("%.2f", p)))
+
 # One colour per species; with more than eight, one per ploidy
 species_colours <- function(name, ploidy) {
   key <- if (length(unique(name)) <= length(chart_colours)) match(name, unique(name)) else match(ploidy, sort(unique(ploidy)))
   chart_colours[pmin(key, length(chart_colours))]
+}
+
+# The polyploid of every parental lineage in the tree x$tree (NA: a diploid)
+lineage_owner <- function(x, tip) {
+  o <- x$origin
+  genomes <- ifelse(o$ploidy %% 2L == 0L, o$ploidy %/% 2L, o$ploidy)
+  rep(o$polyploid, genomes)[match(tip, paste(rep(o$polyploid, genomes), sequence(genomes), sep = "_"))]
 }
 
 # Direct parents as lines: `from` (text), `to`, the probability, and its range
@@ -54,11 +64,13 @@ layout_floors <- function(x, by = "species", polyploid = NULL, min = 0.05, width
   # tree of the diploids; other lineages of polyploids and hybrids are left out
   tree <- x$tree
   g <- attr(tree, "genomes")
-  poly <- names(g)[sub("_[0-9]+$", "", names(g)) %in% o$polyploid]
-  second <- setdiff(names(g)[grepl("_2$", names(g))], poly)
-  tree <- ape::drop.tip(tree, c(poly, second))
-  first <- match(sub("_2$", "_1", second), tree$tip.label)
-  tree$tip.label[first] <- sub("_1$", "", tree$tip.label[first])
+  poly <- tree$tip.label[!is.na(lineage_owner(x, tree$tip.label))]
+  # (a possible hybrid H has the tips H_1 and H_2 if it is one, and otherwise H)
+  hybrid <- x$settings$hybrids
+  hybrid <- hybrid[paste0(hybrid, "_1") %in% names(g) & paste0(hybrid, "_2") %in% names(g)]
+  tree <- ape::drop.tip(tree, c(poly, paste0(hybrid, rep("_2", length(hybrid)))))
+  first <- match(paste0(hybrid, rep("_1", length(hybrid))), tree$tip.label)
+  tree$tip.label[first] <- hybrid
   tree$edge.length <- NULL
   n <- length(tree$tip.label)
   kids <- split(tree$edge[, 2L], factor(tree$edge[, 1L], levels = n + seq_len(tree$Nnode)))
@@ -178,8 +190,12 @@ spread <- function(want, width) {
   stats::isoreg(y)$yf + gap
 }
 
+# From the left to the right end of everything
+floor_span <- function(l) {
+  range(l$tree$x, l$ghosts$x, l$nodes$x - l$nodes$width / 2, l$nodes$x + l$nodes$width / 2, unlist(l$links$via), na.rm = TRUE)
+}
+
 draw_floors <- function(x, by, polyploid, min, numbers, main) {
-  number <- function(p) ifelse(p > 0.995, ">0.99", ifelse(p < 0.005, "<0.01", sprintf("%.2f", p)))
   ink <- "#191919"; soft <- "#666666"; pale <- "#b9b9b9"; surface <- "#ffffff"; band <- "#f4f5f7"
   old <- graphics::par(mar = c(0.4, 0.4, if (is.null(main)) 0.4 else 2.2, 0.4), xpd = NA)
   on.exit(graphics::par(old), add = TRUE)
@@ -187,17 +203,16 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
   inches <- graphics::par("pin")
   # sizes of the texts are only known in relation to the width of the chart: two rounds
   first <- layout_floors(x, by, polyploid, min)
-  span <- function(l) c(min(l$tree$x, l$ghosts$x, l$nodes$x - l$nodes$width / 2), max(l$tree$x, l$ghosts$x, l$nodes$x + l$nodes$width / 2))
   cex <- min(1, max(0.6, inches[1L] / 7))
   left <- 0.45 * cex                                      # inches for the names of the floors
-  measure <- function(l) (inches[1L] - left - 0.1) / (diff(span(l)) + 1)
+  measure <- function(l) (inches[1L] - left - 0.1) / (diff(floor_span(l)) + 1)
   inch <- measure(first)
   wide <- function(s, c = cex) graphics::strwidth(s, "inches", cex = c)
   for (k in 1:2) {
     l <- layout_floors(x, by, polyploid, min, function(s) wide(s) / inch)
     inch <- measure(l)
   }
-  xs <- span(l)
+  xs <- floor_span(l)
   xlim <- c(xs[1L] - 0.5 - left / inch, xs[2L] + 0.5 + 0.1 / inch)
   # names of the diploids: upright if they do not fit side by side
   dip <- c(l$tree$label, rep("?", nrow(l$ghosts)))
@@ -266,6 +281,11 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
     p <- curve_at(L[i, ], seq(0, 1, length.out = 60))
     graphics::lines(p$x, p$y, lwd = thick(L$probability[i]), lend = 1, lty = if (L$type[i] %in% c("unsampled", "polyploids")) "33" else 1,
                     col = grDevices::adjustcolor(L$colour[i], 0.25 + 0.55 * L$probability[i]))
+    if (L$floor0[i] > L$floor1[i]) {                      # upwards: an arrow
+      k <- length(p$x)
+      a <- (0.05 + 0.09 * L$probability[i]) * cex
+      graphics::polygon(p$x[k] + c(-a, a, 0) / inch, p$y[k] + c(-1.6 * a, -1.6 * a, 0), col = L$colour[i], border = NA)
+    }
   }
   # a relative of several polyploids: dotted lines from them to the start of the line
   for (i in which(L$type == "polyploids")) {
@@ -283,12 +303,12 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
   y <- y_of(N$floor)
   graphics::rect(N$x - N$width / 2, y - box / 2, N$x + N$width / 2, y + box / 2, col = surface, border = N$colour, lwd = 2)
   graphics::text(N$x, y + 0.2 * box, N$name, cex = cex, font = 2, col = ink)
-  graphics::text(N$x, y - 0.22 * box, paste0(ifelse(N$allo >= 0.5, "allo ", "auto "), number(pmax(N$allo, 1 - N$allo))), cex = 0.8 * cex, col = soft)
+  graphics::text(N$x, y - 0.22 * box, paste0(ifelse(N$allo >= 0.5, "allo ", "auto "), number_text(pmax(N$allo, 1 - N$allo))), cex = 0.8 * cex, col = soft)
   # what several accessions have in common
   t <- x$taxa[x$taxa$accessions > 1L & x$taxa$taxon %in% N$taxon, , drop = FALSE]
   for (i in seq_len(nrow(t))) {
     k <- which(N$taxon == t$taxon[i])
-    text <- paste0(t$accessions[i], " accessions, common origin ", number(t$one_origin[i]))
+    text <- paste0(t$accessions[i], " accessions, common origin ", number_text(t$one_origin[i]))
     if (l$by == "accession") {
       text <- paste0(t$taxon[i], ": ", text)
       graphics::segments(min(N$x[k] - N$width[k] / 2), y[k[1L]] - box / 2 - 0.04, max(N$x[k] + N$width[k] / 2), col = N$colour[k[1L]], lwd = 2)
@@ -302,7 +322,7 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
     used <- cbind(N$x - N$width / 2, y - box / 2 - 1.3 * line, N$x + N$width / 2, y + box / 2)
     for (i in rev(seq_len(nrow(L)))) {
       range <- if (is.na(L$low[i])) "" else sprintf(" (%.2f-%.2f)", L$low[i], L$high[i])
-      text <- paste0(number(L$probability[i]), range)
+      text <- paste0(number_text(L$probability[i]), range)
       w <- wide(text, c2) / inch / 2 + 0.03 / inch
       try <- c(0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82)
       z <- parts(L[i, ])
@@ -330,10 +350,91 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
     x1 <- x1 + 0.72 / inch
   }
   several <- l$by == "species" && any(several)
-  about <- c(if (nrow(l$ghosts)) "? and dashed lines: a relative that was not sampled, or is extinct.",
+  about <- c(if (any(L$floor0 > L$floor1)) "Arrow: the parent has the higher ploidy.", if (nrow(l$ghosts)) "? and dashed lines: a relative that was not sampled, or is extinct.",
              if (numbers && any(!is.na(L$low))) paste0("In brackets: ", paste(c(if (several) "lowest and highest value of the accessions",
                 if (!is.null(x$leave_out)) "without any one of the loci"), collapse = ", or "), "."))
   if (length(about)) graphics::text(x0, 1.3 * line, paste(about, collapse = "  "), adj = c(0, 0.5), cex = 0.78 * cex, col = soft)
+  if (!is.null(main)) graphics::title(main = main, adj = 0, col.main = ink)
+  invisible(l)
+}
+
+# The chart "network": the most probable species tree from left to right. The parental
+# lineages of every polyploid are coloured tips, and curves join them at the right.
+layout_network <- function(x) {
+  tree <- ape::ladderize(x$tree)
+  n <- length(tree$tip.label)
+  g <- attr(x$tree, "genomes")
+  # rows of the tips from the top, as the edges are in the tree
+  kids <- split(tree$edge[, 2L], factor(tree$edge[, 1L], levels = n + seq_len(tree$Nnode)))
+  tips_of <- function(v) if (v <= n) v else unlist(lapply(kids[[v - n]], tips_of))
+  y <- level <- numeric(n + tree$Nnode)
+  y[tips_of(n + 1L)] <- rev(seq_len(n))
+  walk <- function(v) {
+    if (v <= n) return(invisible())
+    for (k in kids[[v - n]]) walk(k)
+    level[v] <<- max(level[kids[[v - n]]]) + 1
+    y[v] <<- mean(range(y[kids[[v - n]]]))
+  }
+  walk(n + 1L)
+  tips <- data.frame(label = tree$tip.label, y = y[seq_len(n)], sets = unname(g[tree$tip.label]), stringsAsFactors = FALSE)
+  o <- x$origin
+  tips$polyploid <- lineage_owner(x, tips$label)
+  tips$sets <- tips$sets * ifelse(x$settings$ploidy[tips$polyploid] %% 2L == 0L, 2, 1)
+  # one label per polyploid, at the mean height of its lineages
+  want <- vapply(o$polyploid, function(p) mean(tips$y[tips$polyploid %in% p]), 0)
+  k <- order(want)
+  o <- o[k, ]
+  o$y <- spread(want[k], rep(1.7, length(k)))
+  o$colour <- species_colours(x$settings$taxon[x$origin$polyploid], x$origin$ploidy)[k]
+  list(edge = tree$edge, y = y, level = level, n = n, tips = tips, polyploids = o,
+       support = suppressWarnings(as.numeric(tree$node.label)))
+}
+
+draw_network <- function(x, main) {
+  ink <- "#191919"; soft <- "#666666"
+  l <- layout_network(x)
+  old <- graphics::par(mar = c(0.6, 0.6, if (is.null(main)) 0.6 else 2.2, 0.6), xpd = NA)
+  on.exit(graphics::par(old), add = TRUE)
+  graphics::plot.new()
+  size <- graphics::par("pin")
+  range <- range(l$tips$y, l$polyploids$y) + c(-1.6, 0.6)
+  cex <- max(0.55, min(1, size[2L] / diff(range) / 0.24, size[1L] / 6.5))
+  wide <- function(s, c = cex) max(0, graphics::strwidth(s, "inches", cex = c))
+  title <- paste0(l$polyploids$polyploid, " (", l$polyploids$ploidy, "x)")
+  own <- !is.na(l$tips$polyploid)
+  left <- max(1, min(0.5 * size[1L], size[1L] - wide(l$tips$label[!own]) - wide(title, 1.05 * cex) - 1.5 * cex))
+  graphics::plot.window(c(0, size[1L]), range, xaxs = "i", yaxs = "i")
+  at <- function(v) 0.15 + (left - 0.15) * (1 - v / (max(l$level) + 0.4))
+  for (i in seq_len(nrow(l$edge))) {
+    a <- l$edge[i, 1L]; b <- l$edge[i, 2L]
+    k <- if (b <= l$n && own[b]) l$polyploids$colour[match(l$tips$polyploid[b], l$polyploids$polyploid)] else soft
+    graphics::segments(at(l$level[a]), l$y[a], at(l$level[a]), l$y[b], col = soft, lwd = 1.5)
+    graphics::segments(at(l$level[a]), l$y[b], at(l$level[b]), l$y[b], col = k, lwd = if (k == soft) 1.5 else 2.5)
+  }
+  root <- l$n + 1L
+  graphics::segments(0.05, l$y[root], at(l$level[root]), col = soft, lwd = 1.5)
+  # frequencies of the clades
+  p <- l$support
+  k <- which(!is.na(p) & seq_along(p) > 1L)
+  graphics::text(at(l$level[l$n + k]) - 0.04, l$y[l$n + k], sprintf("%.2f", p[k]), adj = c(1, -0.35), cex = 0.68 * cex, col = soft)
+  graphics::text(left + 0.08, l$tips$y[!own], l$tips$label[!own], adj = c(0, 0.5), font = 3, cex = cex, col = ink)
+  # curves
+  end <- size[1L] - wide(title, 1.05 * cex) - 0.25
+  s <- seq(0, 1, length.out = 50)
+  most <- max(l$tips$sets, 1, na.rm = TRUE)
+  for (i in which(own)) {
+    q <- match(l$tips$polyploid[i], l$polyploids$polyploid)
+    y1 <- l$tips$y[i]; y2 <- l$polyploids$y[q]
+    graphics::lines(left + (end - left) * s, y1 + (y2 - y1) * (3 * s^2 - 2 * s^3), lwd = 2 + 6 * l$tips$sets[i] / most, lend = 1,
+                    col = grDevices::adjustcolor(l$polyploids$colour[q], 0.75))
+    graphics::text(left + 0.06, y1, paste0(l$tips$sets[i], "x"), adj = c(0, -0.75), cex = 0.68 * cex, col = soft)
+  }
+  o <- l$polyploids
+  graphics::points(rep(end, nrow(o)), o$y, pch = 21, cex = 1.8 * cex, bg = "#ffffff", col = o$colour, lwd = 2.5)
+  graphics::text(end + 0.15, o$y, title, adj = c(0, 0.2), font = 2, cex = 1.05 * cex, col = ink)
+  graphics::text(end + 0.15, o$y, paste(ifelse(o$allo >= 0.5, "allo", "auto"), number_text(pmax(o$allo, o$auto))), adj = c(0, 1.9), cex = 0.78 * cex, col = soft)
+  graphics::text(0.05, range[1L] + 0.5, "Numbers in the tree: how often a group was found.  Curves: chromosome sets of each parental lineage.",
+                 adj = c(0, 0.5), cex = 0.75 * cex, col = soft)
   if (!is.null(main)) graphics::title(main = main, adj = 0, col.main = ink)
   invisible(l)
 }

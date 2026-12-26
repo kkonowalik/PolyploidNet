@@ -9,6 +9,11 @@
   cannot tell which of them it was.
 * **Polyploids as parents** are part of the same analysis: 4x + 2x, 4x + 4x or
   6x + 2x for an octoploid, uneven ploidies, and so on. No order has to be assumed.
+  A parent can also be a relative of several polyploids of the data set.
+* **Several accessions of a species** are analysed separately, but in the same tree.
+  The result says how probable it is that they have a common origin, and that they have
+  the same parents, for all of them and for every pair. There is also a summary for the
+  species.
 * **Parents that were not sampled or are extinct** are recognised if their lineage
   branched off before several of the sampled species separated.
 * **Diploids that are hybrids** can be included with `hybrids = TRUE`.
@@ -16,7 +21,23 @@
   and, with `leave_out = TRUE`, the lowest and highest probability without one of
   the loci.
 * **`loci_needed()`** estimates how many loci would give a clear answer.
+
+## New charts
+
+* **`plot(x)`** draws a flow chart of the origins: the diploids with their tree at the top,
+  and one floor for every ploidy below. Lines lead from the probable parents to
+  the polyploids; their width is the probability, and the numbers are the
+  probability and its range (without one of the loci, or between accessions). It
+  can show one box per species or per accession.
+* `plot(x, "network")`: the most probable species tree, with curves that join the
+  genomes of every polyploid.
+* `plot(x, "parents")`: all possible parents of each polyploid as bars.
+
+## Other changes
+
 * `infer_parents()` gives the same results as before and is up to twice as fast.
+* `polyploid_parents()` uses the same rule for the ploidies as `parent_probabilities()`: a
+  triploid can come from a tetraploid, but a hexaploid not directly from a pentaploid.
 
 # PolyploidNet 0.5.0
 

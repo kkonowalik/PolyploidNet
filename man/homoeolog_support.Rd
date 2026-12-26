@@ -49,7 +49,7 @@ the subgenome of the reference (\code{reference});
 to each subgenome;
 \item \code{parents}: how often each combination of parents was found, polyploid
 parents included (see \code{\link[=polyploid_parents]{polyploid_parents()}});
-\item \code{polyploid_parents}: how often each \code{parent} of lower ploidy was a parent
+\item \code{polyploid_parents}: how often each other polyploid (\code{parent}) was a parent
 of each \code{polyploid}, whatever the other parents were;
 \item \code{mul_tree}: the MUL tree of the reference with the proportion of
 replicates in which each clade was found as node labels;

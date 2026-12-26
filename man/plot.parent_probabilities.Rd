@@ -18,22 +18,21 @@
 \arguments{
 \item{x}{A result of \code{\link[=parent_probabilities]{parent_probabilities()}}.}
 
-\item{what}{\itemize{
+\item{what}{One of these charts:
+\itemize{
 \item \code{"floors"}: a flow chart. The diploids are at the top, with their tree, and every
 ploidy has a floor of its own below. Lines connect the polyploids with
 their probable \emph{direct} parents, diploids or other polyploids; their width is the
 probability. Dashed lines come from relatives that were not sampled or are extinct;
 a \verb{?} in the tree shows whose relatives they are.
-\itemize{
 \item \code{"parents"}: bars for every polyploid with the probability that a parental lineage
 is closest to a diploid species. Pale bars stand for the ancestor of several
 species, or a relative that was not sampled. (If a polyploid comes from
 another one, the diploid parents of the latter are shown here, too.)
-\item \code{"network"}: the most probable species tree as a network, in which the
-lineages of every polyploid come together (\code{\link[=mul_to_network]{mul_to_network()}}).
+\item \code{"network"}: the most probable species tree, with curves that join the
+parental lineages of every polyploid. (For other programs: \code{write_network(mul_to_network(x$tree), file)}.)
 \item \code{"tree"}: the same tree with every parental lineage as a tip, and the frequencies of
 the clades.
-}
 }}
 
 \item{polyploid}{Name of one polyploid or species (default: all; for \code{"floors"} and
@@ -48,10 +47,9 @@ the clades.
 the range without any one of the loci (after \code{leave_out = TRUE}) or, for species with several
 accessions, the range of the accessions.}
 
-\item{main}{Title of the chart \code{"floors"}.}
+\item{main}{Title of the charts \code{"floors"} and \code{"network"}.}
 
-\item{...}{Passed on to \code{\link[graphics:plot.default]{graphics::plot()}} (\code{"parents"}) or \code{\link[ape:plot.phylo]{ape::plot.phylo()}} (\code{"tree"},
-\code{"network"}).}
+\item{...}{Passed on to \code{\link[graphics:plot.default]{graphics::plot()}} (\code{"parents"}) or \code{\link[ape:plot.phylo]{ape::plot.phylo()}} (\code{"tree"}).}
 }
 \value{
 \code{x}, invisibly.

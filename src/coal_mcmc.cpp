@@ -97,6 +97,8 @@ class Relations {
     W = (int)(owner.size() + 63) / 64;
     dip = Bits(W, 0);
     leaves.assign(sp.size(), Bits(W, 0));
+    taxon.clear();
+    for (size_t s = 0; s < sp.size(); s++) taxon.push_back(sp[s].taxon);
     for (size_t k = 0; k < owner.size(); k++) {
       set(leaves[owner[k]], (int)k);
       if (sp[owner[k]].kind != POLYPLOID) set(dip, (int)k);
@@ -119,6 +121,47 @@ class Relations {
     leaves_below(T, o, below);
     answer(T, o, below, whole, size);
   }
+  // For every lineage (node) of a polyploid: the polyploid (taxon) that it comes from, if that is a
+  // parent as a whole. If the other lineages come from a relative of several polyploids: all of
+  // these. `whole`: the result of answer().
+  std::vector<std::vector<int>> direct(const Tree &T, const std::vector<int> &whole) const {
+    std::vector<std::vector<int>> out(T.v.size());
+    std::vector<int> o;
+    std::vector<uint64_t> below;
+    leaves_below(T, o, below);
+    const uint64_t *all = &below[T.root * W];
+    Bits c;
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == PARENT && whole[i]) for (size_t k = 0; k < o.size(); k++) if (of_species(T, o[k], list[i].child)) {
+      closest(T, below, o[k], list[i].among, c);
+      if (!outside(c, list[i].same)) out[o[k]].assign(1, list[i].taxon);
+    }
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == ANY && whole[i]) {
+      const Relation &r = list[i];
+      std::vector<int> nodes, taxa;                    // the best group: as few species as possible
+      for (size_t a = 0; a < r.of.size(); a++) {
+        const Bits &other = leaves[r.of[a]];
+        Bits have(W, 0), group(W, 0);
+        std::vector<int> used, names;
+        for (size_t k = 0; k < o.size(); k++) if (of_species(T, o[k], r.child) && out[o[k]].empty()) {
+          const int p = closest(T, below, o[k], other, c);
+          if (p < 0) continue;
+          Bits g(W);
+          for (int w = 0; w < W; w++) g[w] = below[p * W + w] & r.among[w];
+          if (outside(g, r.same)) continue;
+          add(have, c); add(group, g); used.push_back(o[k]);
+        }
+        bool complete = !used.empty();
+        for (int w = 0; w < W; w++) if (have[w] != (all[w] & other[w])) complete = false;
+        if (!complete) continue;
+        for (size_t s = 0; s < leaves.size(); s++) if (common(group, leaves[s])) names.push_back(taxon[s]);
+        std::sort(names.begin(), names.end());
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        if (taxa.empty() || names.size() < taxa.size()) { taxa = names; nodes = used; }
+      }
+      for (size_t k = 0; k < nodes.size(); k++) out[nodes[k]] = taxa;
+    }
+    return out;
+  }
   double prior(const Tree &T) const {
     if (number.empty()) return 0;
     std::vector<int> n, whole, size;
@@ -134,7 +177,8 @@ class Relations {
   // Finds the factors that give the wanted probabilities (`aims`): in a chain without data, the factor
   // of the present state becomes a little smaller, and all others larger, in steps
   // that get shorter and shorter (stochastic approximation). The result is the mean of
-  // the second half.
+  // the second half. Numbers of parents that never occur may be impossible (the two lineages
+  // of a hybrid diploid count as one species), so the others share their probability.
   std::vector<std::vector<double>> aims;               // [species][number of different parents - 1]
   std::vector<double> aim;                             // [relation]: probability that it is true, or < 0
   void learn(const Tree &T, int now, int cycles) {
@@ -143,13 +187,21 @@ class Relations {
     if (now == 1) {
       visits.resize(list.size());
       for (size_t i = 0; i < list.size(); i++) visits[i].assign(list[i].yes.size(), 0);
+      seen.resize(number.size());
+      for (size_t s = 0; s < number.size(); s++) seen[s].assign(number[s].size(), 0);
       mean.assign(factors().size(), 0.0);
       added = 0;
     }
     const double most = 25;
-    for (size_t s = 0; s < number.size(); s++) for (size_t k = 0; k < number[s].size(); k++) {
-      double &x = number[s][k];
-      x = std::min(most, std::max(-most, x + gain(now) * (aims[s][k] - (n[s] == (int)k + 1))));
+    for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) {
+      seen[s][n[s] - 1] = 1;
+      double sum = 0;
+      for (size_t k = 0; k < number[s].size(); k++) if (seen[s][k]) sum += aims[s][k];
+      for (size_t k = 0; k < number[s].size(); k++) {
+        double &x = number[s][k];
+        const double want = seen[s][k] && sum > 0 ? aims[s][k] / sum : aims[s][k];
+        x = std::min(most, std::max(-most, x + gain(now) * (want - (n[s] == (int)k + 1))));
+      }
     }
     for (size_t i = 0; i < list.size(); i++) if (aim[i] >= 0) {
       const size_t z = cell(i, size);
@@ -165,11 +217,13 @@ class Relations {
 
  private:
   int W;
-  std::vector<int> owner, twice;                       // species of a leaf; possible hybrids
+  std::vector<int> owner, twice, taxon;                // species of a leaf; possible hybrids; taxon of a species
   Bits dip;                                            // leaves of diploids
   std::vector<Bits> leaves;                            // of a species
   static void set(Bits &x, int k) { x[k / 64] |= (uint64_t)1 << (k % 64); }
   static void add(Bits &x, const Bits &y) { for (size_t w = 0; w < x.size(); w++) x[w] |= y[w]; }
+  static bool outside(const Bits &x, const Bits &y) { for (size_t w = 0; w < x.size(); w++) if (x[w] & ~y[w]) return true; return false; }
+  bool of_species(const Tree &T, int v, int s) const { return T.v[v].tip >= 0 && owner[T.v[v].tip] == s; }
   static bool common(const Bits &x, const Bits &y) { for (size_t w = 0; w < x.size(); w++) if (x[w] & y[w]) return true; return false; }
   void leaves_below(const Tree &T, std::vector<int> &o, std::vector<uint64_t> &below) const {
     postorder(T, T.root, o);
@@ -190,7 +244,7 @@ class Relations {
     }
     return -1;
   }
-  std::vector<std::vector<int>> visits;
+  std::vector<std::vector<int>> visits, seen;
   std::vector<double> mean;                            // sum of the factors in the second half
   int added;
   static double gain(int n) { return std::min(0.5, 30.0 / n); }
@@ -684,7 +738,8 @@ class Chain {
 struct Lines {
   std::vector<int> sample, species, source;
   std::vector<double> amount, own, other;              // genomes or share; length of the branches to the closest species
-  std::vector<std::string> diploids, parents, any;     // the closest leaves (slots) of different kinds
+  std::vector<std::string> diploids, any;              // the closest leaves (slots) of different kinds
+  std::vector<std::string> direct;                     // polyploids (taxa) that it comes from
   std::vector<int> whole, size;                        // [sample][relation]
 };
 std::string join(const std::vector<int> &x) { std::string s; for (size_t i = 0; i < x.size(); i++) s += (i ? "+" : "") + std::to_string(x[i]); return s; }
@@ -699,6 +754,10 @@ void describe(const Chain &C, int number, Lines &out) {
     if (x.left < 0) below[o[i]].push_back(x.tip);
     else { below[o[i]] = below[x.left]; below[o[i]].insert(below[o[i]].end(), below[x.right].begin(), below[x.right].end()); }
   }
+  std::vector<int> whole, size;
+  C.relations.answer(T, whole, size);
+  out.whole.insert(out.whole.end(), whole.begin(), whole.end()); out.size.insert(out.size.end(), size.begin(), size.end());
+  const std::vector<std::vector<int>> direct = C.relations.direct(T, whole);
   for (size_t v = 0; v < T.v.size(); v++) {
     const int slot = T.v[v].tip;
     if (slot < 0) continue;
@@ -706,7 +765,8 @@ void describe(const Chain &C, int number, Lines &out) {
     if (C.sp[s].kind == PLAIN) continue;
     out.sample.push_back(number); out.species.push_back(s); out.source.push_back(k);
     out.amount.push_back(C.sp[s].kind == POLYPLOID ? C.genomes[s][k] : C.share[s][k]);
-    for (int what = 0; what < 3; what++) {              // diploids; also polyploids that can be parents; all other species
+    out.direct.push_back(join(direct[v]));
+    for (int what = 0; what < 2; what++) {              // diploids; all other species
       std::vector<int> c;
       int p = (int)v;
       while (c.empty() && T.v[p].parent >= 0) {
@@ -714,8 +774,7 @@ void describe(const Chain &C, int number, Lines &out) {
         for (size_t i = 0; i < below[p].size(); i++) {
           const int t = C.owner[below[p][i]];
           if (t == s) continue;
-          const bool dip = C.sp[t].kind != POLYPLOID;
-          if (dip || (what == 2 && C.sp[t].taxon != C.sp[s].taxon) || (what == 1 && may_descend(C.sp[t].ploidy, C.sp[s].ploidy))) c.push_back(below[p][i]);
+          if (C.sp[t].kind != POLYPLOID || (what == 1 && C.sp[t].taxon != C.sp[s].taxon)) c.push_back(below[p][i]);
         }
       }
       std::sort(c.begin(), c.end());
@@ -733,12 +792,9 @@ void describe(const Chain &C, int number, Lines &out) {
           if (q == p && !(x > down)) down = x;           // (also if down is still NA)
         }
         out.own.push_back(up); out.other.push_back(down);
-      } else (what == 1 ? out.parents : out.any).push_back(join(c));
+      } else out.any.push_back(join(c));
     }
   }
-  std::vector<int> whole, size;
-  C.relations.answer(T, whole, size);
-  out.whole.insert(out.whole.end(), whole.begin(), whole.end()); out.size.insert(out.size.end(), size.begin(), size.end());
 }
 void newick(const Tree &T, int v, std::string &s) {
   const Node &x = T.v[v];
@@ -882,7 +938,7 @@ extern "C" {
 // Returns a list with a table of the sources of every sample, the trees and the
 // log-likelihoods.
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
-  static const char *const nm[] = {"sample", "species", "source", "amount", "own", "other", "diploids", "parents", "any",
+  static const char *const nm[] = {"sample", "species", "source", "amount", "own", "other", "diploids", "direct", "any",
                                    "tree", "backbone", "loglik", "move", "proposed", "accepted", "origin", "whole", "size", "factors"};
   char errmsg[256] = "";
   SEXP ans = PROTECT(Rf_allocVector(VECSXP, 19));
@@ -916,7 +972,7 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
     what.push_back("left out"); tried.push_back(C.tries); taken.push_back(C.waits);
     SET_VECTOR_ELT(ans, 0, integers(out.sample)); SET_VECTOR_ELT(ans, 1, integers(out.species)); SET_VECTOR_ELT(ans, 2, integers(out.source));
     SET_VECTOR_ELT(ans, 3, numbers(out.amount)); SET_VECTOR_ELT(ans, 4, numbers(out.own)); SET_VECTOR_ELT(ans, 5, numbers(out.other));
-    SET_VECTOR_ELT(ans, 6, text(out.diploids)); SET_VECTOR_ELT(ans, 7, text(out.parents)); SET_VECTOR_ELT(ans, 8, text(out.any));
+    SET_VECTOR_ELT(ans, 6, text(out.diploids)); SET_VECTOR_ELT(ans, 7, text(out.direct)); SET_VECTOR_ELT(ans, 8, text(out.any));
     SET_VECTOR_ELT(ans, 9, text(trees)); SET_VECTOR_ELT(ans, 10, text(back)); SET_VECTOR_ELT(ans, 11, numbers(lik));
     SET_VECTOR_ELT(ans, 12, text(what)); SET_VECTOR_ELT(ans, 13, numbers(tried)); SET_VECTOR_ELT(ans, 14, numbers(taken)); SET_VECTOR_ELT(ans, 15, integers(origin));
     SET_VECTOR_ELT(ans, 16, integers(out.whole)); SET_VECTOR_ELT(ans, 17, integers(out.size));

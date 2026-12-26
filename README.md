@@ -168,8 +168,8 @@ polyploids and visits thousands of versions of it, each as often as it is
 probable. It answers:
 
 - **Auto- or allopolyploid?** With a probability instead of "not decided".
-- **Which parents?** Every diploid and every polyploid of lower ploidy is a
-  candidate. If the data cannot tell related species apart, look at the probability of
+- **Which parents?** Every diploid is a candidate, and every polyploid whose ploidy
+  allows it. If the data cannot tell related species apart, look at the probability of
   the group.
 - **Which combination?** For example, was an octoploid 4x + 4x, 6x + 2x, or a doubled
   4x? All of them are compared, and no order of events has to be assumed. Uneven
@@ -180,7 +180,19 @@ probable. It answers:
 - **How sure is this?** Besides the probability there are the error of the
   calculation and, with `leave_out = TRUE`, the range of the probability when one locus at a
   time is left out.
+- **Do the accessions of a species have the same origin?** Every accession of a polyploid
+  is analysed separately, but in the same tree. The result gives the probability of
+  a common origin and of the same parents. If they agree, pool them
+  (`pool_accessions = TRUE`) for a clearer answer. If not, the species arose more
+  than once, or the name covers more than one species.
 - **Would more loci help?** `loci_needed()` simulates data like yours with more loci.
+
+`plot(p)` draws all this as a flow chart: the diploids with their tree at the top, and
+one floor for each ploidy below. The width of a line is the probability that
+this is a parent. `plot(p, by = "accession")` shows every accession, and
+`plot(p, "network")` the species tree in which the genomes of each polyploid are joined.
+
+@@FIGURE@@
 
 @@RESULTS@@
 

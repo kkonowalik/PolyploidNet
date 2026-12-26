@@ -54,7 +54,7 @@
 #'     to each subgenome;
 #'   * `parents`: how often each combination of parents was found, polyploid
 #'     parents included (see [polyploid_parents()]);
-#'   * `polyploid_parents`: how often each `parent` of lower ploidy was a parent
+#'   * `polyploid_parents`: how often each other polyploid (`parent`) was a parent
 #'     of each `polyploid`, whatever the other parents were;
 #'   * `mul_tree`: the MUL tree of the reference with the proportion of
 #'     replicates in which each clade was found as node labels;

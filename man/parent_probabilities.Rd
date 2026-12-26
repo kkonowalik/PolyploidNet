@@ -55,15 +55,15 @@ that could be its parents, before the data are seen.}
 \item{origin_prior}{Probability that an accession has the same origin as one of the
 other accessions of its species, before the data are seen.}
 
-\item{hybrid_prior}{Probability that a diploid is a hybrid, before the data are seen.}
+\item{hybrid_prior}{Probability that a diploid has two parental lineages, before the data are seen.}
 
 \item{cores}{Number of processor cores.}
 
 \item{seed}{Random seed; the state of R's generator is not changed.}
 }
 \value{
-An object of class \code{parent_probabilities}, a list of tables. All have a
-column \code{polyploid}, and most of them \code{probability}, \code{error} and \code{prior}:
+An object of class \code{parent_probabilities}, a list of tables. Most of them have the
+columns \code{polyploid}, \code{probability}, \code{error} and \code{prior}:
 \itemize{
 \item \code{origin}: one row per polyploid, with the probabilities of \code{auto} and \code{allo},
 the most probable number of parents, \code{unsampled}, and \code{from_polyploid}, the probability that
@@ -77,9 +77,13 @@ parent belongs to the group), and \code{where}, the smallest group for each pare
 \item \code{scenarios}: combinations of parents, with the most probable chromosome \code{sets} from
 each of them (in the same order), \code{cumulative} probabilities and the possible \code{cross};
 \item \code{links}: the \emph{direct} parents (\code{type}): a \code{"species"}, an \code{"unsampled"} relative of a group of
-species, another \code{"polyploid"}, or a relative of several \code{"polyploids"}, with the mean number of chromosome \code{sets} from them. If \code{leave_out = TRUE},
-\code{lowest} and \code{highest} are the range without any one of the loci;
-\item \code{polyploid_parents}, \code{taxa}, \code{accessions}, \code{taxon_parents}, \code{hybrids} and \code{leave_out}: see above;
+species, another \code{"polyploid"}, or a relative of several \code{"polyploids"}, with the mean number of
+chromosome \code{sets} from them. If \code{leave_out = TRUE}, \code{lowest} and \code{highest} are the range
+without any one of the loci. For a relative of several species, the list \code{groups_of} has
+their names;
+\item \code{polyploid_parents}, \code{taxa}, \code{accessions}, \code{taxon_parents}, \code{hybrids} and \code{leave_out}: see
+above. (\code{taxa}, \code{accessions} and \code{taxon_parents} have the species in the column \code{taxon},
+\code{hybrids} in the column \code{species});
 \item \code{alleles}: for every allele of a polyploid the most probable closest diploids of its
 parental lineage;
 \item \code{tree}: a \code{phylo} that represents the sampled trees: among those with the most
@@ -218,8 +222,9 @@ With \code{hybrids = TRUE}, or with the names of some species, a diploid can hav
 parental lineages, too. Each of its alleles comes from one of them, with a share that
 is estimated. The table \code{hybrids} gives the probability that these two lineages have different closest
 species, the most probable
-parents and the shares. \code{hybrid_prior} is the probability before the data are seen. This
-covers hybrid species and strong recent introgression. It does not cover a single gene that moved
+parents and the shares. \code{hybrid_prior} is the probability of two lineages before the data are
+seen. By chance both can have the same closest species, so the column \code{prior} is lower. At least
+three diploid species are needed besides the outgroup. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 between species long ago. If a hybrid diploid was itself the parent of a polyploid,
 the polyploid can show the lineages of both parents of the diploid.
 }
@@ -229,7 +234,9 @@ the polyploid can show the lineages of both parents of the diploid.
 One cycle changes the lineages of every polyploid and the rest of the tree. Its
 time grows with the number of alleles and species. The example takes a
 few seconds; the five loci and 13 species of the \emph{Leucanthemopsis} data about one
-second per cycle and chain. Chains run in parallel with \code{cores}. Start
+second per cycle and chain. Chains run in parallel with \code{cores}. Before
+them, a calculation without data finds the balance of the prior. It takes a few seconds, or some
+minutes with 20 polyploids or accessions, whatever the number of \code{cycles} and \code{cores}. Start
 with 200 cycles to see how long it takes. For very high ploidies (above
 12x) use \code{\link[=infer_parents]{infer_parents()}}.
 }

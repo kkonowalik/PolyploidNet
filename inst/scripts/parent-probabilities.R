@@ -29,7 +29,7 @@ through <- function(X, i, p = NULL, who = "Q") {
   else sprintf("(%s:.8,(%s_%d:.3,P_%d:.3):.5):1.2", X, who, i, p)
 }
 # genome i of Q and genome p of P come from relatives of X independently
-apart <- function(X, i, p) sprintf("((%s:.4,P_%d:.4):.4,Q_%d:.8):1.2", X, p, i)
+apart <- function(X, i, p, who = "Q") sprintf("((%s:.4,P_%d:.4):.4,%s_%d:.8):1.2", X, p, who, i)
 
 cases <- list(
   auto4 = list(what = "autotetraploid", tree = base(from("A", 1)), ploidy = c(P = 4), truth = "A"),
@@ -48,6 +48,13 @@ cases <- list(
   q64_5x = list(what = "5x from 6x and 4x",
                 tree = base(through("A", 1, 1), "((B:.8,(Q_2:.3,P_2:.3):.5):.4,(R_1:.4,P_4:.4):.8):.8", through("C", 3, 3), through("D", 2, 5, "R")),
                 ploidy = c(Q = 6, R = 4, P = 5), truth = "Q x R"),
+  # P and S are two accessions of the species T
+  acc_one = list(what = "two accessions with one origin", tree = base(through("A", 1, 1, "S"), through("B", 2, 2, "S")),
+                 ploidy = c(P = 4, S = 4), species = "T", truth = "A x B"),
+  acc_same = list(what = "two accessions, the same cross twice", tree = base(apart("A", 1, 1, "S"), "((B:.4,S_2:.4):.4,P_2:.8):1.2"),
+                  ploidy = c(P = 4, S = 4), species = "T", truth = "A x B"),
+  acc_two = list(what = "two accessions with one common parent", tree = base(apart("A", 1, 1, "S"), from("B", 2), from("C", 2, "S")),
+                 ploidy = c(P = 4, S = 4), species = "T", truth = "A x B"),
   # the parent was the sister of C, which is all that the data can show
   extinct = list(what = "4x, one parent an extinct sister of C", tree = base(from("A", 1), D = "P_2:2"), ploidy = c(P = 4), truth = "A x C"),
   extinct2 = list(what = "4x, one parent an extinct sister of A", tree = base(B = "P_2:2", C = from("C", 1)), ploidy = c(P = 4), truth = "A x C"),
@@ -74,9 +81,10 @@ gene_trees <- function(x, loci) {
   })
   structure(g, names = paste0("L", seq_len(loci)), class = "multiPhylo")
 }
-species_table <- function(g, ploidy) {
+species_table <- function(g, x) {
+  ploidy <- x$ploidy
   al <- lapply(g, `[[`, "tip.label"); a <- unlist(al, use.names = FALSE); s <- sub("_.*", "", a)
-  allele_table(rep(names(g), lengths(al)), a, s, s, ifelse(s %in% names(ploidy), ploidy[s], 2L))
+  allele_table(rep(names(g), lengths(al)), a, s, if (is.null(x$species)) s else ifelse(s %in% names(ploidy), x$species, s), ifelse(s %in% names(ploidy), ploidy[s], 2L))
 }
 
 ## Analysis --------------------------------------------------------------------
@@ -85,7 +93,7 @@ one <- function(case, loci, rep, hybrids) {
   seed <- rep + 1000L * match(case, names(cases)) + 100000L * loci
   set.seed(seed)
   g <- gene_trees(x, loci)
-  time <- system.time(r <- parent_probabilities(g, species_table(g, x$ploidy), outgroup = "O", cycles = 200, chains = 2,
+  time <- system.time(r <- parent_probabilities(g, species_table(g, x), outgroup = "O", cycles = 200, chains = 2,
                                                 hybrids = hybrids, seed = seed))[["elapsed"]]
   o <- r$origin[r$origin$polyploid == "P", ]
   s <- r$scenarios[r$scenarios$polyploid == "P", ]
@@ -94,6 +102,7 @@ one <- function(case, loci, rep, hybrids) {
   data.frame(case, loci, rep, hybrids, right = s$parents[1] == x$truth, p_best = s$probability[1],
              p_true = sum(s$probability[s$parents == x$truth]), allo = o$allo, unsampled = o$unsampled,
              Q = of("Q"), R = of("R"), H = if (hybrids) r$hybrids$hybrid[r$hybrids$species == "H"] else NA,
+             one_origin = r$taxa$one_origin[1], same_parents = r$taxa$same_parents[1],
              other_hybrids = if (hybrids) max(r$hybrids$hybrid[r$hybrids$species != "H"]) else NA, seconds = time)
 }
 
@@ -109,7 +118,7 @@ if (part == "run") {
 
 r <- do.call(rbind, lapply(list.files(out, "\\.rds$", full.names = TRUE), readRDS))
 if (is.null(r)) quit()
-a <- stats::aggregate(r[c("right", "p_best", "p_true", "allo", "unsampled", "Q", "R", "H", "other_hybrids", "seconds")],
+a <- stats::aggregate(r[c("right", "p_best", "p_true", "allo", "unsampled", "Q", "R", "one_origin", "same_parents", "H", "other_hybrids", "seconds")],
                       r[c("loci", "hybrids", "case")], mean, na.rm = TRUE)
 a$n <- stats::aggregate(r$rep, r[c("loci", "hybrids", "case")], length)$x
 a <- a[order(match(a$case, names(cases)), a$hybrids, a$loci), ]

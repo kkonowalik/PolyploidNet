@@ -118,9 +118,14 @@ p <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 200,
 p
 ```
 
-```{r probabilities-plot, fig.width = 7, fig.height = 4}
-plot(p)                        # what = "tree" shows the species tree
+```{r probabilities-plot, fig.width = 7, fig.height = 5}
+plot(p)
 ```
+
+The diploids are at the top, with their tree, and every ploidy has a floor below. A line
+leads from each probable parent to the polyploid. Its width, and the number, are the
+probability. `plot(p, "parents")` shows all candidates as bars, and `plot(p, "network")`
+the species tree in which the genomes of each polyploid are joined.
 
 * **Probability** says which answer is the more likely one, given the gene trees.
   `p$parents` has every candidate. If two related species share the
@@ -138,7 +143,7 @@ plot(p)                        # what = "tree" shows the species tree
   in your data.
 
 How many loci would make the answer clear? `loci_needed(p)` simulates data like
-yours with 2, 5, 10, ... loci:
+yours with 5, 10, 20 and 40 loci:
 
 ```{r loci-needed, eval = FALSE}
 loci_needed(p)
@@ -158,6 +163,64 @@ compare_subgenomes(ex$trees, ex$alleles, outgroup = "O")
 
 It is quick and agrees here, but it misses many close parents. "Not shown" does
 not mean autopolyploid.
+
+### Several accessions of a species
+
+Often there are several accessions of a polyploid species, and it is not clear
+whether they belong together. The species may have arisen more than once, or the
+name may cover several species. By default every accession is therefore analysed as
+a polyploid of its own, but in the same tree as the others. Here three accessions of
+`T` are simulated. `T1` and `T2` come from `A` and `C`, but `T3` comes from `B` and `D`:
+
+```{r accessions-data}
+truth <- ape::read.tree(text = paste0(
+  "((((A:.8,(T1_1:.2,T2_1:.2):.6):1.2,(B:.5,T3_1:.5):1.5):1,",
+  "((C:.8,(T1_2:.2,T2_2:.2):.6):1.2,(D:.5,T3_2:.5):1.5):1):1,O:5);"))
+set.seed(5)
+trees_t <- simulate_gene_trees(truth, 8, alleles = c(
+  A = 2, B = 2, C = 2, D = 2, O = 1, T1_1 = 1, T1_2 = 1, T2_1 = 1, T2_2 = 1,
+  T3_1 = 1, T3_2 = 1))
+tab_t <- do.call(rbind, lapply(names(trees_t), function(l) {
+  allele <- trees_t[[l]]$tip.label
+  accession <- sub("_.*", "", allele)
+  allele_table(l, allele, accession, species = sub("^T.*", "T", accession),
+               ploidy = ifelse(grepl("^T", accession), 4L, 2L))
+}))
+```
+
+```{r accessions, fig.width = 7, fig.height = 5}
+pt <- parent_probabilities(trees_t, tab_t, outgroup = "O", cycles = 100,
+                           chains = 2, seed = 1)
+pt$taxa
+pt$accessions
+plot(pt, by = "accession")
+```
+
+`one_origin` is the probability of a common origin, `same_parents` of the same parents.
+What to do next depends on them:
+
+* **Common origin probable:** run the analysis again with `pool_accessions = TRUE`. The
+  accessions then count as one polyploid with more alleles, which gives a
+  clearer answer.
+* **The same parents, but no common origin:** the same cross happened more than once. Keep
+  the accessions apart.
+* **Different parents:** the name covers polyploids of different origin. Look at
+  `pt$accessions` to see which of them belong together, and at the taxonomy.
+* **Something in between:** the data do not decide it. Report both, and see
+  `loci_needed()`.
+
+`pt$taxon_parents` and `plot(pt)` are the summary for the species: the mean of the
+accessions, and the lowest and the highest value. The other functions of the package, such
+as `infer_parents()` and `assign_homoeologs()`, also treat every accession
+separately unless you set `pool_accessions = TRUE`.
+
+Alleles of a diploid species are always taken together. If you doubt that the accessions of
+a diploid species belong together, give them different names in the column `species`:
+
+```{r split-diploid, eval = FALSE}
+split <- tab$species == "A"
+tab$species[split] <- tab$accession[split]
+```
 
 ## 3. Support
 
@@ -310,7 +373,9 @@ px$scenarios[px$scenarios$polyploid == "X",
 
 `parent` is the probability that `T`, with all its subgenomes, is a parent of `X`;
 `shares_lineage` that they have at least one parental lineage in common. For the other
-direction only the latter is given, because a parent must have the lower ploidy.
+direction only the latter is given, because a hexaploid cannot be the parent of a
+tetraploid without losing genomes. (With uneven ploidies it can be the other way
+round: a triploid can come from a tetraploid and a diploid.)
 
 Keep in mind what gene trees cannot show:
 
