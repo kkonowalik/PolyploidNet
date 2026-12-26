@@ -465,18 +465,26 @@ A probability of 0.8 is right if such statements are true in 80% of the cases. T
 test this, species trees were drawn at random from the prior of the method, gene
 trees were simulated on them, and the method was asked for its probabilities. The
 species were three diploids and an outgroup, a tetraploid with two accessions, a triploid
-and a hexaploid, with four loci: 260 data sets, chains of 300 cycles. Each cell shows the mean
-probability / how often it was true (number of statements):
+and a hexaploid, with four loci: 520 data sets, chains of 300 cycles. In half of them one of
+the diploids could be a hybrid (`hybrids`). Each cell shows the mean probability / how often
+it was true (number of statements):
 
-| Probability | all statements | number of parents | closest to species X | another polyploid is a parent | the accessions have a common origin |
-|---|---|---|---|---|---|
-| 0 to 0.05 | 0.00 / 0.00 (4312) | 0.00 / 0.01 (1314) | 0.00 / 0.01 (2323) | 0.00 / 0.00 (557) | 0.00 / 0.00 (118) |
-| 0.05 to 0.2 | 0.11 / 0.12 (595) | 0.11 / 0.10 (139) | 0.11 / 0.13 (397) | 0.11 / 0.13 (54) | 0.12 / 0.20 (5) |
-| 0.2 to 0.4 | 0.29 / 0.30 (364) | 0.30 / 0.35 (77) | 0.28 / 0.29 (238) | 0.30 / 0.27 (45) | 0.33 / 0.50 (4) |
-| 0.4 to 0.6 | 0.50 / 0.49 (275) | 0.50 / 0.49 (68) | 0.50 / 0.48 (168) | 0.53 / 0.67 (30) | 0.49 / 0.33 (9) |
-| 0.6 to 0.8 | 0.70 / 0.71 (288) | 0.70 / 0.68 (72) | 0.70 / 0.72 (169) | 0.70 / 0.74 (38) | 0.74 / 0.67 (9) |
-| 0.8 to 0.95 | 0.88 / 0.88 (392) | 0.88 / 0.89 (125) | 0.88 / 0.84 (192) | 0.88 / 0.95 (61) | 0.87 / 0.93 (14) |
-| 0.95 to 1 | 0.99 / 0.99 (1834) | 0.99 / 0.99 (805) | 0.99 / 0.99 (673) | 0.99 / 0.99 (255) | 0.99 / 0.98 (101) |
+| Probability | all statements | number of parents | closest to species X | another polyploid is a parent | the accessions have a common origin | the diploid is a hybrid |
+|---|---|---|---|---|---|---|
+| 0 to 0.05 | 0.00 / 0.00 (8647) | 0.00 / 0.00 (2584) | 0.01 / 0.01 (4711) | 0.00 / 0.00 (1138) | 0.00 / 0.00 (214) | 0.02 / 0.03 (179) |
+| 0.05 to 0.2 | 0.11 / 0.10 (1215) | 0.11 / 0.08 (339) | 0.11 / 0.10 (729) | 0.11 / 0.10 (135) | 0.11 / 0.25 (12) | 0.10 / 0.09 (46) |
+| 0.2 to 0.4 | 0.29 / 0.27 (663) | 0.28 / 0.28 (148) | 0.29 / 0.29 (427) | 0.31 / 0.21 (76) | 0.32 / 0.25 (12) | 0.29 / 0.42 (12) |
+| 0.4 to 0.6 | 0.50 / 0.49 (451) | 0.50 / 0.53 (110) | 0.50 / 0.49 (252) | 0.49 / 0.43 (79) | 0.48 / 0.50 (10) | 0.48 / 0.33 (3) |
+| 0.6 to 0.8 | 0.71 / 0.74 (538) | 0.72 / 0.72 (148) | 0.70 / 0.78 (285) | 0.71 / 0.62 (91) | 0.70 / 0.71 (14) | 0.78 / 0.00 (1) |
+| 0.8 to 0.95 | 0.89 / 0.89 (893) | 0.89 / 0.92 (308) | 0.89 / 0.86 (414) | 0.89 / 0.89 (126) | 0.90 / 0.91 (45) | 0.88 / 0.86 (7) |
+| 0.95 to 1 | 0.99 / 0.99 (3713) | 0.99 / 1.00 (1563) | 0.99 / 0.99 (1502) | 0.99 / 1.00 (435) | 0.99 / 1.00 (213) | 0.99 / 1.00 (12) |
+
+The largest deviations are in the class 0.6 to 0.8: 0.70 / 0.78 for the diploids and 0.71 / 0.62
+for polyploids as parents. For each of the 31 single statements that can be made in all data
+sets, the mean probability differed from the truth by at most 2.4 standard errors (2.8 for the 33
+statements in the half with possible hybrids). An earlier test with 390 other data sets, made
+before the last change of the sampler, had deviations of the same size (up to 2.7), but in
+other statements. So we take them for chance.
 
 The probabilities can be taken literally, as long as the model is right. More checks:
 
@@ -490,12 +498,18 @@ The probabilities can be taken literally, as long as the model is right. More ch
   a step in which related polyploids exchange their lineages together, and repeated the test
   in 16 settings with up to 120,000 repeats each. A version with a deliberate error was
   detected clearly (z = 48). Some runs with a possible hybrid *and* a polyploid showed
-  deviations of up to z = 3.9, but a different one each time, and they did not come back with other
-  random numbers. The parts of the calculation were then checked one by one: the summed
-  likelihood is equal to the sum over all assignments of the alleles (15,000 random trees, differences
-  below 10^-12), and the random assignments have their exact probabilities (2,100 random trees).
-  For four single data sets, the probabilities from the sampler were the same as those from a
-  million weighted trees, within the random error of this comparison (0.001 to 0.008).
+  deviations: up to z = 3.9 in single runs, and in 110,000 repeats of one setting the trees were 0.5%
+  too long (z = 3.1), while the probabilities differed by 0.003 at most. We therefore checked
+  the parts of the calculation one by one: the summed likelihood is equal to the sum over
+  all assignments of the alleles (15,000 random trees, differences below 10^-12), and the
+  random assignments have their exact probabilities (2,100 random trees). For four single data
+  sets, the probabilities from the sampler were the same as those from a million weighted
+  trees, within the random error of this comparison (0.001 to 0.008).
+- **A second independent review** of the final sampler listed all assignments of a locus and found that
+  the new step keeps their probabilities, and compared the sampler with a simple one written
+  for this purpose (ten data sets with a possible hybrid, a tetraploid and a hexaploid; mean
+  difference -0.0009, standard error 0.0011). It found no error, and takes the deviations
+  above for chance.
 - **Another way to the same result:** trees drawn from the prior, weighted by a likelihood
   that was calculated with the separately tested engine of `infer_parents()`, give the same
   probabilities (package tests).

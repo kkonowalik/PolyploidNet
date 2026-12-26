@@ -5,6 +5,42 @@ plastid tree of the paper, rooted on *Castrilanthemum* (IA2170); two
 tetraploids and two hexaploids. The codes are explained in the
 [table](#taxa) below.
 
+## How probable is every parent? Results with version 0.6.0
+
+`parent_probabilities()` puts all diploids and the four polyploids into one species tree.
+Run with `Rscript leucanthemopsis.R probabilities`: four chains of 500 cycles, and the same
+again without each of the five loci (about two and a half hours on three to four cores).
+
+![Flow chart of the origins](../man/figures/leucanthemopsis-floors.png)
+
+| Polyploid | Type | Without one of the loci | Parents, or relatives of the parents |
+|---|---|---|---|
+| LPS189, *L. longipectinata* (6x) | allopolyploid **0.91** | 0.86 to 0.98 | one parent near *alpina* + *tomentosa* (0.94); the other one from a lineage that branched off before all sampled *Leucanthemopsis* (0.84) |
+| LPS168_9, subsp. *cuneata* (6x) | allopolyploid **0.67** | 0.46 to 0.76 | the tetraploid *spathulifolia* (0.60; 0.28 to 0.62); all genomes near *pectinata*, *virescens*, *pulverulenta* and *bilbilitanum* (above 0.99) |
+| LPS150_1, subsp. *spathulifolia* (4x) | allopolyploid **0.68** | 0.43 to 0.69 | *pectinata* + *virescens* (0.91); *pulverulenta* is possible as the second one (0.29) |
+| LPS119_7, *L. alpina* (4x) | autopolyploid **0.73** | 0.51 to 0.80 | *alpina* + *tomentosa* (0.92) |
+
+- **Every polyploid gets its most probable type and parents.** Only for
+  *longipectinata* is the answer well supported. For the other three the most
+  probable type has 0.67 to 0.73, and leaving out a single locus can bring it to
+  about 0.5. (Before looking at the data, "allopolyploid" and "autopolyploid" have 0.5
+  each.)
+- **_L. longipectinata_:** the parent from an early branch is the one in Fig. 4a.
+  Without locus g1, its probability drops to 0.20, so it depends much on this gene.
+- **Subsp. _cuneata_ and subsp. _spathulifolia_** share a lineage with a probability of 0.79.
+  The most probable origin of *cuneata* is from *spathulifolia* alone (0.52), for example
+  from an unreduced and a reduced gamete (4x + 2x sets). Before looking at the data, this
+  parent had 0.20. Version 0.3.0 had found the same parent with another method (see
+  below). Fig. 4a does not show it. It also shows a copy of *cuneata* next to
+  *longipectinata*; here the two share a lineage with a probability of only 0.05.
+- **Repeatability:** @@SECOND@@
+- **Would more loci help?** @@LOCI@@
+- **Hybrids among the diploids?** @@HYB@@
+- The polyploid alleles have only one code per species in the published
+  data, so different accessions of a polyploid could not be compared.
+- Polytomies in the gene trees are taken into account, but errors in resolved branches are
+  not. The probabilities are therefore rather too high than too low.
+
 ## How many parents? Results with version 0.5.0
 
 `infer_parents()` calculates how probable the gene trees are with one, two or three

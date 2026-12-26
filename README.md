@@ -192,9 +192,25 @@ one floor for each ploidy below. The width of a line is the probability that
 this is a parent. `plot(p, by = "accession")` shows every accession, and
 `plot(p, "network")` the species tree in which the genomes of each polyploid are joined.
 
-@@FIGURE@@
+![Flow chart of the origins of four polyploids of Leucanthemopsis](man/figures/leucanthemopsis-floors.png)
 
-@@RESULTS@@
+This is the chart for the *Leucanthemopsis* data of the paper (five loci). Every line has the
+probability that this is a parent, and in brackets its range without any one of the loci:
+
+| Polyploid | Type (range) | What the data say about the parents |
+|---|---|---|
+| *longipectinata* (6x) | allopolyploid 0.91 (0.86-0.98) | *alpina* or *tomentosa*, or a relative of them (0.94), and a lineage that branched off before all sampled *Leucanthemopsis* (0.84) |
+| *cuneata* (6x) | allopolyploid 0.67 (0.46-0.76) | the tetraploid *spathulifolia* (0.60); the genomes are from the *pectinata* - *pulverulenta* group (above 0.99) |
+| *spathulifolia* (4x) | allopolyploid 0.68 (0.43-0.69) | *pectinata* or *virescens*, or a relative of them (0.91); *pulverulenta* is a possible second one (0.29) |
+| *alpina* (4x) | autopolyploid 0.73 (0.51-0.80) | *alpina* or *tomentosa*, or a relative of them (0.92) |
+
+So every polyploid gets its most probable type and parents, and one can see how far to trust
+them: only the first line is well supported, and for the others five loci are too few.
+
+In our tests the probabilities could be taken literally: when the parents had a
+probability above 0.98, they were right in 233 of 233 simulated data sets, and between 0.5 and 0.7
+in 14 of 20 ([`docs/validation.md`](docs/validation.md), section 7). Wrong gene trees
+make them too high, so with real data look at the range as well.
 
 ## Polyploids as parents of polyploids
 
