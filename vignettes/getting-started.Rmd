@@ -533,9 +533,25 @@ infer_parents(trees, tab, outgroup = "IA2170", cores = 4)
 | `LPS119_7` (4x) | 0.48 | 0.52 | |
 
 Only the hexaploid `LPS189` is clearly an allopolyploid. For the others, five loci
-are not enough to decide, and "not decided" is the right answer. In the paper
-`LPS168_9` is an allopolyploid as well, so we use two subgenomes for both
-hexaploids here, and one for the tetraploids:
+are not enough to decide. How probable are the possible answers? This needs some
+hours, because these trees have many alleles:
+
+```{r leuc-prob, eval = FALSE}
+p <- parent_probabilities(trees, tab, outgroup = "IA2170", cycles = 500,
+                          leave_out = TRUE, cores = 4)
+plot(p)
+```
+
+| Polyploid | Most probable type | Without one of the loci | Most probable parents, or their relatives |
+|---|---|---|---|
+| `LPS189` (6x) | allopolyploid **0.91** | 0.86 to 0.98 | `LPS064` + `LPS181` (0.94), and an early branch of the genus that was not sampled (0.84) |
+| `LPS168_9` (6x) | allopolyploid **0.67** | 0.46 to 0.76 | the tetraploid `LPS150_1` (0.60) |
+| `LPS150_1` (4x) | allopolyploid **0.68** | 0.43 to 0.69 | `LPS163` + `LPS166` (0.91) |
+| `LPS119_7` (4x) | autopolyploid **0.73** | 0.51 to 0.80 | `LPS064` + `LPS181` (0.92) |
+
+So every polyploid has a most probable type and parents, but only for `LPS189` are they
+well supported. In the paper `LPS168_9` is an allopolyploid as well, so we use two
+subgenomes for both hexaploids here, and one for the tetraploids:
 
 ```{r leuc-run, fig.width = 7, fig.height = 6}
 few <- c(LPS119_7 = 1, LPS150_1 = 1, LPS168_9 = 2, LPS189 = 2)

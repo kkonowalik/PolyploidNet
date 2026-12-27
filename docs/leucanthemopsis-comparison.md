@@ -33,7 +33,12 @@ again without each of the five loci (about two and a half hours on three to four
   parent had 0.20. Version 0.3.0 had found the same parent with another method (see
   below). Fig. 4a does not show it. It also shows a copy of *cuneata* next to
   *longipectinata*; here the two share a lineage with a probability of only 0.05.
-- **Repeatability:** @@SECOND@@
+- **Repeatability:** a second, independent run with 700 cycles gave the same types and the same
+  most probable parents for all four polyploids. The probabilities were similar for three of them
+  (*longipectinata* 0.94, *spathulifolia* 0.72, *alpina* 0.77). For *cuneata* they were higher:
+  allopolyploid 0.84 instead of 0.67, *spathulifolia* as a parent 0.73 instead of 0.60. The
+  chains do not agree well yet (standard errors up to 0.07 and 0.05), so take these numbers as
+  0.7 to 0.8 and 0.6 to 0.7, not more exactly.
 - **Would more loci help?** @@LOCI@@
 - **Hybrids among the diploids?** @@HYB@@
 - The polyploid alleles have only one code per species in the published

@@ -272,7 +272,7 @@ right parents of the polyploid were found.
 
 | | 4x allo | 4x allo, close parents | 4x allo, very close parents | 4x auto | 4x auto, very close relative | 6x allo | 8x allo | **all** | Seconds (4x) |
 |---|---|---|---|---|---|---|---|---|---|
-| **PolyploidNet**, `parent_probabilities()` | 48 | 50 | 34 | 50 | 43 | 50 | 50 | **93%** | @@SEC4@@ |
+| **PolyploidNet**, `parent_probabilities()` | 48 | 50 | 34 | 50 | 43 | 50 | 50 | **93%** | 6 |
 | **PolyploidNet**, `infer_parents()` | 48 | 50 | 31 | 49 | 44 | 50 | 50 | **92%** | 0.2 |
 | PolyploidNet, `compare_subgenomes()` | 47 | 46 | 27 | 49 | 42 | 50 | 48 | 88% | 0.2 |
 | [Polyphest](https://github.com/NakhlehLab/Polyphest) | 48 | 45 | 27 | 48 | 36 | 50 | 44 | 85% | 0.5 |

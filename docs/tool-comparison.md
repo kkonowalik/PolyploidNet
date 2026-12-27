@@ -138,7 +138,7 @@ processor core):
 |---|---|---|---|
 | PolyploidNet, best MUL tree only | 0.05 | 0.3 | 0.5 |
 | PolyploidNet, `infer_parents()` | 0.2 | 0.6 | 0.8 |
-| PolyploidNet, `parent_probabilities()` | @@SEC4@@ | @@SEC6@@ | @@SEC8@@ |
+| PolyploidNet, `parent_probabilities()` | 6 | 14 | 8 |
 | PolyploidNet, `compare_subgenomes()` | 0.2 | 0.8 | 1.0 |
 | PADRE | 0.2 | 0.2 | 0.2 |
 | Polyphest | 0.5 | 0.6 | 0.6 |
