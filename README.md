@@ -334,8 +334,10 @@ some data sets in 3.8.5. To use a jar you already have, call
 ## Original MATLAB code
 
 The original MATLAB scripts by Florian Wagner are kept for reference in
-[`inst/matlab`](inst/matlab). They were published with the paper on Dryad:
-[doi:10.5061/dryad.t8dm8](https://doi.org/10.5061/dryad.t8dm8). The example
+[`inst/matlab`](inst/matlab). They were published with the
+[paper](https://doi.org/10.1111/2041-210X.12694) as its supporting information
+"Data S1". (The paper also names a Dryad entry, 10.5061/dryad.t8dm8, but this
+DOI was not registered when we tried it in December 2026.) The example
 (`example.txt`) and the *Leucanthemopsis* data (`Input_Mainz.txt`) from that
 archive are in `inst/extdata`. On the example the package tries the same
 candidates in the same order and gives the published result. One deliberate
