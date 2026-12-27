@@ -242,9 +242,15 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   structure(res, class = "parent_probabilities")
 }
 
-joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = 30, eps = 0.1, max_states = 5e4, block = 5) {
+# `warm`: in the first cycles, the gene trees have a lower weight (from `first` up to 1), so that
+# the chain does not stay in the first good tree that it finds. The first quarter of a chain is
+# not used, and the warm-up is shorter than that.
+# `max_states`: a tree that needs more than this for a locus is not examined. With 5e4, a third of
+# the changes in the lineages of a hexaploid with 6 alleles were lost; with 1e6 none.
+joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = 30, eps = 0.1, max_states = 1e6, block = 5,
+                          warm = floor(0.15 * cycles), first = 0.2) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
-    cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block)
+    cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -821,7 +827,7 @@ joint_result <- function(run, d, ctx = NULL) {
     big <- max(origin$error, part("parents")$error, na.rm = TRUE)
     if (big > 0.05) notes <- c(notes, sprintf("the chains do not agree well yet (standard error up to %.2f): use more `cycles`", big))
   } else notes <- "only one chain: nothing is known about the sampling error"
-  notes <- c(notes, skipped_note(run$chains))
+  notes <- c(notes, stuck_note(s), skipped_note(run$chains))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), links = part("links"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
@@ -840,7 +846,20 @@ skipped_note <- function(chains) {
     stop("This analysis is too large for `parent_probabilities()`: there are too many ways in which the alleles can belong to the lineages. ",
          "Use fewer alleles per species, or `infer_parents()`.", call. = FALSE)
   }
-  if (max(x) > 0.1) sprintf("%.0f%% of the changes were not tried because there are too many alleles: use longer chains, or fewer alleles per species", 100 * max(x))
+  # (single changes, if the present tree is no problem)
+  y <- vapply(chains, function(x) { i <- match("refused", x$move); if (is.na(i)) 0 else x$accepted[i] / max(1, x$proposed[i]) }, 0)
+  c(if (max(x) > 0.1) sprintf("%.0f%% of the changes were not tried because there are too many alleles: use longer chains, or fewer alleles per species", 100 * max(x)),
+    if (max(y) > 0.02) sprintf("%.0f%% of the changes were too large to calculate because there are too many alleles, so some origins may seem less probable than they are: use fewer alleles per species", 100 * max(y)))
+}
+
+# Chains that never reached trees as good as those of the others. The trees with the highest
+# probability need not have the highest likelihood, but a large difference cannot be chance.
+stuck_note <- function(s) {
+  middle <- tapply(s$loglik, s$chain, stats::median, na.rm = TRUE)
+  spread <- stats::median(tapply(s$loglik, s$chain, stats::mad, na.rm = TRUE), na.rm = TRUE)
+  bad <- which(max(middle, na.rm = TRUE) - middle > max(20, 4 * spread))
+  if (length(bad)) sprintf("%s %s stayed in trees that are much less probable than those of the best chain: use more `cycles`",
+                           if (length(bad) > 1L) "chains" else "chain", paste(bad, collapse = ", "))
 }
 
 # Fewer samples, without the origins of the alleles

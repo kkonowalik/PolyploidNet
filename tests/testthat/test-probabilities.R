@@ -564,4 +564,44 @@ test_that("changes that are left out are reported", {
   expect_null(skipped_note(list(f(100, 1), f(100, 0))))
   expect_match(skipped_note(list(f(100, 1), f(100, 30))), "^30% of the changes")
   expect_error(skipped_note(list(f(100, 1), f(100, 95))), "too large")
+  # changes that were tried, but were too large to calculate
+  g <- function(not) list(move = c("left out", "refused"), proposed = c(100, 1000), accepted = c(0, not), loglik = c(-1, -2))
+  expect_null(skipped_note(list(g(0), g(5))))
+  expect_match(skipped_note(list(g(0), g(80))), "^8% of the changes were too large")
+})
+
+test_that("chains that stay in much worse trees are reported", {
+  set.seed(1)
+  s <- function(m) list(loglik = unlist(lapply(m, function(x) x + rnorm(200, 0, 3))), chain = rep(seq_along(m), each = 200))
+  expect_null(stuck_note(s(c(-100, -101, -99))))
+  expect_match(stuck_note(s(c(-100, -160, -99))), "^chain 2 stayed in trees that are much less probable")
+  expect_match(stuck_note(s(c(-100, -160, -150))), "^chains 2, 3 stayed")
+  x <- s(c(-100, -160))
+  x$loglik[1:5] <- NA
+  expect_match(stuck_note(x), "^chain 2 ")
+  expect_null(stuck_note(s(-100)))
+})
+
+test_that("the warm-up does not change the result, and is never part of it", {
+  owner <- c(0L, 1L, 2L, 3L, 3L, 4L, 4L)
+  sp <- mcmc_species(c(0, 0, 0, 2, 1), c(1, 1, 1, 1, 2), c(2, 2, 2, 2, 4))
+  set.seed(4)
+  g <- simulate_gene_trees(ape::read.tree(text = "((((1:.7,(3:.3,5:.3):.4):.3,(4:.4,6:.4):.6):.4,2:1.4):1,0:2);"), 1, 1)
+  loci <- unname(lapply(unclass(g), function(x) {
+    t <- coal_tree(x)
+    k <- owner[as.integer(sub("_a.*", "", t$tips)) + 1L]
+    list(k, rep(0L, length(k)), list(list(t$parent, seq_along(k) - 1L)), 1)
+  }))
+  run <- function(...) { set.seed(7); .Call(C_coal_mcmc, loci, sp, mcmc_start(5L), c(mcmc_control(400, 0), ...)) }
+  a <- run()
+  # a weight of 1 is no warm-up at all
+  expect_identical(run(50, 1)[1:12], a[1:12])
+  expect_identical(run(0, 0.1)[1:12], a[1:12])
+  expect_false(identical(run(50, 0.1)$tree, a$tree))
+  # with (nearly) no weight in the whole warm-up, the trees are those of the prior: all are visited
+  b <- run(100, 1e-9)
+  expect_lt(mean(b$loglik[1:60]), mean(b$loglik[101:400]))
+  # not longer than the part that is thrown away
+  expect_identical(run(100, 0.1)$tree, run(5000, 0.1)$tree)
+  for (bad in list(5, c(5, 0), c(5, 2), c(-1, 0.5), c(NA, 0.5))) expect_error(run(bad), "wrong control values")
 })

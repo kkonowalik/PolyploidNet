@@ -338,9 +338,11 @@ class Chain {
   std::vector<int> half[2];                            // loci with fewer and with more alleles
   double total() const { double x = 0; for (size_t l = 0; l < each.size(); l++) x += each[l]; return x; }
   double waits, tries;                                 // how often a species was left out, of all attempts
+  double refused, examined;                            // changes that were too large to calculate, of all changes
+  double heat;                                         // weight of the gene trees: below 1 only in the first cycles
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
 
-  Chain() : longest(8), hybrid(0.1), outgroup(0), prior_only(false), ref_free(-1), ref_focal(-1), Lb(0), f(-1), block(5), some_fixed(false), Lq(0), Ls(0), waits(0), tries(0) {}
+  Chain() : longest(8), hybrid(0.1), outgroup(0), prior_only(false), ref_free(-1), ref_focal(-1), Lb(0), f(-1), block(5), some_fixed(false), Lq(0), Ls(0), waits(0), tries(0), refused(0), examined(0), heat(1) {}
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -430,10 +432,11 @@ class Chain {
     // calculated if the others agree.
     double q = 0, s = 0;
     const double b = relations.prior(N.T);
-    if (!possible([&] { q = focal_value(N, quick); })) return false;
-    if (!(std::log(u01()) < q - Lq + logq + b - Lb)) return false;
-    if (!possible([&] { s = focal_value(N, slow); })) return false;
-    if (!slow.empty() && !(std::log(u01()) < s - Ls)) return false;
+    examined++;
+    if (!possible([&] { q = focal_value(N, quick); })) { refused++; return false; }
+    if (!(std::log(u01()) < heat * (q - Lq) + logq + b - Lb)) return false;
+    if (!possible([&] { s = focal_value(N, slow); })) { refused++; return false; }
+    if (!slow.empty() && !(std::log(u01()) < heat * (s - Ls))) return false;
     S = N; Lq = q; Ls = s; Lb = b;
     m.second++;
     return true;
@@ -635,9 +638,10 @@ class Chain {
     std::vector<double> l[2];
     const double b = steps ? relations.prior(N) : Lb;           // (without `steps`, only a length changed)
     double d = logq + b - Lb;
+    examined++;
     for (int k = 0; k < 2; k++) {
-      if (!possible([&] { l[k] = free_value(N, half[k]); })) return;
-      for (size_t i = 0; i < half[k].size(); i++) d += l[k][i] - each[half[k][i]];
+      if (!possible([&] { l[k] = free_value(N, half[k]); })) { refused++; return; }
+      for (size_t i = 0; i < half[k].size(); i++) d += heat * (l[k][i] - each[half[k][i]]);
       if (steps || k == 1) { if (!(std::log(u01()) < d)) return; d = 0; }
     }
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < half[k].size(); i++) each[half[k][i]] = l[k][i];
@@ -693,7 +697,7 @@ class Chain {
     m.first++;
     double b = 0;
     if (!possible([&] { b = value(*D, T, std::vector<int>()); })) return;
-    if (std::log(u01()) < b - each[l]) { loci[l].all = std::move(D); loci[l].now = t; each[l] = b; m.second++; }
+    if (std::log(u01()) < heat * (b - each[l])) { loci[l].all = std::move(D); loci[l].now = t; each[l] = b; m.second++; }
   }
   // The assignment changes for one species at a time, but the alleles of related polyploids
   // belong together: if a 4x is a parent of an 8x, and at one locus both have their two
@@ -780,7 +784,7 @@ class Chain {
       std::swap(z, L.z);
       std::unique_ptr<Data> D;
       double b = 0;
-      if (possible([&] { D = data(L, L.now, -1); b = value(*D, T, std::vector<int>()); }) && std::log(u01()) < b - each[l] + d) {
+      if (possible([&] { D = data(L, L.now, -1); b = value(*D, T, std::vector<int>()); }) && std::log(u01()) < heat * (b - each[l]) + d) {
         L.all = std::move(D); each[l] = b; m.second++;
       } else std::swap(z, L.z);
     }
@@ -913,6 +917,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
   const double *c = REAL(control);
   C.outgroup = (int)c[0]; C.set.eps = c[1]; C.set.max_states = (size_t)c[2]; C.longest = c[3]; C.hybrid = c[4]; C.prior_only = c[5] != 0;
   if (Rf_length(control) < 12 || c[11] < 1) throw std::runtime_error("wrong control values");
+  if (Rf_length(control) > 12 && (Rf_length(control) < 14 || !(c[12] >= 0) || !(c[13] > 0 && c[13] <= 1))) throw std::runtime_error("wrong control values");
   C.block = (int)c[11];
   const int S = Rf_length(VECTOR_ELT(species, 0)), nl = Rf_length(loci);
   C.set.memory = 400e6 / std::max(1, 2 * nl);
@@ -1026,7 +1031,8 @@ extern "C" {
 //   relation a number, or -1), the chain improves these factors and returns them.
 // start: list(left, right, tip, length) in postorder, one leaf per species
 // control: outgroup, eps, max_states, longest, hybrid, prior_only, cycles, every,
-//   focal moves, free moves, shake, block
+//   focal moves, free moves, shake, block; can be missing: cycles of the warm-up, first
+//   weight of the gene trees in the warm-up (above 0, at most 1)
 // Returns a list with a table of the sources of every sample, the trees and the
 // log-likelihoods.
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
@@ -1045,9 +1051,14 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
     std::vector<std::string> trees, back;
     std::vector<double> lik;
     std::vector<int> origin;                                      // source of every allele, except for plain diploids
+    // Warm-up: with many loci, a chain can stay for a long time in a tree that is better than
+    // all similar trees, but much worse than the best ones. In the first cycles, the gene trees
+    // have a low weight, which then grows to 1. These cycles are never part of the result.
+    const int warm = Rf_length(control) > 13 ? std::min((int)c[12], cycles / 4) : 0;
     for (int i = 1; i <= cycles; i++) {
+      C.heat = i <= warm ? std::pow(c[13], 1 - (i - 1.0) / warm) : 1;
       C.cycle(focal, loose);
-      if (i == cycles / 4) C.waits = C.tries = 0;                 // (the first trees are often bad)
+      if (i == cycles / 4) C.waits = C.tries = C.refused = C.examined = 0;                 // (the first trees are often bad)
       if (!C.relations.aims.empty()) C.relations.learn(C.T, i, cycles);
       if (i % every) continue;
       describe(C, i / every, out);
@@ -1062,6 +1073,7 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
       what.push_back(m->first); tried.push_back(m->second.first); taken.push_back(m->second.second);
     }
     what.push_back("left out"); tried.push_back(C.tries); taken.push_back(C.waits);
+    what.push_back("refused"); tried.push_back(C.examined); taken.push_back(C.refused);
     SET_VECTOR_ELT(ans, 0, integers(out.sample)); SET_VECTOR_ELT(ans, 1, integers(out.species)); SET_VECTOR_ELT(ans, 2, integers(out.source));
     SET_VECTOR_ELT(ans, 3, numbers(out.amount)); SET_VECTOR_ELT(ans, 4, numbers(out.own)); SET_VECTOR_ELT(ans, 5, numbers(out.other));
     SET_VECTOR_ELT(ans, 6, text(out.diploids)); SET_VECTOR_ELT(ans, 7, text(out.direct)); SET_VECTOR_ELT(ans, 8, text(out.any));
