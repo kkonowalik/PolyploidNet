@@ -645,3 +645,20 @@ test_that("the warm-up does not change the result, and is never part of it", {
   con <- joint_control(list(outgroup = 1), 1000)
   expect_true(con[["warm"]] > 100 && con[["warm"]] <= 250 && con[["first"]] < 1)
 })
+
+test_that("the note about the agreement of the chains includes the hybrids", {
+  ok <- data.frame(error = c(0.01, 0.02))
+  h <- data.frame(species = c("A", "B"), error = c(0.02, 0.12))
+  expect_length(agreement_note(ok, ok, NULL), 0L)
+  expect_length(agreement_note(ok, ok, h[1L, ]), 0L)
+  expect_match(agreement_note(ok, ok, h), "hybrids.*B.*up to 0.12")
+  expect_match(agreement_note(ok, data.frame(error = 0.07), NULL), "up to 0.07")
+  expect_length(agreement_note(ok, data.frame(error = 0.07), h), 2L)
+  # and in a result: with few cycles, the note is there exactly if one of the errors is large
+  set.seed(5)
+  x <- probability_data("((((A:.5,B:.5):.3,(C:.6,P_1:.6):.2):1,(D:1,P_2:1):.8):1,O:4);", c(P = 4L), 3)
+  for (seed in 1:3) {
+    r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 20, chains = 2, seed = seed)
+    expect_identical(any(grepl("^hybrids: ", r$notes)), any(r$hybrids$error > 0.05))
+  }
+})

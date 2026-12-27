@@ -44,7 +44,14 @@ again without each of the five loci (about one and a half hours on four cores).
   0.10 in the first and 0.06 in the second run, so the second decimal place means little for *cuneata* and
   *spathulifolia*.
 - **Would more loci help?** @@LOCI@@
-- **Hybrids among the diploids?** @@HYB@@
+- **Hybrids among the diploids?** There is a hint, but no more. With `hybrids = TRUE`
+  (1000 cycles, one hour on four cores), *tomentosa* is a hybrid with a probability of 0.43, most often of
+  *alpina* (about 80%) and *pectinata* (about 20%). Then follow *pectinata* (0.21) and
+  *pulverulenta* (0.17); all others are below 0.05. Before looking at the data, each had
+  0.07. That at least one of the eight is a hybrid has 0.69,
+  against 0.46 before. The four chains gave between 0.17 and 0.71 for *tomentosa* (standard
+  error 0.12), so its probability is only a rough number. The types of the polyploids do not depend on it: *longipectinata* is allopolyploid with
+  0.94, *cuneata* with 0.75, *spathulifolia* with 0.70, and *alpina* is autopolyploid with 0.70.
 - The polyploid alleles have only one code per species in the published
   data, so different accessions of a polyploid could not be compared.
 - Polytomies in the gene trees are taken into account, but errors in resolved branches are

@@ -825,22 +825,21 @@ joint_result <- function(run, d, ctx = NULL) {
   origin$unsampled <- part("missing")$probability
   origin$from_polyploid <- vapply(out, `[[`, 0, "descends")
   rownames(origin) <- NULL
-  hyb <- which(d$kind == 2L)
+  hybrids <- do.call(rbind, lapply(which(d$kind == 2L), function(j) hybrid_tables(s, prior, d, j)))
+  rownames(hybrids) <- NULL
   acc <- accession_tables(s, prior, d, out, pol)
   rownames(acc$taxon_parents) <- NULL
   notes <- character()
   if (length(run$chains) > 1L) {
-    big <- chain_error(origin, part("parents"))
-    if (big > 0.05) notes <- c(notes, sprintf("the chains do not agree well yet (standard error up to %.2f): use more `cycles`", big))
+    notes <- c(notes, agreement_note(origin, part("parents"), hybrids))
   } else notes <- "only one chain: nothing is known about the sampling error"
   notes <- c(notes, skipped_note(lost_changes(run$chains, d$names)))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), links = part("links"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
-              groups_of = group_members(out, d), hybrids = if (length(hyb)) do.call(rbind, lapply(hyb, function(j) hybrid_tables(s, prior, d, j))),
+              groups_of = group_members(out, d), hybrids = hybrids,
               alleles = if (!is.null(ctx)) joint_alleles(s, d, ctx, out, pol), tree = summary_tree(s, d, out), notes = notes,
               loglik = split(s$loglik, s$chain), near = lapply(out, `[[`, "near"))
-  rownames(res$hybrids) <- NULL
   if (!is.null(ctx)) res$model <- list(data = d, samples = thin_samples(s, 500L))
   res
 }
@@ -871,6 +870,13 @@ skipped_note <- function(x) {
 
 # The largest standard error
 chain_error <- function(origin, parents) max(origin$error, parents$error, na.rm = TRUE)
+
+agreement_note <- function(origin, parents, hybrids) {
+  big <- chain_error(origin, parents)
+  h <- hybrids[!is.na(hybrids$error) & hybrids$error > 0.05, ]
+  c(if (big > 0.05) sprintf("the chains do not agree well yet (standard error up to %.2f): use more `cycles`", big),
+    if (NROW(h)) sprintf("hybrids: the chains do not agree well yet for %s (standard error up to %.2f): use more `cycles`", paste(h$species, collapse = ", "), max(h$error)))
+}
 
 # Fewer samples, without the origins of the alleles
 thin_samples <- function(s, most) {
