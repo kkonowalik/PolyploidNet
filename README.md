@@ -199,10 +199,10 @@ probability that this is a parent, and in brackets its range without any one of 
 
 | Polyploid | Type (range) | What the data say about the parents |
 |---|---|---|
-| *longipectinata* (6x) | allopolyploid 0.91 (0.86-0.98) | *alpina* or *tomentosa*, or a relative of them (0.94), and a lineage that branched off before all sampled *Leucanthemopsis* (0.84) |
-| *cuneata* (6x) | allopolyploid 0.67 (0.46-0.76) | the tetraploid *spathulifolia* (0.60); the genomes are from the *pectinata* - *pulverulenta* group (above 0.99) |
-| *spathulifolia* (4x) | allopolyploid 0.68 (0.43-0.69) | *pectinata* or *virescens*, or a relative of them (0.91); *pulverulenta* is a possible second one (0.29) |
-| *alpina* (4x) | autopolyploid 0.73 (0.51-0.80) | *alpina* or *tomentosa*, or a relative of them (0.92) |
+| *longipectinata* (6x) | allopolyploid 0.94 (0.86-0.99) | *alpina* or *tomentosa*, or a relative of them (0.96), and a lineage that branched off before all sampled *Leucanthemopsis* (0.89) |
+| *cuneata* (6x) | allopolyploid 0.69 (0.48-0.83) | the tetraploid *spathulifolia* (0.64); the genomes are from the *pectinata* - *pulverulenta* group (above 0.99) |
+| *spathulifolia* (4x) | allopolyploid 0.61 (0.36-0.80) | *pectinata* or *virescens*, or a relative of them (0.91); *pulverulenta* is a possible second one (0.24) |
+| *alpina* (4x) | autopolyploid 0.76 (0.47-0.86) | *alpina* or *tomentosa*, or a relative of them (0.92) |
 
 So every polyploid gets its most probable type and parents, and one can see how far to trust
 them: only the first line is well supported, and for the others five loci are too few.
