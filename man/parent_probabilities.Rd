@@ -239,6 +239,11 @@ them, a calculation without data finds the balance of the prior. It takes a few 
 minutes with 20 polyploids or accessions, whatever the number of \code{cycles} and \code{cores}. Start
 with 200 cycles to see how long it takes. For very high ploidies (above
 12x) use \code{\link[=infer_parents]{infer_parents()}}.
+
+Species with many alleles per locus need most of the time and memory (up to about 1 GB for each
+of the \code{cores}). Trees that need too large a calculation are not examined. If this happens
+often for a species, a note says so, and its origins with more parents can seem less probable
+than they are.
 }
 
 \examples{

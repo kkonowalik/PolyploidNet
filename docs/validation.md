@@ -576,3 +576,17 @@ one on average?
   species alone could hardly change this. Since they can exchange their lineages together,
   the chains of the data set in which we had seen this reach the same values. The parents
   had been the same before.
+- **Many alleles and many loci:** a simulation of 20 loci like those of *Leucanthemopsis* (13 species,
+  two hexaploids with up to six alleles) showed two more problems. Trees that needed too
+  large a calculation for one of the loci were refused. This was the case for a third of the
+  changes in one of the hexaploids, and it could keep an allohexaploid from getting its second
+  parent. Now the limit is 20 times higher, and nothing was refused in these data any more. If it
+  happens in larger ones, a note names the species. In addition, some chains stayed in the
+  first good tree that they found. Now the gene trees have a lower weight in the first 15% of the
+  cycles, which are never part of the result. In two data sets of this kind, the four chains without these
+  changes were still 14 to 84 log units below the best trees after 100 to 120 cycles. With both
+  changes, all four had reached them.
+  The simulations and the calibration above were made before these two changes. They have only one or
+  two alleles per species: the old limit had refused nothing in the 108 of these data sets
+  that we checked. Another independent review confirmed that the first part of the chains does not
+  change the result, and led to notes for single species and a limit for the memory.

@@ -236,6 +236,7 @@ class Data {
   virtual ~Data() {}
   virtual std::unique_ptr<Compiled> compile(const Flat &T, const std::vector<int> &cap) = 0;
   virtual void forget() = 0;                       // clears the memory of states
+  virtual double bytes() const = 0;                // its size
 };
 
 // ---- implementation for gene trees whose states need W words ----
@@ -370,6 +371,7 @@ class DataW : public Data {
     }
     memo.resize(trees.size());
   }
+  double bytes() const { return (double)stored; }
   void forget() { for (size_t i = 0; i < memo.size(); i++) memo[i].clear(); stored = 0; young.clear(); old.clear(); young_bytes = 0; }
 
   static GeneTree convert(const RawTree &r, int ndip) {

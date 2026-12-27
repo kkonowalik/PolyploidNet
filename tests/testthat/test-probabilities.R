@@ -559,49 +559,89 @@ test_that("few diploids, names, and the tree that is shown", {
   }
 })
 
-test_that("changes that are left out are reported", {
-  f <- function(tried, not) list(move = c("jump", "left out"), proposed = c(50, tried), accepted = c(10, not), loglik = c(-1, -2))
-  expect_null(skipped_note(list(f(100, 1), f(100, 0))))
-  expect_match(skipped_note(list(f(100, 1), f(100, 30))), "^30% of the changes")
-  expect_error(skipped_note(list(f(100, 1), f(100, 95))), "too large")
-  # changes that were tried, but were too large to calculate
-  g <- function(not) list(move = c("left out", "refused"), proposed = c(100, 1000), accepted = c(0, not), loglik = c(-1, -2))
-  expect_null(skipped_note(list(g(0), g(5))))
-  expect_match(skipped_note(list(g(0), g(80))), "^8% of the changes were too large")
+test_that("changes that are too large to calculate are reported for each species", {
+  # tried, waited, examined, refused: species X and Y, and the tree as a whole
+  f <- function(x, y, tree = c(100, 0, 3000, 0)) list(limits = c(x, y, tree))
+  note <- function(...) skipped_note(lost_changes(list(...), c("X", "Y")))
+  fine <- f(c(50, 0, 500, 0), c(50, 1, 490, 10))
+  expect_null(note(fine, fine))
+  expect_null(note(f(c(0, 0, 0, 0), c(50, 0, 500, 0))))         # (a diploid has no moves of its own)
+  # one species in one chain, though it is only 1% of all changes
+  x <- note(fine, f(c(50, 0, 500, 40), c(50, 0, 500, 0)))
+  expect_length(x, 1L)
+  expect_match(x, "^X: 8% of the changes were too large")
+  expect_match(note(f(c(50, 0, 500, 0), c(50, 10, 400, 100))), "^Y: 40% of")
+  expect_match(note(f(c(50, 0, 500, 0), c(50, 0, 500, 0), c(100, 0, 3000, 300))), "^the tree as a whole: 10% of")
+  expect_error(note(fine, f(c(50, 48, 20, 0), c(50, 0, 500, 0))), "too large for .*\\(X\\)")
 })
 
-test_that("chains that stay in much worse trees are reported", {
-  set.seed(1)
-  s <- function(m) list(loglik = unlist(lapply(m, function(x) x + rnorm(200, 0, 3))), chain = rep(seq_along(m), each = 200))
-  expect_null(stuck_note(s(c(-100, -101, -99))))
-  expect_match(stuck_note(s(c(-100, -160, -99))), "^chain 2 stayed in trees that are much less probable")
-  expect_match(stuck_note(s(c(-100, -160, -150))), "^chains 2, 3 stayed")
-  x <- s(c(-100, -160))
-  x$loglik[1:5] <- NA
-  expect_match(stuck_note(x), "^chain 2 ")
-  expect_null(stuck_note(s(-100)))
+test_that("the sampler counts the changes that are too large", {
+  set.seed(5)
+  x <- probability_data("(((A:1,T_1:1):1,(B:1,T_2:1):1):1,O:3);", c(T = 4), 4, alleles = 2, more = 3)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, 2L, FALSE, TRUE)
+  run <- function(states) { set.seed(1); matrix(joint_call(d, joint_control(d, 40, max_states = states))$limits, 4L) }
+  a <- run(1e6)
+  i <- which(d$kind == 1L)
+  expect_identical(dim(a), c(4L, length(d$names) + 1L))
+  expect_identical(sum(a[c(2, 4), ]), 0)
+  # without the first quarter: 30 cycles with 10 changes of the polyploid (some are impossible anyway)
+  expect_identical(a[1, i], 30)
+  expect_true(a[3, i] > 150 && a[3, i] <= 300)
+  expect_true(all(a[, which(d$kind == 0L)] == 0))
+  b <- run(60)
+  expect_true(b[2, i] > 0 && b[4, i] > 0)
+  expect_true(b[4, i] < b[3, i])
+  expect_gt(b[4, length(d$names) + 1L], 0)
+  expect_gte(joint_control(d, 100)[["max_states"]], 1e6)
 })
 
 test_that("the warm-up does not change the result, and is never part of it", {
-  owner <- c(0L, 1L, 2L, 3L, 3L, 4L, 4L)
-  sp <- mcmc_species(c(0, 0, 0, 2, 1), c(1, 1, 1, 1, 2), c(2, 2, 2, 2, 4))
+  # two polyploids; two gene trees at every locus; at the last locus two accessions of one
+  # polyploid (loci with many alleles are calculated last)
+  owner <- c(0L, 1L, 2L, 3L, 4L, 4L, 5L, 5L)
+  sp <- mcmc_species(c(0, 0, 0, 0, 1, 1), c(1, 1, 1, 1, 2, 2), c(2, 2, 2, 2, 4, 4))
   set.seed(4)
-  g <- simulate_gene_trees(ape::read.tree(text = "((((1:.7,(3:.3,5:.3):.4):.3,(4:.4,6:.4):.6):.4,2:1.4):1,0:2);"), 1, 1)
-  loci <- unname(lapply(unclass(g), function(x) {
+  sp_tree <- ape::read.tree(text = "((((1:.7,(6:.3,4:.3):.4):.3,((3:.2,7:.2):.2,5:.4):.6):.4,2:1.4):1,0:2);")
+  g <- c(unclass(simulate_gene_trees(sp_tree, 4, 1)), unclass(simulate_gene_trees(sp_tree, 1, ifelse(sp_tree$tip.label %in% c("4", "5"), 2, 1))))
+  loci <- unname(lapply(g, function(x) {
     t <- coal_tree(x)
     k <- owner[as.integer(sub("_a.*", "", t$tips)) + 1L]
-    list(k, rep(0L, length(k)), list(list(t$parent, seq_along(k) - 1L)), 1)
+    accession <- as.integer(sub(".*_a", "", t$tips)) - 1L
+    other <- replace(seq_along(k), 1:2, 2:1) - 1L
+    list(k, accession, list(list(t$parent, seq_along(k) - 1L), list(t$parent, other)), c(0.9, 0.1))
   }))
-  run <- function(...) { set.seed(7); .Call(C_coal_mcmc, loci, sp, mcmc_start(5L), c(mcmc_control(400, 0), ...)) }
-  a <- run()
+  run <- function(cycles, ..., seed = 7) { set.seed(seed); .Call(C_coal_mcmc, loci, sp, mcmc_start(6L), c(mcmc_control(cycles, 0), ...)) }
+  a <- run(400)
   # a weight of 1 is no warm-up at all
-  expect_identical(run(50, 1)[1:12], a[1:12])
-  expect_identical(run(0, 0.1)[1:12], a[1:12])
-  expect_false(identical(run(50, 0.1)$tree, a$tree))
-  # with (nearly) no weight in the whole warm-up, the trees are those of the prior: all are visited
-  b <- run(100, 1e-9)
-  expect_lt(mean(b$loglik[1:60]), mean(b$loglik[101:400]))
-  # not longer than the part that is thrown away
-  expect_identical(run(100, 0.1)$tree, run(5000, 0.1)$tree)
-  for (bad in list(5, c(5, 0), c(5, 2), c(-1, 0.5), c(NA, 0.5))) expect_error(run(bad), "wrong control values")
+  expect_identical(run(400, 50, 1), a)
+  expect_identical(run(400, 0, 0.1), a)
+  # never longer than the part that is thrown away
+  expect_identical(run(400, 100, 0.1), run(400, 5000, 0.1))
+  for (bad in list(5, c(5, 0), c(5, 2), c(-1, 0.5), c(NA, 0.5))) expect_error(run(400, bad), "wrong control values")
+
+  value <- function(x, n) {
+    len <- vapply(regmatches(x$tree, gregexpr(":[0-9.e+-]+", x$tree)), function(v) mean(as.numeric(sub(":", "", v))), 0)
+    cbind(one = tabulate(x$sample[x$species == 4L], n) == 1, other = tabulate(x$sample[x$species == 5L], n) == 1, length = len, loglik = x$loglik)
+  }
+  n <- 3000
+  x <- run(n, n / 4, 1e-30); y <- run(n, seed = 8)
+  # changes of the gene trees and swaps are accepted more often with the warm-up
+  accepted <- function(x, move) { i <- match(move, x$move); x$accepted[i] / x$proposed[i] }
+  expect_gt(accepted(x, "swap"), accepted(y, "swap") + 0.03)
+  expect_gt(accepted(x, "gene tree"), accepted(y, "gene tree") + 0.05)
+  x <- value(x, n)
+  # with (nearly) no weight, the trees are those of the prior ...
+  early <- colMeans(x[seq_len(0.9 * n / 4), ])
+  expect_equal(early[["one"]], 0.5, tolerance = 0.25)
+  expect_equal(early[["other"]], 0.5, tolerance = 0.25)
+  expect_equal(early[["length"]], 1, tolerance = 0.08)
+  # ... and after the warm-up those of a chain without it
+  late <- colMeans(x[-seq_len(n / 4), ]); y <- colMeans(value(y, n)[-seq_len(n / 4), ])
+  expect_lt(max(abs(late[1:2] - y[1:2])), 0.1)
+  expect_lt(abs(late[["length"]] - y[["length"]]), 0.08)
+  expect_lt(abs(late[["loglik"]] - y[["loglik"]]), 0.9)
+  expect_gt(late[["loglik"]], early[["loglik"]] + 3)
+  con <- joint_control(list(outgroup = 1), 1000)
+  expect_true(con[["warm"]] > 100 && con[["warm"]] <= 250 && con[["first"]] < 1)
 })

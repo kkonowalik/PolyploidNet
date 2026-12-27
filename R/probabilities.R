@@ -131,6 +131,11 @@
 #' with 200 cycles to see how long it takes. For very high ploidies (above
 #' 12x) use [infer_parents()].
 #'
+#' Species with many alleles per locus need most of the time and memory (up to about 1 GB for each
+#' of the `cores`). Trees that need too large a calculation are not examined. If this happens
+#' often for a species, a note says so, and its origins with more parents can seem less probable
+#' than they are.
+#'
 #' @param trees,alleles,outgroup As in [infer_parents()]: rooted gene trees, the
 #'   allele table, and the outgroup species.
 #' @param polyploids Names of the polyploids to include (default: all of them).
@@ -229,6 +234,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
     without <- joint_leave_out(dat, con, chains, cores, res)
     res$leave_out <- without$table
     for (tab in c("links", "taxon_parents")) res[[tab]] <- cbind(res[[tab]], without[[tab]])
+    res$notes <- c(res$notes, without$notes)
     res$leave_out$without <- pre$ctx$loci[dat$locus][res$leave_out$without]
   }
   res$near <- NULL
@@ -245,8 +251,8 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
 # `warm`: in the first cycles, the gene trees have a lower weight (from `first` up to 1), so that
 # the chain does not stay in the first good tree that it finds. The first quarter of a chain is
 # not used, and the warm-up is shorter than that.
-# `max_states`: a tree that needs more than this for a locus is not examined. With 5e4, a third of
-# the changes in the lineages of a hexaploid with 6 alleles were lost; with 1e6 none.
+# `max_states`: a tree that needs more than this for a locus and a branch is not examined. With 5e4,
+# a third of the changes in the lineages of a hexaploid with 6 alleles were lost; with 1e6 none.
 joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = 30, eps = 0.1, max_states = 1e6, block = 5,
                           warm = floor(0.15 * cycles), first = 0.2) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
@@ -824,10 +830,10 @@ joint_result <- function(run, d, ctx = NULL) {
   rownames(acc$taxon_parents) <- NULL
   notes <- character()
   if (length(run$chains) > 1L) {
-    big <- max(origin$error, part("parents")$error, na.rm = TRUE)
+    big <- chain_error(origin, part("parents"))
     if (big > 0.05) notes <- c(notes, sprintf("the chains do not agree well yet (standard error up to %.2f): use more `cycles`", big))
   } else notes <- "only one chain: nothing is known about the sampling error"
-  notes <- c(notes, stuck_note(s), skipped_note(run$chains))
+  notes <- c(notes, skipped_note(lost_changes(run$chains, d$names)))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), links = part("links"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
@@ -839,28 +845,32 @@ joint_result <- function(run, d, ctx = NULL) {
   res
 }
 
-# Changes that were not possible, because there were too many ways to divide the alleles
-skipped_note <- function(chains) {
-  x <- vapply(chains, function(x) { i <- match("left out", x$move); x$accepted[i] / max(1, x$proposed[i]) }, 0)
-  if (any(x > 0.9) || any(vapply(chains, function(x) all(is.na(x$loglik)), TRUE))) {
-    stop("This analysis is too large for `parent_probabilities()`: there are too many ways in which the alleles can belong to the lineages. ",
-         "Use fewer alleles per species, or `infer_parents()`.", call. = FALSE)
-  }
-  # (single changes, if the present tree is no problem)
-  y <- vapply(chains, function(x) { i <- match("refused", x$move); if (is.na(i)) 0 else x$accepted[i] / max(1, x$proposed[i]) }, 0)
-  c(if (max(x) > 0.1) sprintf("%.0f%% of the changes were not tried because there are too many alleles: use longer chains, or fewer alleles per species", 100 * max(x)),
-    if (max(y) > 0.02) sprintf("%.0f%% of the changes were too large to calculate because there are too many alleles, so some origins may seem less probable than they are: use fewer alleles per species", 100 * max(y)))
+# Changes that were not possible, because there were too many ways to divide the alleles.
+# For every species, and in the last row for all other changes of the tree: the share that was
+# lost in the worst chain. (Not all together: the changes of the whole tree are more, and
+# are hardly ever too large, so they would hide a polyploid with a problem.)
+lost_changes <- function(chains, names) {
+  share <- function(a, b) ifelse(b > 0, a / pmax(b, 1), 0)
+  x <- Reduce(pmax, lapply(chains, function(x) {
+    m <- matrix(x$limits, 4L)                      # tried, waited; examined, refused (see coal_mcmc.cpp)
+    waited <- share(m[2L, ], m[1L, ])
+    cbind(waited = waited, lost = 1 - (1 - waited) * (1 - share(m[4L, ], m[3L, ])))
+  }))
+  data.frame(what = c(names, "the tree as a whole"), x)
 }
 
-# Chains that never reached trees as good as those of the others. The trees with the highest
-# probability need not have the highest likelihood, but a large difference cannot be chance.
-stuck_note <- function(s) {
-  middle <- tapply(s$loglik, s$chain, stats::median, na.rm = TRUE)
-  spread <- stats::median(tapply(s$loglik, s$chain, stats::mad, na.rm = TRUE), na.rm = TRUE)
-  bad <- which(max(middle, na.rm = TRUE) - middle > max(20, 4 * spread))
-  if (length(bad)) sprintf("%s %s stayed in trees that are much less probable than those of the best chain: use more `cycles`",
-                           if (length(bad) > 1L) "chains" else "chain", paste(bad, collapse = ", "))
+skipped_note <- function(x) {
+  if (any(x$waited > 0.9)) {
+    stop("This analysis is too large for `parent_probabilities()`: there are too many ways in which the alleles can belong to the lineages (",
+         paste(x$what[x$waited > 0.9], collapse = ", "), "). Use fewer alleles per species, or `infer_parents()`.", call. = FALSE)
+  }
+  x <- x[x$lost > 0.05, ]
+  if (nrow(x)) sprintf("%s: %.0f%% of the changes were too large to calculate, because there are many alleles. Origins with more parents can seem less probable than they are: use fewer alleles per species",
+                       x$what, 100 * x$lost)
 }
+
+# The largest standard error
+chain_error <- function(origin, parents) max(origin$error, parents$error, na.rm = TRUE)
 
 # Fewer samples, without the origins of the alleles
 thin_samples <- function(s, most) {
@@ -953,10 +963,12 @@ loci_needed <- function(x, loci = c(5, 10, 20, 40), replicates = 10, cycles = 30
     local_seed(seeds[k])
     y <- d
     y$loci <- joint_simulate(d, s, from[jobs$replicate[k]], jobs$loci[k])
-    e <- joint_samples(list(joint_call(y, control)))
+    chain <- joint_call(y, control)
+    lost <- max(lost_changes(list(chain), d$names)$lost)
+    e <- joint_samples(list(chain))
     p <- joint_samples(list(prior), 0.01)
     clades <- backbone_clades(e, d)
-    do.call(rbind, lapply(pol, function(j) {
+    out <- do.call(rbind, lapply(pol, function(j) {
       r <- polyploid_tables(e, p, d, j, clades)
       true <- polyploid_draws(s, d, j)
       i <- from[jobs$replicate[k]]
@@ -967,8 +979,14 @@ loci_needed <- function(x, loci = c(5, 10, 20, 40), replicates = 10, cycles = 30
       data.frame(polyploid = d$names[j], loci = jobs$loci[k], type = type, type_right = type > 0.5,
                  parents = sum(r$scenarios$probability[r$scenarios$parents == comb]), parents_right = r$scenarios$parents[1L] == comb)
     }))
+    list(out = out, lost = lost)
   }, cores)
-  all <- do.call(rbind, runs)
+  lost <- vapply(runs, `[[`, 0, "lost")
+  if (any(lost > 0.05)) {
+    warning(sprintf("%d of %d simulated data sets were too large for %.0f%% or more of the changes, because there are many alleles: the results can be too bad.",
+                    sum(lost > 0.05), length(lost), 100 * min(lost[lost > 0.05])), call. = FALSE)
+  }
+  all <- do.call(rbind, lapply(runs, `[[`, "out"))
   out <- stats::aggregate(all[c("type", "type_right", "parents", "parents_right")], all[c("loci", "polyploid")], mean)
   out <- out[order(match(out$polyploid, d$names), out$loci), c("polyploid", "loci", "type", "type_right", "parents", "parents_right")]
   rownames(out) <- NULL
@@ -1015,7 +1033,12 @@ joint_leave_out <- function(d, control, chains, cores, all) {
     })
     do.call(rbind, c(list(a), b))
   }))
-  list(table = table, links = range_of("links", "polyploid"), taxon_parents = range_of("taxon_parents", "taxon"))
+  error <- if (chains > 1L) vapply(each, function(e) chain_error(e$origin, e$parents), 0) else 0
+  worst <- which.max(error)
+  lost <- lost_changes(runs, d$names)
+  notes <- c(if (max(error) > 0.1) sprintf("`leave_out`: the chains do not agree well without locus %d of %d (standard error up to %.2f): use more `cycles`", worst, n, error[worst]),
+             if (any(lost$lost > 0.05)) paste0("`leave_out`: ", skipped_note(lost)))
+  list(table = table, links = range_of("links", "polyploid"), taxon_parents = range_of("taxon_parents", "taxon"), notes = notes)
 }
 
 #' @export
