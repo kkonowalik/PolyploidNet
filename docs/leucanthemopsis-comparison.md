@@ -37,7 +37,12 @@ again without each of the five loci (about one and a half hours on four cores).
   well supported (0.88 for *alpina* + *tomentosa* and their polyploid, 0.82 for the other four), but the
   order within *pectinata*, *virescens*, *bilbilitanum* and *pulverulenta* is open (below 0.4).
   This is why groups of species are more probable as parents than single species.
-- **Repeatability:** @@REP@@
+- **Repeatability:** a second, independent run with 700 cycles gave the same types and the same
+  most probable parents. All probabilities agree within their errors: *longipectinata*
+  allopolyploid 0.94 and 0.93, *cuneata* 0.69 and 0.63 (*spathulifolia* as a parent 0.64 and 0.57),
+  *spathulifolia* 0.61 and 0.64, *alpina* autopolyploid 0.76 and 0.76. The standard errors are up to
+  0.10 in the first and 0.06 in the second run, so the second decimal place means little for *cuneata* and
+  *spathulifolia*.
 - **Would more loci help?** @@LOCI@@
 - **Hybrids among the diploids?** @@HYB@@
 - The polyploid alleles have only one code per species in the published
