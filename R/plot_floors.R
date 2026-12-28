@@ -106,7 +106,10 @@ side_by_side <- function(links, nodes, width) {
 
 # Numbers on lines, where they do not cover each other. `used`: boxes that are not free
 # (left, bottom, right, top); `places(i)`: possible points of line i, the best first.
-write_numbers <- function(text, places, used, half, tall, cex, ink, surface) {
+# `lines`: points along every line. A number is not written where another line crosses, if there is another place.
+write_numbers <- function(text, places, used, half, tall, cex, ink, surface, lines = NULL) {
+  others <- data.frame(line = rep(seq_along(lines), vapply(lines, function(l) length(l$x), 0L)),
+                       x = as.numeric(unlist(lapply(lines, `[[`, "x"))), y = as.numeric(unlist(lapply(lines, `[[`, "y"))))
   for (i in rev(seq_along(text))) {
     p <- places(i)
     w <- half[i]
@@ -114,7 +117,10 @@ write_numbers <- function(text, places, used, half, tall, cex, ink, surface) {
       b <- c(p$x[k] - w, p$y[k] - tall, p$x[k] + w, p$y[k] + tall)
       sum(pmax(0, pmin(used[, 3L], b[3L]) - pmax(used[, 1L], b[1L])) * pmax(0, pmin(used[, 4L], b[4L]) - pmax(used[, 2L], b[2L])))
     }, 0)
-    k <- which(overlap <= min(overlap) + 1e-9)[1L]
+    o <- others[others$line != i, ]
+    crossed <- vapply(seq_along(p$x), function(k) length(unique(o$line[abs(o$x - p$x[k]) < w & abs(o$y - p$y[k]) < tall])), 0L)
+    k <- which(overlap <= min(overlap) + 1e-9)
+    k <- k[which.min(crossed[k])]
     b <- c(p$x[k] - w, p$y[k] - tall, p$x[k] + w, p$y[k] + tall)
     graphics::rect(b[1L], b[2L], b[3L], b[4L], col = grDevices::adjustcolor(surface, 0.88), border = NA)
     graphics::text(p$x[k], p$y[k], text[i], cex = cex, col = ink)
@@ -409,7 +415,8 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
       z <- parts(L[i, ])
       bend(z[[length(z)]], c(0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82))     # (on the last part of the line)
     }
-    write_numbers(text, places, used, vapply(text, wide, 0, c = c2) / inch / 2 + 0.03 / inch, 0.8 * hh, c2, ink, surface)
+    along <- lapply(seq_len(nrow(L)), function(i) curve_at(L[i, ], seq(0, 1, length.out = 100)))
+    write_numbers(text, places, used, vapply(text, wide, 0, c = c2) / inch / 2 + 0.03 / inch, 0.8 * hh, c2, ink, surface, along)
   }
   # legend
   s <- c(0.1, 0.5, 1)
