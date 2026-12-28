@@ -544,8 +544,8 @@ joint_belief <- function(d, control, share, origin, cycles = 32000, cores = 1L) 
   number <- lapply(seq_along(d$kind), function(j) if (pol[j]) (seq_len(d$genomes[j]) <= most) / min(d$genomes[j], most) else numeric())
   rows <- ifelse(aim >= 0, vapply(r$of, function(i) max(d$genomes[i]), 1), 0)
   d$belief <- list(lapply(number, function(v) 0 * v), lapply(rows, function(n) if (n > 0) matrix(0, n, 2L) else numeric()), number, as.numeric(aim))
-  seeds <- sample.int(.Machine$integer.max, 4L)
-  f <- par_lapply(seeds, function(seed) {
+  # (always the same random numbers: so the same data have the same prior in every run, whatever `seed` is)
+  f <- par_lapply(1:4, function(seed) {
     local_seed(seed)
     joint_prior(d, replace(control, "every", prior_cycles(d, cycles / 4)), cycles / 4)$factors
   }, cores)

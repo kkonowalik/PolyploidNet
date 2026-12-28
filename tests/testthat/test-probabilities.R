@@ -1077,3 +1077,10 @@ test_that("with many genomes, loci_needed() has two chains that search for good 
   expect_equal(used, c(2L, 2L))
   expect_true(l$type >= 0 && l$type <= 1)
 })
+
+test_that("the prior does not depend on the seed", {
+  ex <- example_data()
+  r <- lapply(1:2, function(seed) fixed_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 20, chains = 1, seed = seed))
+  expect_identical(r[[1L]]$model$data$belief, r[[2L]]$model$data$belief)
+  expect_false(identical(r[[1L]]$loglik, r[[2L]]$loglik))
+})

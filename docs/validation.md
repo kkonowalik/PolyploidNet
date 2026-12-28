@@ -510,6 +510,19 @@ The probabilities can be taken literally, as long as the model is right. More ch
   for this purpose (ten data sets with a possible hybrid, a tetraploid and a hexaploid; mean
   difference -0.0009, standard error 0.0011). It found no error, and takes the deviations
   above for chance.
+- **A third independent review** tested the steps in which a possible hybrid gets, loses or moves its second
+  lineage with all its alleles at once. Histories were drawn from the prior, gene trees were simulated on
+  them, and the sampler continued from the true history. The two possible hybrids must then still be hybrids
+  in 0.300 of the cases (standard errors 0.003 to 0.006):
+
+  | Steps | Data sets | First species | Second species |
+  |---|---|---|---|
+  | all alleles divided again, and the shares with them | 22,930 | 0.300 | 0.295 |
+  | the second lineage, summed over all alleles | 14,370 | 0.302 | 0.308 |
+  | all steps together | 5,310 | 0.286 | 0.301 |
+
+  With a deliberate error in the calculation it was 0.17 and 0.11. A shorter form of this check is part of
+  the package tests.
 - **Another way to the same result:** trees drawn from the prior, weighted by a likelihood
   that was calculated with the separately tested engine of `infer_parents()`, give the same
   probabilities (package tests).
