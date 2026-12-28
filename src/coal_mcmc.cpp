@@ -364,6 +364,7 @@ class Chain {
   int joint_moves;                                     // changes of several polyploids together in every cycle
   bool some_fixed;                                     // there are others
   int most_two;                                        // the same as `block`, for couples()
+  int blends;                                          // changes of the second lineage of a hybrid with all its alleles, per cycle
   std::vector<double> Lf[2];                           // the log-likelihoods of the loci with these alleles
   std::vector<double> each[2];                         // log-likelihoods of the loci with all alleles assigned
   static double sum(const std::vector<double> &y) { double x = 0; for (size_t l = 0; l < y.size(); l++) x += y[l]; return x; }
@@ -377,7 +378,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12) {}
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0) {}
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -481,7 +482,8 @@ class Chain {
   static double u01() { return unif_rand(); }
   bool place(const Tree &X, int v) const { return v != X.root && X.v[v].parent != -2 && X.v[v].tip != outgroup; }
   std::vector<int> places(const Tree &X) const { std::vector<int> e; for (int v = 0; v < (int)X.v.size(); v++) if (place(X, v)) e.push_back(v); return e; }
-  static int leaf(const Tree &X, int slot) { for (int v = 0; v < (int)X.v.size(); v++) if (X.v[v].tip == slot) return v; return -1; }
+  // (not one that was taken out before: remove_leaf() leaves it in the list)
+  static int leaf(const Tree &X, int slot) { for (int v = 0; v < (int)X.v.size(); v++) if (X.v[v].tip == slot && X.v[v].parent != -2) return v; return -1; }
   // Puts a leaf at a random point of the branch above e. Returns the length of this branch.
   static double put(Tree &N, int e, int slot, double length) {
     const double te = N.v[e].length, a = u01() * te;
@@ -562,11 +564,12 @@ class Chain {
   // of its alleles take the places. So all alleles of two sources (one of them may be not in use) are summed
   // over all ways to divide them between these two. The two numbers are chosen at random, whatever
   // the state is, and the alleles of the two together stay the same, so every change can be undone.
+  // The same for the two possible lineages of a hybrid: a random place would hardly ever be a good one for the second.
   void couples(int s, int times_, int n) {
-    if (sp[s].kind != POLYPLOID || sp[s].slots < 2 || !(prior_only || many(s))) return;
+    if (sp[s].kind == PLAIN || sp[s].slots < 2 || !(sp[s].kind == HYBRID || prior_only || many(s))) return;
     for (int i = 0; i < times_; i++) {
       const int a = pick(sp[s].slots), b = pick(sp[s].slots - 1), c = b + (b >= a);
-      if (genomes[s][a] + genomes[s][c] < 2) continue;
+      if (sp[s].kind == POLYPLOID && genomes[s][a] + genomes[s][c] < 2) continue;
       two.assign(1, a); two.push_back(c); f = s;
       if (u01() < 0.5 && !prior_only) look();
       focus(s, n);
@@ -615,7 +618,7 @@ class Chain {
     for (int k = 0; k < K; k++) insert_leaf(X, e[k], -2 - k, 0.5);
     X.genomes.assign(K, 1); X.distinct = true;
     const Flat x = flat(X);
-    const int g = genomes[f][two[0]] + genomes[f][two[1]];
+    const int g = sp[f].kind == HYBRID ? 2 : genomes[f][two[0]] + genomes[f][two[1]];   // (it must be the same before and after)
     for (size_t l = 0; l < loci.size(); l++) {
       const Locus &L = loci[l];
       const RawTree &tree = L.trees[L.now];
@@ -637,6 +640,7 @@ class Chain {
           drop.push_back(j != i && (ours[j] || (!absent.empty() && absent[L.sp[a]])));
           r.group[j] = j == i ? -1 : sp[L.sp[a]].slot + L.z[a];
         }
+        if (std::count(drop.begin(), drop.end(), 0) < 2) continue;  // (no other alleles at this locus: no advice)
         const std::unique_ptr<Data> D = make_data(std::vector<RawTree>(1, without(r, drop, kept)), (int)owner.size(), set[COARSE]);
         D->share.assign(K, 1.0 / K);
         std::vector<std::vector<double>> p;
@@ -690,6 +694,7 @@ class Chain {
   static double strictness() { const double x[3] = {0.25, 0.5, 1}; return x[pick(3)]; }
   // Some genomes of one of the two sources to a new one, or all genomes of both to one of them
   void split_or_unite(State &S) {
+    if (sp[f].kind == HYBRID) { second_lineage(S); return; }
     const int first = sp[f].slot, G = sp[f].genomes, K = (int)S.sources().size(), g = S.genomes[two[0]] + S.genomes[two[1]];
     const double strict = strictness();
     State N = S;
@@ -710,6 +715,72 @@ class Chain {
       accept_focal(S, N, lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K - 2) - std::log((double)K / (G - K + 1) * (g - 1) * tm / (2 * w[where(e, old)] * e.size())), "two sources to one");
     }
   }
+  // ---- the lineages of a hybrid ----
+  // A new tree in which a possible hybrid has one lineage more or less, or its lineages have other places. With one
+  // lineage, a hybrid is often somewhere between its two parents. Then both lineages need new places at the
+  // same time, so they can be taken out and placed anew, one after the other. The advice is always that of
+  // look(). `q`: the logarithm of the ratio of the prior and the proposals, without the shares and the alleles.
+  struct Offer { Tree T; bool in[2]; double q; const char *what; };
+  Offer offer(const Tree &now, bool zero, bool one) const {
+    Offer x;
+    x.T = now; x.in[0] = zero; x.in[1] = one; x.q = 0; x.what = 0;
+    Tree &N = x.T;
+    const int first = sp[f].slot;
+    const bool both = zero && one;
+    const double strict = strictness(), u = u01(), odds = std::log(hybrid / (1 - hybrid));
+    std::vector<int> e;
+    std::vector<double> w;
+    const auto advice = [&](int other) { e = places(N); w = options(N, e, 1, other < 0 ? -1 : leaf(N, first + other), 1, strict); };
+    // lineage k is taken out or put in, if the other one (-1: none) is in the tree: probability of its place
+    const auto out = [&](int k, int other) {
+      const int v = leaf(N, first + k), old = sibling(N, v);
+      const double t = take(N, v);
+      advice(other);
+      return std::log(w[where(e, old)] / t);
+    };
+    const auto in = [&](int k, int other) {
+      advice(other);
+      const size_t i = choose_by(w);
+      return std::log(w[i] / put(N, e[i], first + k, exp_rand()));
+    };
+    // (these probabilities do not depend on the number of lineages)
+    if (u < 0.7) {
+      const bool anew = u < 0.35;
+      if (both) {
+        const int b = pick(2);
+        int a = 1 - b;
+        x.q = out(b, a);
+        x.q += std::log((double)e.size()) - odds;
+        if (anew) { x.q += out(a, -1); a = pick(2); x.q -= in(a, -1); }
+        x.in[a] = true; x.in[1 - a] = false;
+        x.what = anew ? "two lineages of a hybrid to one" : "not hybrid, with advice";
+      } else {
+        int a = zero ? 0 : 1;
+        x.q = odds;
+        if (anew) { x.q += out(a, -1); a = pick(2); x.q -= in(a, -1); }
+        x.q -= in(1 - a, a);
+        x.q -= std::log((double)e.size());
+        x.in[0] = x.in[1] = true;
+        x.what = anew ? "one lineage of a hybrid to two" : "hybrid, with advice";
+      }
+    } else {
+      const int b = both ? pick(2) : zero ? 1 : 0, a = 1 - b;
+      if (both) x.q += out(b, a);
+      if (u > 0.85 || !both) { x.q += out(a, -1); x.q -= in(a, -1); }
+      if (both) x.q -= in(b, a);
+      x.what = "places of a hybrid";
+    }
+    return x;
+  }
+  void second_lineage(State &S) {                                   // with all alleles summed
+    const Offer x = offer(S.T, S.genomes[0] > 0, S.genomes[1] > 0);
+    State N = S;
+    N.T = x.T;
+    for (int k = 0; k < 2; k++) N.genomes[k] = x.in[k];
+    if (!x.in[0] || !x.in[1]) { N.share[0] = x.in[0]; N.share[1] = x.in[1]; }
+    else if (!S.genomes[0] || !S.genomes[1]) { N.share[0] = u01(); N.share[1] = 1 - N.share[0]; }
+    accept_focal(S, N, x.q, x.what);
+  }
   void displace(State &S) {                                         // one of the two to another place
     State N = S;
     const int k = any(open_sources(S)), other = k == two[0] ? two[1] : two[0], l = leaf(N.T, sp[f].slot + k), old = sibling(N.T, l);
@@ -721,6 +792,13 @@ class Chain {
     accept_focal(S, N, std::log(te / tm * w[where(e, old)] / w[i]), "place of a source");
   }
   void share_out(State &S) {                                        // other numbers of genomes
+    if (sp[f].kind == HYBRID) {
+      if (!S.genomes[0] || !S.genomes[1]) return;
+      State N = S;
+      N.share[0] = u01(); N.share[1] = 1 - N.share[0];
+      accept_focal(S, N, 0, "shares of a hybrid");
+      return;
+    }
     const int g = S.genomes[two[0]] + S.genomes[two[1]];
     if (!S.genomes[two[0]] || !S.genomes[two[1]] || g < 3) return;
     State N = S;
@@ -1435,6 +1513,7 @@ class Chain {
         const RawTree g = without(r, drop, kept);
         const std::unique_ptr<Data> D = make_data(std::vector<RawTree>(1, g), F + 2, set[COARSE]);
         D->fixed = fixed; D->first = F;
+        if (sp[s].kind == HYBRID) D->share.assign(2, 0.5);          // (see blend())
         const std::unique_ptr<Compiled> C = D->compile(x, cap);
         const double all = C->eval(t, 0, 0);
         std::vector<std::vector<int>> d(1);
@@ -1572,8 +1651,8 @@ class Chain {
     for (size_t k = 0; k < c.slots.size(); k++) q -= std::log(all + 2.0 * k);
     return q + std::log(te) + std::log((double)choices) - std::log((double)twins(Y).size());
   }
-  // N, g, z: the new state
-  void accept_clade(Tree &N, std::vector<std::vector<int>> &g, std::vector<std::vector<int>> &z, double d, std::pair<double, double> &m) {
+  // N, g, z (and h): the new state
+  void accept_clade(Tree &N, std::vector<std::vector<int>> &g, std::vector<std::vector<int>> &z, double d, std::pair<double, double> &m, std::vector<std::vector<double>> *h = 0) {
     if (!std::isfinite(d)) return;
     for (size_t l = 0; l < loci.size(); l++) d -= assignment(loci[l], loci[l].z);
     const std::vector<double> e[2] = {each[0], each[1]};
@@ -1581,7 +1660,7 @@ class Chain {
     const double b = prior(N);
     d += b - Lb;
     renumber(N);
-    const auto trade = [&] { std::swap(T, N); std::swap(genomes, g); for (size_t l = 0; l < loci.size(); l++) std::swap(loci[l].z, z[l]); };
+    const auto trade = [&] { std::swap(T, N); std::swap(genomes, g); if (h) std::swap(share, *h); for (size_t l = 0; l < loci.size(); l++) std::swap(loci[l].z, z[l]); };
     trade();
     for (size_t l = 0; l < loci.size(); l++) d += assignment(loci[l], loci[l].z);
     for (int k = 0; k < 2; k++) for (size_t l = 0; l < loci.size(); l++) kept[k].push_back(std::move(loci[l].all[k]));
@@ -1677,6 +1756,65 @@ class Chain {
       if (!std::strstr(e.what(), "too many states") && !std::strstr(e.what(), "impossible")) throw;
     }
   }
+  // As long as some alleles of a hybrid keep their source, it can hardly get or lose its second lineage. So here all of
+  // them are divided anew at the same time, with the probabilities of divide() for equal shares. The shares are not
+  // part of this: given the division, their distribution is known (beta), so the probability of a division is the
+  // mean over all shares, and new ones are drawn afterwards.
+  void blend(int s, int n) {
+    if (n < 1 || each[last].size() != loci.size() || ISNAN(total())) return;
+    f = s; two.assign(1, 0); two.push_back(1);
+    if (!prior_only) look();                                        // (the tree without the two lineages stays the same)
+    for (int i = 0; i < n && !ISNAN(total()); i++) { check_interrupt(); blend(s); }
+    two.clear(); aim.rows.clear();
+  }
+  void blend(int s) {
+    const std::vector<std::pair<int, int>> sides(1, std::make_pair(sp[s].slot, sp[s].slot + 1));
+    std::vector<std::vector<int>> g = genomes, z = assignments();
+    std::vector<std::vector<double>> h = share;
+    // the alleles of both lineages
+    const auto numbers = [&](const std::vector<std::vector<int>> &y) {
+      std::vector<int> n(2, 0);
+      for (size_t l = 0; l < loci.size(); l++) for (size_t i = 0; i < y[l].size(); i++) if (loci[l].sp[i] == s) n[y[l][i]]++;
+      return n;
+    };
+    // the probability of a division in this procedure; with `draw`, y changes
+    const auto divide_all = [&](const Tree &X, std::vector<std::vector<int>> &y, bool draw) {
+      double x = 0;
+      for (size_t l = 0; l < loci.size(); l++) {
+        const double q = divide(X, sides, loci[l], y[l], draw);
+        if (!ISNAN(q)) { x += q; continue; }
+        for (size_t i = 0; i < y[l].size(); i++) if (loci[l].sp[i] == s) { if (draw) y[l][i] = pick(2); x -= M_LN2; }   // (no other alleles)
+      }
+      return x;
+    };
+    // the mean over all shares, divided by the probability with the shares p (which accept_clade() uses)
+    const auto mean = [&](const std::vector<int> &n, const std::vector<double> &p) {
+      double x = std::lgamma(n[0] + 1.0) + std::lgamma(n[1] + 1.0) - std::lgamma(n[0] + n[1] + 2.0);
+      for (int k = 0; k < 2; k++) if (n[k]) x -= n[k] * std::log(p[k]);
+      return x;
+    };
+    Offer x = offer(T, genomes[s][0] > 0, genomes[s][1] > 0);
+    static const std::string all = ", all alleles";
+    std::pair<double, double> &m = moves[x.what + all];
+    m.first++;
+    try {
+      if (genomes[s][0] && genomes[s][1]) x.q += divide_all(T, z, false) - mean(numbers(z), share[s]);
+      for (int k = 0; k < 2; k++) { g[s][k] = x.in[k]; h[s][k] = x.in[k]; }
+      if (x.in[0] && x.in[1]) {
+        std::swap(genomes, g);
+        try { x.q -= divide_all(x.T, z, true); } catch (...) { std::swap(genomes, g); throw; }
+        std::swap(genomes, g);
+        const std::vector<int> n = numbers(z);
+        const double a = gamma_int(1 + n[0]), b = gamma_int(1 + n[1]);
+        h[s][0] = a / (a + b); h[s][1] = b / (a + b);
+        x.q += mean(n, h[s]);
+      } else for (size_t l = 0; l < loci.size(); l++) for (size_t i = 0; i < z[l].size(); i++) if (loci[l].sp[i] == s) z[l][i] = x.in[0] ? 0 : 1;
+    } catch (std::runtime_error &y) {
+      if (!std::strstr(y.what(), "too many states") && !std::strstr(y.what(), "impossible")) throw;
+      return;
+    }
+    accept_clade(x.T, g, z, x.q, m, &h);
+  }
   void ready() {                                                    // after a change of the assignment
     for (int k = 0; k <= last; k++) {
       if (!prior_only) for (size_t l = 0; l < loci.size(); l++) loci[l].all[k] = data(k, loci[l], loci[l].now, -1);
@@ -1702,7 +1840,7 @@ class Chain {
     each[COARSE].clear(); each[FINE].clear();                       // (the state may come from another chain)
     if (!focal_moves) { free(free_moves); return; }
     if (!possible([&] { ready(); })) each[last].assign(loci.size(), NA_REAL);
-    for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); couples(o[i], pairs, 6); revise(o[i], times); deal(new_deals); free(free_moves); }
+    for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); couples(o[i], pairs, 6); if (sp[o[i]].kind == HYBRID) blend(o[i], blends); revise(o[i], times); deal(new_deals); free(free_moves); }
     if (!ISNAN(total())) for (int i = 0; i < joint_moves; i++) { check_interrupt(); together(); }
   }
   // The log-likelihoods of the loci that this chain would calculate for the state of another one
@@ -2157,6 +2295,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 25) C.pairs = (int)c[25];
     if (Rf_length(control) > 26) C.new_deals = (int)c[26];
     if (Rf_length(control) > 27) C.most_two = std::max(2, (int)c[27]);
+    if (Rf_length(control) > 28) C.blends = (int)c[28];
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;
@@ -2283,7 +2422,8 @@ extern "C" {
 //   to change its source alone, attempts per polyploid and tree, the number of
 //   trees that grow side by side, pairs of sources per cycle and polyploid with many alleles,
 //   new deals of the alleles below two branches, at one locus, per cycle and polyploid, and the
-//   most alleles that are summed at a locus for a pair of sources
+//   most alleles that are summed at a locus for a pair of sources, and changes of the
+//   second lineage of a possible hybrid with all its alleles, per cycle
 // Returns a list with a table of the sources of every sample, the trees, the
 // log-likelihoods, and `limits` (see class Chain; four numbers per species).
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {

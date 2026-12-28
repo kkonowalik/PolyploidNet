@@ -61,9 +61,10 @@
 #' the ploidy only. A parent with an even ploidy gives half of its chromosomes, or all
 #' of them in an unreduced gamete: a hexaploid can come from a tetraploid (4x crossed with 2x,
 #' then doubling), and a triploid from a tetraploid (4x crossed with 2x),
-#' too. A parent with an odd ploidy has to double its chromosomes (a hexaploid from a triploid).
+#' too. A parent with an odd ploidy has to double its chromosomes (a hexaploid from a triploid), so
+#' a "triploid bridge" (3x crossed with 2x gives 4x) cannot be recognised; if the data have such ploidies, a note says so.
 #' Possible parents always have fewer chromosome sets, except in the
-#' case of odd ploidies. A polyploid counts as a
+#' case of odd ploidies ([possible_crosses()] lists what is considered). A polyploid counts as a
 #' parent if each of its parental lineages is the closest relative of a lineage of the
 #' other one. The table `polyploid_parents` gives the probability of this (`parent`)
 #' and of sharing at least one lineage (`shares_lineage`), for example because both have a
@@ -189,7 +190,8 @@
 #'   For the latter, use many trees per locus.
 #' @param precision Largest standard error of the main results: auto- or allopolyploid, every parent
 #'   with a probability of at least 0.05, and hybrids. The chains continue until it is reached. Half
-#'   the error needs four times the time. `NULL`: no goal, the chains have `cycles` cycles.
+#'   the error needs four times the time. `NULL`: no goal, the chains have `cycles` cycles. (The runs of
+#'   `leave_out` stop at twice this error, because only their range is of interest.)
 #' @param cycles Length of each chain in the first round. Later rounds follow if `precision` is not
 #'   reached. The first quarter of all cycles is not used.
 #' @param max_cycles Stop after so many cycles, even if `precision` is not reached.
@@ -303,7 +305,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
     res$leave_out$without <- pre$ctx$loci[dat$locus][res$leave_out$without]
   }
   res$near <- NULL
-  res$notes <- c(pre$notes, res$notes)
+  res$notes <- c(pre$notes, res$notes, bridge_note(dat$ploidy[dat$kind == 1L]))
   res$settings <- list(outgroup = outgroup, sets = sets, cycles = run$cycles, chains = chains, precision = precision, polyploid_prior = polyploid_prior, origin_prior = origin_prior, hybrid_prior = hybrid_prior,
                        hybrids = dat$names[dat$kind == 2L], loci = pre$ctx$loci[dat$locus],
                        ploidy = stats::setNames(dat$ploidy, dat$names)[dat$kind == 1L],
@@ -358,18 +360,20 @@ search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / su
 # `pairs`: so many times per cycle, two sources of a polyploid with more alleles than `block` change
 # together, with all their alleles. (Otherwise the number of its parents would hardly ever change.)
 # `deals`: so many times per cycle and polyploid, all alleles below two branches are divided again at one locus.
+# `two`: most alleles per locus that are summed for such a pair of sources, and for a possible hybrid.
+# `blend`: so many times per cycle, a possible hybrid gets, loses or moves its second lineage, with all its alleles.
 joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = max(10, min(30, round(150 / sum(d$kind != 0L)))),
                           eps = if (many_genomes(d)) 0.2 else 0.1, max_states = if (many_genomes(d)) 300 else 2000,
                           rough_eps = if (many_genomes(d)) 0.5 else 0.3, rough_states = if (many_genomes(d)) 20 else 300,
                           block = if (many_genomes(d)) 3 else 5, more = if (many_genomes(d)) 0 else 3, part = 1, joint = if (many_genomes(d)) 10 else 12,
                           grow = 4000, attempts = 2, warm = floor(0.15 * cycles), first = 0.2, quick_eps = 0, quick_states = 0, revise = 1, keep = 4,
                           pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) max(3, min(10, round(120 / sum(d$kind == 1L)))) else 3,
-                          two = if (many_genomes(d)) 8 else 12) {
+                          two = if (many_genomes(d)) 8 else 12, blend = 4) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
     cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first,
     more = more, part = part, rough_eps = rough_eps, rough_states = rough_states, joint = joint,
     grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals,
-    two = two)
+    two = two, blend = blend)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -635,12 +639,12 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
     if (is.null(precision)) break
     e <- largest_error(run$chains, d)
     done <- e$error <= precision || run$cycles >= most
-    total <- min(run$cycles * (e$error / precision)^2, most)
+    # (the error falls with the square root of the length; at most 1.5 times as many cycles more before the next check)
+    total <- min(run$cycles * max((e$error / precision)^2, 1.25), most)
     say(sprintf("%d cycles, %s: standard error up to %.3f (%s)%s", run$cycles, time_text(run$seconds), e$error, e$what,
                 if (done) "" else sprintf("; aim: %.3f, probably after %s more", precision, time_text((total / run$cycles - 1) * run$seconds))))
     if (done) break
-    # (the error falls with the square root of the length)
-    goal <- run$cycles + ceiling(min(run$cycles * min(max((e$error / precision)^2 - 1, 0.25), 1.5), most - run$cycles))
+    goal <- ceiling(min(total, 2.5 * run$cycles))
   }
   run
 }
@@ -761,6 +765,16 @@ may_descend <- function(parent, child) {
   odd <- parent %% 2L == 1L
   uneven <- child %% 2L == 1L
   (odd & 2L * parent <= child) | (!odd & uneven & parent < 2L * child) | (!odd & !uneven & parent < child)
+}
+
+# A parent with an odd ploidy that did not double its chromosomes cannot be recognised
+bridge_note <- function(ploidy) {
+  if (!any(ploidy %% 2L == 1L)) return(NULL)
+  x <- possible_crosses(ploidy)
+  x <- x[!x$considered & (x$parent_1 %% 2L == 1L | x$parent_2 %% 2L == 1L), ]
+  if (!nrow(x)) return(NULL)
+  paste0("not every cross with an odd ploidy can be recognised: ", paste(unique(sprintf("%dx x %dx for a %dx", pmax(x$parent_1, x$parent_2), pmin(x$parent_1, x$parent_2), x$ploidy)), collapse = ", "),
+         " (see `possible_crosses()`). For such a parent look at `shares_lineage` in `polyploid_parents`")
 }
 
 # Everything about polyploid j in every sample
@@ -1032,12 +1046,21 @@ joint_alleles <- function(s, d, ctx, results, pol) {
 }
 
 # One tree to show: the sampled tree whose clades are the most frequent ones,
-# among those with the most probable type and parents of all polyploids (if there are any).
+# among those with the most probable type and parents of all polyploids (if there are any), and of these, those in
+# which as many of the possible hybrids as possible have their more probable number of lineages.
 # Lineages of a polyploid have no identity, so clades are compared by species.
 summary_tree <- function(s, d, results, most = 400L) {
   some <- function(i) i[unique(round(seq(1, length(i), length.out = min(most, length(i)))))]
   agree <- lapply(c("best_sets", "best"), function(x) which(Reduce(`&`, lapply(results, `[[`, x))))
   agree <- c(agree[lengths(agree) > 0L], list(seq_len(s$n)))[[1L]]
+  hybrids <- which(d$kind == 2L)
+  if (length(hybrids)) {
+    fits <- rowSums(vapply(hybrids, function(j) {
+      two <- different_parents(s, j) == 2L
+      if (mean(two) > 0.5) two else tabulate(s$table$sample[s$table$species == j], s$n) == 1L
+    }, logical(s$n)))
+    agree <- agree[fits[agree] == max(fits[agree])]
+  }
   pick <- some(seq_len(s$n))
   all <- length(pick)
   pick <- c(pick, some(agree))
@@ -1254,7 +1277,9 @@ joint_simulate <- function(d, s, i, n) {
 #' Simulates new data sets with different numbers of loci, on species trees that
 #' are probable according to your data, and analyses them in the same way. The result
 #' shows how probable the truth would become. The simulated loci have the same
-#' numbers of alleles per species as your loci.
+#' numbers of alleles per species as your loci. (Every simulated data set has one chain. With more
+#' than 24 polyploid genomes in total it has two, and they first search for good trees like those of
+#' the real analysis.)
 #'
 #' The simulated gene trees have no errors, so real data need somewhat more loci. The
 #' trees come from the result `x`: if this result is uncertain, some of the simulated
@@ -1309,9 +1334,9 @@ loci_needed <- function(x, loci = c(5, 10, 20, 40), replicates = 10, cycles = 30
     local_seed(seeds[k])
     y <- d
     y$loci <- joint_simulate(d, s, from[jobs$replicate[k]], jobs$loci[k])
-    chain <- joint_call(y, control)
-    lost <- max(lost_changes(list(chain), d$names)$lost)
-    e <- joint_samples(list(chain))
+    chain <- if (many_genomes(y)) joint_run(y, control, 2L, 1L, prior)$chains else list(joint_call(y, control))
+    lost <- max(lost_changes(chain, d$names)$lost)
+    e <- joint_samples(chain)
     p <- joint_samples(list(prior), 0.01)
     clades <- backbone_clades(e, d)
     out <- do.call(rbind, lapply(pol, function(j) {

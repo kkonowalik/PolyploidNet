@@ -15,9 +15,7 @@ Diploids are always added.}
 \value{
 A data frame with one row per cross: \code{ploidy} of the offspring, the ploidies of the parents
 (\code{parent_1}, \code{parent_2}), how many chromosome sets come from each (\code{sets_1}, \code{sets_2}), and \code{how}. \code{considered} is
-\code{FALSE} if a parent with an even ploidy has more chromosome sets than its offspring with an even
-ploidy, such as 8x and 4x that give 6x. \code{\link[=parent_probabilities]{parent_probabilities()}} does not count such a plant as a
-parent, but it shows in \code{polyploid_parents} whether the two share a parental lineage.
+\code{FALSE} for crosses that \code{\link[=parent_probabilities]{parent_probabilities()}} cannot recognise, see below.
 }
 \description{
 Lists for every ploidy level in your data all crosses of two parents with other ploidies
@@ -38,6 +36,26 @@ So there are three ways to get from two parents with a and b chromosome sets to 
 If both parents have the same ploidy, they can be different species (the offspring is
 an allopolyploid) or the same (an autopolyploid).
 }
+\section{Crosses that are not considered}{
+
+In polyploids with an even ploidy, \code{\link[=parent_probabilities]{parent_probabilities()}} analyses pairs of chromosome sets, because every parent
+normally gives at least two similar ones. So it does not count these plants as a parent:
+\itemize{
+\item a parent with an odd ploidy that did not double its chromosomes: a triploid is a possible parent of a
+hexaploid, but not of a tetraploid ("triploid bridge", 3x and 2x give 4x) or a pentaploid;
+\item a parent with the same ploidy as its even offspring, or a higher one, such as 8x and 4x that give 6x, or a 4x that
+crosses with a diploid and has 4x offspring again.
+}
+
+The other parent of such a cross can be found. For the one that is not considered, the column
+\code{shares_lineage} of the table \code{polyploid_parents} shows whether the two have a parental lineage in common.
+
+There is a similar limit if an allopolyploid gives only one chromosome set from each of its own parents: an
+allotetraploid with the genomes A and B gives one of each in the cross 6x (unreduced) with 4x, and the 8x
+has no pair of either. Then usually only one of the two is found, and the column \code{part} of
+\code{polyploid_parents} is higher than \code{parent}.
+}
+
 \examples{
 possible_crosses(c(2, 4, 6, 8))
 # a 22x, if there are also 10x and 12x plants

@@ -52,7 +52,8 @@ For the latter, use many trees per locus.}
 
 \item{precision}{Largest standard error of the main results: auto- or allopolyploid, every parent
 with a probability of at least 0.05, and hybrids. The chains continue until it is reached. Half
-the error needs four times the time. \code{NULL}: no goal, the chains have \code{cycles} cycles.}
+the error needs four times the time. \code{NULL}: no goal, the chains have \code{cycles} cycles. (The runs of
+\code{leave_out} stop at twice this error, because only their range is of interest.)}
 
 \item{cycles}{Length of each chain in the first round. Later rounds follow if \code{precision} is not
 reached. The first quarter of all cycles is not used.}
@@ -185,9 +186,10 @@ and every order of events is considered. Which polyploids are possible parents d
 the ploidy only. A parent with an even ploidy gives half of its chromosomes, or all
 of them in an unreduced gamete: a hexaploid can come from a tetraploid (4x crossed with 2x,
 then doubling), and a triploid from a tetraploid (4x crossed with 2x),
-too. A parent with an odd ploidy has to double its chromosomes (a hexaploid from a triploid).
+too. A parent with an odd ploidy has to double its chromosomes (a hexaploid from a triploid), so
+a "triploid bridge" (3x crossed with 2x gives 4x) cannot be recognised; if the data have such ploidies, a note says so.
 Possible parents always have fewer chromosome sets, except in the
-case of odd ploidies. A polyploid counts as a
+case of odd ploidies (\code{\link[=possible_crosses]{possible_crosses()}} lists what is considered). A polyploid counts as a
 parent if each of its parental lineages is the closest relative of a lineage of the
 other one. The table \code{polyploid_parents} gives the probability of this (\code{parent})
 and of sharing at least one lineage (\code{shares_lineage}), for example because both have a

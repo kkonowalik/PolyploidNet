@@ -172,8 +172,9 @@ probable. It answers:
   allows it. If the data cannot tell related species apart, look at the probability of
   the group.
 - **Which combination?** For example, was an octoploid 4x + 4x, 6x + 2x, or a doubled
-  4x? All crosses that the ploidies allow are compared by themselves, and no order of events
-  has to be assumed. Uneven ploidies (3x, 5x) work too.
+  4x? The crosses follow from the ploidies by themselves, and no order of events
+  has to be assumed. Uneven ploidies (3x, 5x) work too. `possible_crosses()` lists what is
+  compared, and the few crosses that cannot be recognised, such as a triploid bridge.
 - **Is a parent missing?** A parent that was not sampled or is extinct is recognised if
   its lineage branched off before several of the sampled species separated.
 - **Are there hybrids among the diploids?** With `hybrids = TRUE`. The charts show their

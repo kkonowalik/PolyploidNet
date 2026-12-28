@@ -167,7 +167,8 @@ p <- parent_probabilities(trees, tab, outgroup = "O", cores = 4, file = "run1.rd
 ```
 
 It tells how long the rest will probably take. If it is interrupted, the same call continues where it
-stopped. To see the result so far, add `precision = NULL, cycles = 20`.
+stopped. To see the result so far, add `precision = NULL, cycles = 20`. (With many polyploids, this first
+finishes the search for good trees, if the calculation was stopped before.)
 
 A genus with dozens of polyploids is best analysed in two steps:
 

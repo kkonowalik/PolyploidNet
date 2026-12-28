@@ -22,9 +22,23 @@
 #' @param of Show only the crosses that give these ploidy levels (default: all of the polyploids).
 #' @return A data frame with one row per cross: `ploidy` of the offspring, the ploidies of the parents
 #'   (`parent_1`, `parent_2`), how many chromosome sets come from each (`sets_1`, `sets_2`), and `how`. `considered` is
-#'   `FALSE` if a parent with an even ploidy has more chromosome sets than its offspring with an even
-#'   ploidy, such as 8x and 4x that give 6x. [parent_probabilities()] does not count such a plant as a
-#'   parent, but it shows in `polyploid_parents` whether the two share a parental lineage.
+#'   `FALSE` for crosses that [parent_probabilities()] cannot recognise, see below.
+#'
+#' @section Crosses that are not considered:
+#' In polyploids with an even ploidy, [parent_probabilities()] analyses pairs of chromosome sets, because every parent
+#' normally gives at least two similar ones. So it does not count these plants as a parent:
+#' * a parent with an odd ploidy that did not double its chromosomes: a triploid is a possible parent of a
+#'   hexaploid, but not of a tetraploid ("triploid bridge", 3x and 2x give 4x) or a pentaploid;
+#' * a parent with the same ploidy as its even offspring, or a higher one, such as 8x and 4x that give 6x, or a 4x that
+#'   crosses with a diploid and has 4x offspring again.
+#'
+#' The other parent of such a cross can be found. For the one that is not considered, the column
+#' `shares_lineage` of the table `polyploid_parents` shows whether the two have a parental lineage in common.
+#'
+#' There is a similar limit if an allopolyploid gives only one chromosome set from each of its own parents: an
+#' allotetraploid with the genomes A and B gives one of each in the cross 6x (unreduced) with 4x, and the 8x
+#' has no pair of either. Then usually only one of the two is found, and the column `part` of
+#' `polyploid_parents` is higher than `parent`.
 #' @seealso [parent_probabilities()]
 #' @examples
 #' possible_crosses(c(2, 4, 6, 8))

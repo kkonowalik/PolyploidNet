@@ -18,9 +18,10 @@
   branched off before several of the sampled species separated.
 * **Diploids that are hybrids** can be included with `hybrids = TRUE`. The charts show
   them with their parents.
-* **All possible crosses follow from the ploidies by themselves**, for any ploidy: the table
+* **The possible crosses follow from the ploidies by themselves**, for any ploidy: the table
   `crosses` gives the probability of each kind (for example 4x + 2x, or 6x + 6x), and
-  `possible_crosses()` lists them before the analysis.
+  `possible_crosses()` lists them before the analysis, also those that cannot be recognised
+  (for example a tetraploid from a triploid and a diploid).
 * **The calculation runs until the result is precise enough** (`precision`), so that
   independent runs agree. `error` shows how much a probability would change in another run.
   With `leave_out = TRUE` there are also the lowest and highest probability without one of

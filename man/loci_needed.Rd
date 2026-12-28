@@ -37,7 +37,9 @@ the same for the exact combination of parents.
 Simulates new data sets with different numbers of loci, on species trees that
 are probable according to your data, and analyses them in the same way. The result
 shows how probable the truth would become. The simulated loci have the same
-numbers of alleles per species as your loci.
+numbers of alleles per species as your loci. (Every simulated data set has one chain. With more
+than 24 polyploid genomes in total it has two, and they first search for good trees like those of
+the real analysis.)
 }
 \details{
 The simulated gene trees have no errors, so real data need somewhat more loci. The

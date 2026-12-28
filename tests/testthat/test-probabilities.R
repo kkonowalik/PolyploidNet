@@ -342,6 +342,44 @@ test_that("all crosses are generated from the ploidy levels", {
   expect_false(any(grepl("several", text)))
 })
 
+test_that("crosses that cannot be recognised are listed, and a note names them", {
+  x <- possible_crosses(c(3, 4, 6))
+  not <- x[!x$considered, ]
+  expect_setequal(paste(pmax(not$parent_1, not$parent_2), pmin(not$parent_1, not$parent_2), not$ploidy), c("6 2 4", "3 2 4", "4 2 4", "6 3 6"))
+  expect_match(bridge_note(c(3L, 4L, 6L)), "3x x 2x for a 4x, 6x x 3x for a 6x")
+  expect_null(bridge_note(c(4L, 6L, 8L)))
+  expect_null(bridge_note(3L))
+  # a triploid can be a parent of a hexaploid
+  y <- possible_crosses(c(3, 6), of = 6)
+  expect_true(all(y$considered[y$sets_1 == 3 & y$sets_2 == 3 & y$parent_1 == 3 & y$parent_2 == 3]))
+  expect_null(bridge_note(integer()))
+})
+
+test_that("the tree that is shown has the probable hybrids", {
+  x <- probability_data("((((A:.6,X_1:.6):.5,B:1.1):.4,((C:.4,X_2:.4):.8,D:1.2):.4):.6,O:2);", c(X = 4), 2)
+  for (prior in c(0.01, 0.999)) {
+    r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = "D", hybrid_prior = prior, cycles = 30, chains = 1)
+    s <- r$model$samples
+    d <- r$model$data
+    # (whatever is more probable, and also if it is the opposite)
+    results <- list(list(best = rep(TRUE, s$n), best_sets = rep(TRUE, s$n), table = polyploid_draws(s, d, which(d$kind == 1L))$table))
+    two <- different_parents(s, which(d$kind == 2L)) == 2L
+    one <- tabulate(s$table$sample[s$table$species == which(d$kind == 2L)], s$n) == 1L
+    for (keep in list(two, !two)) if (any(keep)) {
+      # (one half and one sample more with the same state)
+      i <- c(which(keep), utils::head(which(!keep), sum(keep) - 1L))
+      y <- s
+      y$n <- length(i)
+      y$tree <- s$tree[i]
+      y$table <- do.call(rbind, lapply(seq_along(i), function(k) { t <- s$table[s$table$sample == i[k], ]; t$sample <- rep(k, nrow(t)); t }))
+      results[[1L]]$best <- results[[1L]]$best_sets <- rep(TRUE, y$n)
+      results[[1L]]$table <- polyploid_draws(y, d, which(d$kind == 1L))$table
+      tips <- summary_tree(y, d, results)$tip.label
+      expect_equal(sum(grepl("^D_[12]$", tips)), if (mean(two[i]) > 0.5 || !any(one[i])) 2 else 0)
+    }
+  }
+})
+
 test_that("chains continue until the result is precise enough, also after an interruption", {
   ex <- example_data()
   f <- tempfile(fileext = ".rds")
@@ -946,5 +984,43 @@ test_that("the note about the agreement of the chains includes the hybrids", {
   for (seed in 1:3) {
     r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 20, chains = 2, seed = seed)
     expect_identical(any(grepl("^hybrids: ", r$notes)), any(r$hybrids$error > 0.05))
+  }
+})
+
+test_that("a locus that has only alleles of one polyploid is no obstacle", {
+  set.seed(1)
+  sp <- ape::read.tree(text = "((((A:.6,X_1:.6):.3,B:.9):.4,((C:.4,X_2:.4):.5,D:.9):.4):.6,O:2);")
+  g <- simulate_gene_trees(sp, 3, c(A = 2, X_1 = 3, B = 2, C = 2, X_2 = 3, D = 2, O = 1)[sp$tip.label])
+  tab <- do.call(rbind, lapply(names(g), function(l) {
+    t <- g[[l]]$tip.label
+    s <- sub("_.*", "", t)
+    data.frame(locus = l, allele = t, species = s, accession = ifelse(s == "X", paste0("X", sub(".*a", "", t)), s), ploidy = ifelse(s == "X", 4L, 2L))
+  }))
+  tab <- tab[tab$locus != "g3" | tab$species == "X", ]
+  g <- structure(lapply(names(g), function(l) ape::keep.tip(g[[l]], tab$allele[tab$locus == l])), names = names(g), class = "multiPhylo")
+  r <- fixed_probabilities(g, tab, outgroup = "O", pool_accessions = TRUE, cycles = 20, chains = 1)
+  expect_equal(r$origin$auto + r$origin$allo, 1)
+  # (the same for the alleles of a possible hybrid)
+  tab$ploidy <- 2L
+  tab$accession <- tab$species
+  y <- probability_data("((((A:.6,X_1:.6):.3,B:.9):.4,((C:.4,X_2:.4):.5,D:.9):.4):.6,O:2);", c(X = 4), 1)
+  y$alleles$locus <- "g4"
+  y$alleles$species[y$alleles$species == "X"] <- y$alleles$accession[y$alleles$accession == "X"] <- "P"
+  r <- fixed_probabilities(structure(c(unclass(g), list(g4 = y$trees[[1L]])), class = "multiPhylo"), rbind(tab, y$alleles), outgroup = "O", hybrids = "X", cycles = 20, chains = 1)
+  expect_true(r$hybrids$hybrid >= 0 && r$hybrids$hybrid <= 1)
+})
+
+test_that("a possible hybrid gets, loses and moves its second lineage with all its alleles", {
+  # without data: still the prior, almost only by these changes
+  few <- function(prior, cycles, blend, pairs, block = 1) c(0, 1e-6, 2e6, 8, 0.3, prior, cycles, 1, 1, 10, 0, block, 0, 1, 0, 1, 1e-6, 2e6, 0, 0, 0, 0, 1, 1, 1, pairs, 1, 12, blend)
+  sp <- mcmc_species(c(0, 0, 0, 2, 1), c(1, 1, 1, 1, 2), c(2, 2, 2, 2, 4))
+  n <- 20000
+  set.seed(1)
+  for (k in list(c(6, 0), c(0, 4))) {
+    x <- .Call(C_coal_mcmc, list(), sp, mcmc_start(5L), few(1, n, k[1L], k[2L]))
+    two <- tabulate(x$sample[x$species == 3L], n) == 2
+    expect_equal(mean(two), 0.3, tolerance = 0.06)
+    expect_equal(mean(x$amount[x$species == 3L & x$amount < 1] < 0.25), 0.25, tolerance = 0.08)
+    expect_gte(sum(x$accepted[grepl(if (k[1L]) "all alleles" else "advice$|lineages? of a hybrid to|places of a hybrid$|shares", x$move)] > 500), 5)
   }
 })
