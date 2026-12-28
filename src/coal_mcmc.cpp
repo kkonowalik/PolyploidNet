@@ -2074,7 +2074,11 @@ class Chain {
     for (size_t i = o.size(); i > 1; i--) std::swap(o[i - 1], o[pick((int)i)]);
     Lb = prior(T);
     each[COARSE].clear(); each[FINE].clear();                       // (the state may come from another chain)
-    if (!focal_moves) { free(free_moves); return; }
+    if (!focal_moves) {                                             // (without any change of the assignment)
+      free(free_moves);
+      for (size_t i = 0; i < o.size() && !ISNAN(total()); i++) change_parent(o[i], new_parents);
+      return;
+    }
     if (!possible([&] { ready(); })) each[last].assign(loci.size(), NA_REAL);
     for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); couples(o[i], pairs, 6); if (sp[o[i]].kind == HYBRID) blend(o[i], blends); revise(o[i], times); deal(new_deals); free(free_moves); if (!ISNAN(total())) change_parent(o[i], new_parents); }
     if (!ISNAN(total())) for (int i = 0; i < joint_moves; i++) { check_interrupt(); together(); }

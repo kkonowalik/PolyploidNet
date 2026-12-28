@@ -364,6 +364,8 @@ search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / su
 # `deals`: so many times per cycle and polyploid, all alleles below two branches are divided again at one locus.
 # `two`: most alleles per locus that are summed for such a pair of sources, and for a possible hybrid.
 # `blend`: so many times per cycle, a possible hybrid gets, loses or moves its second lineage, with all its alleles.
+# `parents`: attempts per cycle and polyploid to change its polyploid parent, with all its lineages together. Few of them
+# succeed, but one takes less than a millisecond. (Without data, few are enough.)
 joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = max(10, min(30, round(150 / sum(d$kind != 0L)))),
                           eps = if (many_genomes(d)) 0.2 else 0.1, max_states = if (many_genomes(d)) 300 else 2000,
                           rough_eps = if (many_genomes(d)) 0.5 else 0.3, rough_states = if (many_genomes(d)) 20 else 300,
@@ -520,7 +522,7 @@ prior_cycles <- function(d, cycles) ceiling(cycles / max(1, min(5, sum(d$kind !=
 joint_prior <- function(d, control, cycles = 20000) {
   d$loci <- list()
   cycles <- prior_cycles(d, cycles)
-  joint_call(d, replace(control, c("prior_only", "cycles", "focal", "free", "shake", "more", "pairs"), c(1, cycles, 10, 20, 0, 0, 0)))
+  joint_call(d, replace(control, c("prior_only", "cycles", "focal", "free", "shake", "more", "pairs", "parents"), c(1, cycles, 10, 20, 0, 0, 0, 10)))
 }
 
 # Factors that turn the prior of the sampler (all trees equally probable) into the one
