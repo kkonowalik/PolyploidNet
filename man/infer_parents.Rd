@@ -26,7 +26,8 @@ infer_parents(
 the allele table, and the outgroup species. Each polyploid is analysed with
 all diploids, but without the other polyploids.}
 
-\item{polyploids}{Names of the polyploids to analyse (default: all).}
+\item{polyploids}{Names of the polyploids to analyse (default: all). The name of a species stands for
+all its accessions.}
 
 \item{max_parents}{Largest number of different parents to try. One more is only
 tried if the last one made the result better or not much worse.}

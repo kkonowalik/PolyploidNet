@@ -17,7 +17,8 @@ compare_subgenomes(
 \arguments{
 \item{trees, alleles, outgroup}{As in \code{\link[=assign_homoeologs]{assign_homoeologs()}}.}
 
-\item{polyploids}{Names of the polyploids to analyse (default: all).}
+\item{polyploids}{Names of the polyploids to analyse (default: all). The name of a species stands for
+all its accessions.}
 
 \item{k}{Numbers of subgenomes to try, up to the ploidy. Default: 1 to 6,
 but at most ploidy / 2.}

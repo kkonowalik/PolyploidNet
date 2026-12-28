@@ -32,7 +32,8 @@ parent_probabilities(
 \item{trees, alleles, outgroup}{As in \code{\link[=infer_parents]{infer_parents()}}: rooted gene trees, the
 allele table, and the outgroup species.}
 
-\item{polyploids}{Names of the polyploids to include (default: all of them).}
+\item{polyploids}{Names of the polyploids to include (default: all of them). The name of a
+species stands for all its accessions. A polyploid that is left out cannot be found as a parent.}
 
 \item{hybrids}{\code{TRUE}: every diploid of the ingroup may be a hybrid; or the names of
 the species that may be hybrids. Default: none.}

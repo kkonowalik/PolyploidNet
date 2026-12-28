@@ -52,3 +52,21 @@ test_that("clashing species and subgenome names are an error", {
   tab <- allele_table("g1", c("a", "t"), c("T_1", "T"), ploidy = c(2L, 4L))
   expect_error(make_ids(tab), "more than one species or subgenome: T_1")
 })
+
+test_that("polyploids can be chosen by accession or by species", {
+  tab <- data.frame(locus = "g1", allele = paste0("t", 1:9), species = c("A", "T", "T", "T", "T", "U", "U", "V", "W"),
+                    accession = c("A1", "T1", "T1", "T2", "T2", "U1", "U2", "V", "x"), ploidy = c(2L, 4L, 4L, 4L, 4L, 4L, 6L, 4L, 4L))
+  ctx <- function(pool) { x <- make_ids(tab, pool = pool); list(tab = x$table, plans = x$units) }
+  expect_equal(chosen_polyploids(NULL, ctx(FALSE)), c("T1", "T2", "U1", "U2", "V", "x"))
+  expect_equal(chosen_polyploids(c("V", "T"), ctx(FALSE)), c("V", "T1", "T2"))
+  expect_equal(chosen_polyploids(c("T2", "T", "W"), ctx(FALSE)), c("T2", "T1", "x"))      # every one once
+  expect_equal(chosen_polyploids(c("T", "U"), ctx(TRUE)), c("T", "U 4x", "U 6x"))
+  expect_equal(chosen_polyploids(c("T", "U 6x"), ctx("U")), c("T1", "T2", "U 6x"))
+  expect_error(chosen_polyploids(c("T", "A", "Z"), ctx(FALSE)), "Not a polyploid of the allele table: A, Z")
+  expect_length(chosen_polyploids(character(), ctx(FALSE)), 0L)
+  # accessions are pooled by themselves only if there are many, and never if single ones were chosen
+  expect_true(many_lineages(tab, most = 10))
+  expect_true(many_lineages(tab, c("T", "U"), most = 8))
+  expect_false(many_lineages(tab, "T", most = 8))
+  expect_false(many_lineages(tab, c("T", "U1"), most = 1))
+})

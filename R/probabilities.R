@@ -174,7 +174,8 @@
 #'
 #' @param trees,alleles,outgroup As in [infer_parents()]: rooted gene trees, the
 #'   allele table, and the outgroup species.
-#' @param polyploids Names of the polyploids to include (default: all of them).
+#' @param polyploids Names of the polyploids to include (default: all of them). The name of a
+#'   species stands for all its accessions. A polyploid that is left out cannot be found as a parent.
 #' @param hybrids `TRUE`: every diploid of the ingroup may be a hybrid; or the names of
 #'   the species that may be hybrids. Default: none.
 #' @param sequences,min_length As in [infer_parents()].
@@ -281,7 +282,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   opt <- run_options(list(pool_accessions = if (is.null(pool_accessions)) FALSE else pool_accessions, cores = cores))
   validate_options(outgroup, opt)
   local_seed(seed)
-  if (is.null(pool_accessions) && is.null(polyploids)) opt$pool_accessions <- many_lineages(alleles)
+  if (is.null(pool_accessions)) opt$pool_accessions <- many_lineages(alleles, polyploids)
   pre <- coal_prepare(trees, alleles, outgroup, opt, sets, min_length)
   if (isTRUE(opt$pool_accessions) && is.null(pool_accessions)) {
     pre$notes <- c(pre$notes, paste0("with this many polyploid accessions, those of the same species and ploidy were analysed as one polyploid. ",
@@ -315,9 +316,14 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
 # Are there so many polyploid accessions that those of a species should be pooled? The accessions
 # of a species hold each other in their places: if all have the same parents, none can change them alone.
 # With up to about 40 lineages, the common changes (together() in coal_mcmc.cpp) are enough.
-many_lineages <- function(alleles, most = 40) {
+# If single accessions are chosen (`polyploids`), nothing is pooled.
+many_lineages <- function(alleles, polyploids = NULL, most = 40) {
   a <- table_df(alleles)
   a <- a[!is.na(a$ploidy) & a$ploidy > 2L, , drop = FALSE]
+  if (!is.null(polyploids)) {
+    if (!all(polyploids %in% a$species)) return(FALSE)
+    a <- a[a$species %in% polyploids, , drop = FALSE]
+  }
   name <- unit_labels(a)
   first <- !duplicated(name)
   n <- sum(ifelse(a$ploidy[first] %% 2 == 0, a$ploidy[first] / 2, a$ploidy[first]))
@@ -370,10 +376,8 @@ joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, 
 joint_data <- function(ctx, polyploids, sequences, hybrids, consensus) {
   tab <- ctx$tab
   all_names <- vapply(ctx$plans, `[[`, "", "name")
-  if (is.null(polyploids)) polyploids <- all_names
-  bad <- setdiff(polyploids, all_names)
-  if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
-  plans <- ctx$plans[match(unique(polyploids), all_names)]
+  polyploids <- chosen_polyploids(polyploids, ctx)
+  plans <- ctx$plans[match(polyploids, all_names)]
   dip <- unique(tab$species_id[tab$ploidy == 2L])
   sid <- c(dip, vapply(plans, `[[`, "", "sid"))
   names_ <- c(id_to_label(dip, ctx$ids), vapply(plans, `[[`, "", "name"))

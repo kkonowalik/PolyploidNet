@@ -77,6 +77,21 @@ unit_labels <- function(tab, pool = FALSE) {
   ifelse(divided, paste0(name, " ", tab$ploidy, "x"), name)
 }
 
+# The polyploids that the user has chosen. The name of a species stands for all its accessions that are
+# analysed separately, and for all its ploidies.
+chosen_polyploids <- function(polyploids, ctx) {
+  names_ <- vapply(ctx$plans, `[[`, "", "name")
+  if (is.null(polyploids)) return(names_)
+  sid <- vapply(ctx$plans, `[[`, "", "sid")
+  species <- lapply(sid, function(s) unique(ctx$tab$species[ctx$tab$species_id == s]))
+  chosen <- lapply(polyploids, function(p) {
+    if (p %in% names_) p else names_[vapply(species, function(s) p %in% s, NA)]
+  })
+  bad <- polyploids[!lengths(chosen)]
+  if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
+  unique(unlist(chosen, use.names = FALSE))
+}
+
 # Number of the subgenome of every allele whose subgenome is known (column
 # `subgenome`): the names used for a polyploid are numbered as they appear.
 known_subgenomes <- function(tab, units) {

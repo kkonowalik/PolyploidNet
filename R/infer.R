@@ -102,7 +102,8 @@
 #' @param trees,alleles,outgroup As in [assign_homoeologs()]: rooted gene trees,
 #'   the allele table, and the outgroup species. Each polyploid is analysed with
 #'   all diploids, but without the other polyploids.
-#' @param polyploids Names of the polyploids to analyse (default: all).
+#' @param polyploids Names of the polyploids to analyse (default: all). The name of a species stands for
+#'   all its accessions.
 #' @param max_parents Largest number of different parents to try. One more is only
 #'   tried if the last one made the result better or not much worse.
 #' @param sequences Sequences per genome that an accession can have at a locus: 1,
@@ -168,10 +169,7 @@ infer_parents <- function(trees, alleles, outgroup, polyploids = NULL, max_paren
   ctx <- pre$ctx
   notes <- pre$notes
   all_names <- vapply(ctx$plans, `[[`, "", "name")
-  if (is.null(polyploids)) polyploids <- all_names
-  bad <- setdiff(polyploids, all_names)
-  if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
-  polyploids <- unique(polyploids)
+  polyploids <- chosen_polyploids(polyploids, ctx)
   if (!length(polyploids)) stop("There is no polyploid to analyse.", call. = FALSE)
 
   dat <- lapply(polyploids, function(p) coal_data(ctx, ctx$plans[[match(p, all_names)]], sequences, max_alleles, sets == "consensus"))

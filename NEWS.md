@@ -44,6 +44,8 @@
 ## Other changes
 
 * `infer_parents()` gives the same results as before and is up to twice as fast.
+* `polyploids = ` also accepts the name of a species, for all its accessions, in
+  `parent_probabilities()`, `infer_parents()` and `compare_subgenomes()`.
 * `polyploid_parents()` uses the same rule for the ploidies as `parent_probabilities()`: a
   triploid can come from a tetraploid, but a hexaploid not directly from a pentaploid.
 

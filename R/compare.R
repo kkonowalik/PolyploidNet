@@ -63,7 +63,8 @@
 #' of them is one more tip that the gene trees have to fit.
 #'
 #' @param trees,alleles,outgroup As in [assign_homoeologs()].
-#' @param polyploids Names of the polyploids to analyse (default: all).
+#' @param polyploids Names of the polyploids to analyse (default: all). The name of a species stands for
+#'   all its accessions.
 #' @param k Numbers of subgenomes to try, up to the ploidy. Default: 1 to 6,
 #'   but at most ploidy / 2.
 #' @param ... Further arguments for [assign_homoeologs()], such as `starts`,
@@ -97,9 +98,7 @@ compare_subgenomes <- function(trees, alleles, outgroup, polyploids = NULL, k = 
   warn_gene_trees(sets, opt$gene_trees)
   ctx <- prepare_input(sets, alleles, outgroup, opt)
   all_names <- vapply(ctx$plans, `[[`, "", "name")
-  if (is.null(polyploids)) polyploids <- all_names
-  bad <- setdiff(polyploids, all_names)
-  if (length(bad)) stop("Not a polyploid of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
+  polyploids <- chosen_polyploids(polyploids, ctx)
   out <- rbind_all(lapply(polyploids, function(p) {
     q <- match(p, all_names)
     most <- n_subgenomes(ctx$plans[[q]]$ploidy)
