@@ -525,9 +525,10 @@ The probabilities can be taken literally, as long as the model is right. More ch
   the package tests.
 - **A fourth independent review** tested the steps in which a polyploid changes its polyploid parent with all
   its lineages at once. The reviewer drew trees from the prior, applied only these steps, and compared the frequencies of
-  all 945 possible trees of a small case and all changes with those in the opposite direction (up to 12 million pairs
-  of trees), then many statistics in six larger cases, among them uneven ploidies, two accessions of a
-  species and a possible hybrid, and two cases with gene trees (60,000 and 240,000 pairs). There was no deviation.
+  all possible trees of three small cases and all changes with those in the opposite direction (up to 12 million pairs
+  of trees), then many statistics in three larger cases with uneven ploidies, two accessions of a
+  species and a possible hybrid, and in two cases with gene trees (60,000 and 240,000 pairs). There was no
+  deviation beyond chance.
   Each of ten deliberate errors in these steps was found. A shorter form of this check is part of the package tests.
 - **Another way to the same result:** trees drawn from the prior, weighted by a likelihood
   that was calculated with the separately tested engine of `infer_parents()`, give the same
