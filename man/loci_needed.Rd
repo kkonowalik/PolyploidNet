@@ -47,7 +47,8 @@ trees come from the result \code{x}: if this result is uncertain, some of the si
 polyploids are autopolyploids and others are allopolyploids.
 
 This takes long: every simulated data set needs as much time as \code{cycles} cycles of the original
-analysis, or more with more loci. With many alleles it can take hours. Fewer \code{replicates} and
+analysis, or more with more loci. With many alleles it can take hours, and with more than 24 polyploid genomes
+the first trees, the search and the second chain are added for each data set. Fewer \code{replicates} and
 more \code{cores} help; for a first impression, 4 replicates with 200 cycles are enough.
 }
 \examples{

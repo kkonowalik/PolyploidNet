@@ -112,7 +112,8 @@ above. (\code{taxa}, \code{accessions} and \code{taxon_parents} have the species
 \item \code{alleles}: for every allele of a polyploid the most probable closest diploids of its
 parental lineage;
 \item \code{tree}: a \code{phylo} that represents the sampled trees: among those with the most
-probable parents, the one with the most frequent clades. Node labels are the
+probable parents (and the more probable state of every possible hybrid), the one with the most frequent
+clades. Node labels are the
 frequencies of the clades. Every parental lineage is a tip, \verb{<name>_1},
 \verb{<name>_2}, ...; the attribute \code{genomes} has their numbers of genomes;
 \item \code{loglik} (one vector per chain), \code{notes}, \code{settings}, and \code{model} (for
@@ -186,8 +187,9 @@ and every order of events is considered. Which polyploids are possible parents d
 the ploidy only. A parent with an even ploidy gives half of its chromosomes, or all
 of them in an unreduced gamete: a hexaploid can come from a tetraploid (4x crossed with 2x,
 then doubling), and a triploid from a tetraploid (4x crossed with 2x),
-too. A parent with an odd ploidy has to double its chromosomes (a hexaploid from a triploid), so
-a "triploid bridge" (3x crossed with 2x gives 4x) cannot be recognised; if the data have such ploidies, a note says so.
+too. A parent with an odd ploidy can only be recognised if the offspring has at least twice as many
+chromosome sets (a hexaploid from a triploid). So a "triploid bridge" (3x crossed with 2x gives 4x) is not
+recognised, and the result can be misleading; if the data have such ploidies, a note says so.
 Possible parents always have fewer chromosome sets, except in the
 case of odd ploidies (\code{\link[=possible_crosses]{possible_crosses()}} lists what is considered). A polyploid counts as a
 parent if each of its parental lineages is the closest relative of a lineage of the

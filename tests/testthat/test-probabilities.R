@@ -365,7 +365,7 @@ test_that("the tree that is shown has the probable hybrids", {
     results <- list(list(best = rep(TRUE, s$n), best_sets = rep(TRUE, s$n), table = polyploid_draws(s, d, which(d$kind == 1L))$table))
     two <- different_parents(s, which(d$kind == 2L)) == 2L
     one <- tabulate(s$table$sample[s$table$species == which(d$kind == 2L)], s$n) == 1L
-    for (keep in list(two, !two)) if (any(keep)) {
+    for (keep in list(two, !two)) if (sum(keep) > 1) {
       # (one half and one sample more with the same state)
       i <- c(which(keep), utils::head(which(!keep), sum(keep) - 1L))
       y <- s
@@ -1023,4 +1023,57 @@ test_that("a possible hybrid gets, loses and moves its second lineage with all i
     expect_equal(mean(x$amount[x$species == 3L & x$amount < 1] < 0.25), 0.25, tolerance = 0.08)
     expect_gte(sum(x$accepted[grepl(if (k[1L]) "all alleles" else "advice$|lineages? of a hybrid to|places of a hybrid$|shares", x$move)] > 500), 5)
   }
+})
+
+test_that("data that come from the prior lead back to the prior, with all changes of a hybrid", {
+  # A history from the prior, gene trees on it, and some changes with these data: the result must
+  # follow the prior again. (Several alleles per locus; also loci with one or none of the hybrid.)
+  few <- function(prior, cycles, blend, pairs, focal) c(0, 1e-6, 2e6, 8, 0.3, prior, cycles, 1, focal, 10, 0, 2, 0, 1, 0, 1, 1e-6, 2e6, 0, 0, 0, 0, 1, 1, 1, pairs, 1, 12, blend)
+  sp <- mcmc_species(c(0, 0, 0, 0, 2), rep(1, 5), rep(2, 5))
+  numbers <- list(c(1, 1, 1, 1, 3), c(0, 1, 1, 1, 2), c(1, 1, 0, 1, 1), c(1, 1, 1, 0, 0))
+  start <- mcmc_start(5L)
+  set.seed(1)
+  for (moves in list(c(6, 0), c(0, 3))) {
+    n <- 700
+    state <- list()
+    before <- after <- numeric(n)
+    for (i in seq_len(n)) {
+      p <- .Call(C_coal_mcmc, list(), sp, c(start, if (i > 1) list(numeric(), state)), few(1, 15, 0, 0, 10))
+      h <- p$sample == 15 & p$species == 4L
+      share <- replace(c(0, 0), p$source[h] + 1L, p$amount[h])
+      tree <- ape::read.tree(text = p$tree[15L])
+      z <- list()
+      loci <- lapply(numbers, function(k) {
+        s <- rep(0:4, k)
+        y <- ifelse(s == 4L, as.integer(stats::runif(length(s)) < share[2L]), 0L)
+        slot <- s + y
+        t <- coal_tree(unclass(simulate_gene_trees(tree, 1L, stats::setNames(vapply(tree$tip.label, function(k) sum(slot == k), 1L), tree$tip.label)))[[1L]])
+        z <<- c(z, list(y))
+        list(s, rep(0L, length(s)), list(list(t$parent, match(t$tips, paste0(slot, "_a", stats::ave(slot, slot, FUN = seq_along))) - 1L)), 1)
+      })
+      state <- p$state
+      state[[1L]][7:8] <- list(integer(length(loci)), as.integer(unlist(z)))
+      y <- .Call(C_coal_mcmc, loci, sp, c(start, list(numeric(), state)), few(0, 2, moves[1L], moves[2L], 1))
+      before[i] <- sum(h) == 2
+      after[i] <- sum(y$sample == 2 & y$species == 4L) == 2
+      state <- y$state
+      state[[1L]][7:8] <- list(integer(), integer())
+    }
+    change <- after - before
+    expect_gt(mean(change != 0), 0.1)
+    expect_lt(abs(mean(change)) / (stats::sd(change) / sqrt(n)), 3.5)
+    expect_lt(abs(mean(after) - 0.3) / sqrt(0.21 / n), 3.5)
+  }
+})
+
+test_that("with many genomes, loci_needed() has two chains that search for good trees first", {
+  ex <- example_data()
+  r <- fixed_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 20, chains = 1)
+  local_mocked_bindings(many_genomes = function(d) TRUE)
+  run <- joint_run
+  used <- NULL
+  local_mocked_bindings(joint_run = function(...) { x <- run(...); used <<- c(used, length(x$chains), nrow(x$search$level)); x })
+  l <- loci_needed(r, loci = 3, replicates = 1, cycles = 20)
+  expect_equal(used, c(2L, 2L))
+  expect_true(l$type >= 0 && l$type <= 1)
 })
