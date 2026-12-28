@@ -328,6 +328,10 @@ many_lineages <- function(alleles, most = 40) {
 # with polyploids up to 22x and 10 loci: compared with 100 times more states, the log-likelihood is too low by
 # about the same amount for all probable trees. The differences between trees have an error of 1.6.)
 many_genomes <- function(d) sum(d$genomes[d$kind == 1L]) > 24
+# Cycles until the state is saved, and per round of the search: one cycle changes all polyploids, and each of these
+# changes takes longer with more of them
+part_cycles <- function(d) if (many_genomes(d)) max(5, min(30, round(1200 / sum(d$genomes[d$kind == 1L])))) else 100
+search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / sum(d$kind == 1L)))) else 0
 
 # `grow`: the first tree is built step by step (class Chain, grow()): first the diploids alone, with so many
 # changes; then the polyploids by rising ploidy, each `attempts` times; the `keep` best trees grow side by side.
@@ -351,13 +355,15 @@ many_genomes <- function(d) sum(d$genomes[d$kind == 1L]) > 24
 joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = max(10, min(30, round(150 / sum(d$kind != 0L)))),
                           eps = if (many_genomes(d)) 0.2 else 0.1, max_states = if (many_genomes(d)) 300 else 2000,
                           rough_eps = if (many_genomes(d)) 0.5 else 0.3, rough_states = if (many_genomes(d)) 20 else 300,
-                          block = if (many_genomes(d)) 3 else 5, more = if (many_genomes(d)) 0 else 3, part = 1, joint = if (many_genomes(d)) 10 else 3,
+                          block = if (many_genomes(d)) 3 else 5, more = if (many_genomes(d)) 0 else 3, part = 1, joint = if (many_genomes(d)) 10 else 12,
                           grow = 4000, attempts = 2, warm = floor(0.15 * cycles), first = 0.2, quick_eps = 0, quick_states = 0, revise = 1, keep = 4,
-                          pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) 10 else 3) {
+                          pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) max(3, min(10, round(120 / sum(d$kind == 1L)))) else 3,
+                          two = if (many_genomes(d)) 8 else 12) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
     cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first,
     more = more, part = part, rough_eps = rough_eps, rough_states = rough_states, joint = joint,
-    grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals)
+    grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals,
+    two = two)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -564,7 +570,7 @@ different_parents <- function(s, j) {
 # one. (These cycles are not part of the result. Later, the chains are independent of each other.)
 # `start`: chains that already have good trees, instead of this.
 joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL, most = control[["cycles"]], file = NULL, say = function(...) NULL, keep = 4000L,
-                      part = if (many_genomes(d)) 30 else 300, search = if (many_genomes(d)) 25 else 0, start = NULL) {
+                      part = part_cycles(d), search = search_cycles(d), start = NULL) {
   seeds <- sample.int(.Machine$integer.max, chains + 1L)
   one <- function(i, round, cycles, every, from) {
     local_seed(as.integer((seeds[i] + 1000003 * (round - 1)) %% .Machine$integer.max))

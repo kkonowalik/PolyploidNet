@@ -363,7 +363,8 @@ class Chain {
   double times;                                        // so many chances per cycle for every allele to change its source alone
   int joint_moves;                                     // changes of several polyploids together in every cycle
   bool some_fixed;                                     // there are others
-  double Lf[2];                                        // the log-likelihood with these alleles
+  int most_two;                                        // the same as `block`, for couples()
+  std::vector<double> Lf[2];                           // the log-likelihoods of the loci with these alleles
   std::vector<double> each[2];                         // log-likelihoods of the loci with all alleles assigned
   static double sum(const std::vector<double> &y) { double x = 0; for (size_t l = 0; l < y.size(); l++) x += y[l]; return x; }
   double total() const { return sum(each[last]); }
@@ -376,7 +377,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0) { Lf[0] = Lf[1] = 0; }
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12) {}
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -388,10 +389,7 @@ class Chain {
   double prior(const Tree &X) const { return absent.empty() ? relations.prior(X) : 0; }
 
   // ---- likelihood ----
-  double value(Data &D, const Tree &X, const std::vector<int> &cap) const {
-    const Flat x = flat(X);
-    return D.compile(x, cap)->eval(x.length, 0, 0);
-  }
+  static double value(Data &D, const Flat &x, const std::vector<int> &cap) { return D.compile(x, cap)->eval(x.length, 0, 0); }
   // The tree with the lengths that this chain uses
   Flat flat(const Tree &X) const {
     Flat x(X);
@@ -434,16 +432,49 @@ class Chain {
     }
     return true;
   }
-  double focal_value(int level, const State &S) {
-    if (prior_only) return 0;
-    const Tree X = focal_tree(S);
-    const std::vector<int> cap = capacity(S);
-    double sum = 0;
-    for (size_t l = 0; l < loci.size(); l++) {
-      part[level][l]->share = S.share;
-      sum += value(*part[level][l], X, cap);
+  // The log-likelihood of locus l, summed over the sources of the alleles of species f. x: the tree of S
+  double focal_value(int level, const State &S, const Flat &x, size_t l) {
+    part[level][l]->share = S.share;
+    return value(*part[level][l], x, capacity(S));
+  }
+
+  // ---- decisions ----
+  // Most changes are bad ones, and one or two loci show it. So the loci are calculated one after the
+  // other, in a random order, and a change that is much worse so far is probably given up at once. Every step has the
+  // probability min(1, exp(h(x) - h(x before))), where x is the logarithm of the ratio so far and
+  // h(x) = 0 for |x| < `slack`, x - slack or x + slack beyond. For the change in the opposite direction all x have
+  // the opposite sign, and so has h. So the steps together fulfil detailed balance, whatever `slack` is
+  // (delayed acceptance; Banterle et al. 2019).
+  struct Gate {
+    double passed;
+    Gate() : passed(0) {}
+    bool decide(double x) { const bool good = std::log(u01()) < x - passed; passed = x; return good; }
+    bool step(double x) { const double slack = 5; return decide(x > slack ? x - slack : x < -slack ? x + slack : 0); }
+  };
+  std::vector<size_t> any_order() const {
+    std::vector<size_t> o(loci.size());
+    for (size_t l = 0; l < o.size(); l++) o[l] = l;
+    for (size_t l = o.size(); l > 1; l--) std::swap(o[l - 1], o[pick((int)l)]);
+    return o;
+  }
+  // `d`: the logarithm of the ratio without the likelihood; new_value(k, l): the log-likelihood of locus l,
+  // old[k][l]: that of the present state. The new ones are put into y. -1: a value could not be calculated.
+  template <class F> int decide(double d, int levels, const std::vector<double> *old, std::vector<double> *y, F new_value) {
+    Gate g;
+    if (prior_only) return g.decide(d);
+    const std::vector<size_t> o = any_order();
+    double x = 0;
+    for (int k = 0; k <= levels; k++) {
+      y[k].assign(loci.size(), 0.0);
+      x = d;
+      for (size_t i = 0; i < o.size(); i++) {
+        if (!possible([&] { y[k][o[i]] = new_value(k, o[i]); })) return -1;
+        x += y[k][o[i]] - old[k][o[i]];
+        if (!k && i + 1 < o.size() && !g.step(x)) return 0;
+      }
+      if (!g.decide(x)) return 0;
     }
-    return sum;
+    return 1;
   }
 
   // ---- moves ----
@@ -467,17 +498,15 @@ class Chain {
     m.first++;
     if (!std::isfinite(logq) || !room(N)) return false;
     renumber(N.T);
-    double v[2] = {0, 0};
+    std::vector<double> v[2];
     const double b = prior(N.T);
-    double d = logq + b - Lb;
+    const Flat x = flat(focal_tree(N));
     count(f, EXAMINED)++;
-    for (int k = 0; k <= last; k++) {
-      if (!possible([&] { v[k] = focal_value(k, N); })) { count(f, REFUSED)++; return false; }
-      const double x = v[k] - Lf[k];
-      if (!(std::log(u01()) < d + x)) return false;
-      d = -x;
-    }
-    S = N; Lf[COARSE] = v[COARSE]; Lf[FINE] = v[FINE]; Lb = b;
+    const int good = decide(logq + b - Lb, last, Lf, v, [&](int k, size_t l) { return focal_value(k, N, x, l); });
+    if (good < 0) count(f, REFUSED)++;
+    if (good < 1) return false;
+    S = N; Lb = b;
+    for (int k = 0; k <= last; k++) Lf[k].swap(v[k]);
     m.second++;
     return true;
   }
@@ -778,7 +807,7 @@ class Chain {
       }
       // (if the sum has too many states, this species has to wait for a better tree)
       count(f, TRIED)++;
-      if (!possible([&] { for (int k = 0; k <= last; k++) Lf[k] = focal_value(k, S); })) { count(f, WAITED)++; return; }
+      if (!possible([&] { const Flat x = flat(focal_tree(S)); for (int k = 0; k <= last; k++) { Lf[k].assign(loci.size(), 0.0); for (size_t l = 0; l < loci.size(); l++) Lf[k][l] = focal_value(k, S, x, l); } })) { count(f, WAITED)++; return; }
       before = difference(S);
     }
     for (int i = 0; i < n; i++) {
@@ -916,7 +945,7 @@ class Chain {
       size_t n = 0;
       for (size_t a = 0; a < loci[l].sp.size(); a++) if (loci[l].sp[a] == f) { n++; if (two.empty() || loci[l].z[a] == two[0] || loci[l].z[a] == two[1]) x.push_back((int)a); }
       // (An allele of a hybrid has only two possible sources. If one is given up, none of its alleles may keep it.)
-      const int most = !two.empty() || sp[f].kind == HYBRID ? std::max(block, 12) : block;
+      const int most = !two.empty() || sp[f].kind == HYBRID ? std::max(block, most_two) : block;
       if ((int)x.size() > most) {
         for (int i = 0; i < most; i++) std::swap(x[i], x[i + pick((int)x.size() - i)]);
         x.resize(most);
@@ -928,24 +957,23 @@ class Chain {
   // ---- moves with all alleles assigned ----
   std::vector<double> free_value(int level, const Tree &X) {       // the log-likelihoods of the loci
     std::vector<double> x(loci.size(), 0.0);
-    if (!prior_only) for (size_t l = 0; l < loci.size(); l++) x[l] = value(*loci[l].all[level], X, std::vector<int>());
+    if (prior_only) return x;
+    const Flat t = flat(X);
+    for (size_t l = 0; l < loci.size(); l++) x[l] = value(*loci[l].all[level], t, std::vector<int>());
     return x;
   }
   void accept_free(Tree &N, double logq, const char *what, bool new_tree) {
     std::pair<double, double> &m = moves[what];
     m.first++;
     renumber(N);
-    std::vector<double> l[2];
+    std::vector<double> y[2];
     const double b = new_tree ? prior(N) : Lb;            // (otherwise only a length changed)
-    double d = logq + b - Lb;
     count(-1, EXAMINED)++;
-    for (int k = 0; k <= last; k++) {
-      if (!possible([&] { l[k] = free_value(k, N); })) { count(-1, REFUSED)++; return; }
-      const double x = sum(l[k]) - sum(each[k]);
-      if (!(std::log(u01()) < d + x)) return;
-      d = -x;
-    }
-    for (int k = 0; k <= last; k++) each[k] = l[k];
+    const Flat x = flat(N);
+    const int good = decide(logq + b - Lb, last, each, y, [&](int k, size_t l) { return value(*loci[l].all[k], x, std::vector<int>()); });
+    if (good < 0) count(-1, REFUSED)++;
+    if (good < 1) return;
+    for (int k = 0; k <= last; k++) each[k].swap(y[k]);
     T = N; Lb = b; m.second++;
   }
   // The same for one locus, if its gene tree or the sources of its alleles have changed. `d`: the
@@ -956,7 +984,7 @@ class Chain {
     double v[2] = {0, 0};
     count(-1, EXAMINED)++;
     for (int k = 0; k <= last; k++) {
-      if (!possible([&] { D[k] = data(k, L, L.now, -1); v[k] = value(*D[k], T, std::vector<int>()); })) { count(-1, REFUSED)++; return false; }
+      if (!possible([&] { D[k] = data(k, L, L.now, -1); v[k] = value(*D[k], flat(T), std::vector<int>()); })) { count(-1, REFUSED)++; return false; }
       const double x = v[k] - each[k][l];
       if (!(std::log(u01()) < d + x)) return false;
       d = -x;
@@ -1558,18 +1586,13 @@ class Chain {
     for (size_t l = 0; l < loci.size(); l++) d += assignment(loci[l], loci[l].z);
     for (int k = 0; k < 2; k++) for (size_t l = 0; l < loci.size(); l++) kept[k].push_back(std::move(loci[l].all[k]));
     count(-1, EXAMINED)++;
-    bool good = d > R_NegInf;
-    for (int k = 0; k <= last && good; k++) {
-      good = possible([&] {
-        for (size_t l = 0; l < loci.size(); l++) loci[l].all[k] = data(k, loci[l], loci[l].now, -1);
-        each[k] = free_value(k, T);
-      });
-      if (!good) { count(-1, REFUSED)++; break; }
-      const double x = sum(each[k]) - sum(e[k]);
-      good = std::log(u01()) < d + x;
-      d = -x;
-    }
-    if (good) { Lb = b; m.second++; return; }
+    const Flat x = flat(T);
+    const int good = !(d > R_NegInf) ? 0 : decide(d, last, e, each, [&](int k, size_t l) {
+      loci[l].all[k] = data(k, loci[l], loci[l].now, -1);
+      return value(*loci[l].all[k], x, std::vector<int>());
+    });
+    if (good < 0) count(-1, REFUSED)++;
+    if (good > 0) { Lb = b; m.second++; return; }
     trade();
     for (int k = 0; k < 2; k++) { each[k] = e[k]; for (size_t l = 0; l < loci.size(); l++) loci[l].all[k] = std::move(kept[k][l]); }
   }
@@ -2133,6 +2156,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 22) C.times = c[22];
     if (Rf_length(control) > 25) C.pairs = (int)c[25];
     if (Rf_length(control) > 26) C.new_deals = (int)c[26];
+    if (Rf_length(control) > 27) C.most_two = std::max(2, (int)c[27]);
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;
@@ -2257,8 +2281,9 @@ extern "C" {
 //   cycle, moves of the diploids for a first tree that is built step by step (0: none), eps and
 //   max_states of a third calculation for the helpers (0: none), chances of every allele
 //   to change its source alone, attempts per polyploid and tree, the number of
-//   trees that grow side by side, pairs of sources per cycle and polyploid with many alleles, and
-//   new deals of the alleles below two branches, at one locus, per cycle and polyploid
+//   trees that grow side by side, pairs of sources per cycle and polyploid with many alleles,
+//   new deals of the alleles below two branches, at one locus, per cycle and polyploid, and the
+//   most alleles that are summed at a locus for a pair of sources
 // Returns a list with a table of the sources of every sample, the trees, the
 // log-likelihoods, and `limits` (see class Chain; four numbers per species).
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {

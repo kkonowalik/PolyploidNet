@@ -325,7 +325,8 @@ class DataW : public Data {
       return h ^ (h >> 29);
     }
    public:
-    explicit Index(const std::vector<Key> &k) : key(k), slot(256, Slot{0, -1}), used(0) {}
+    static size_t size_for(size_t n) { size_t x = 64; while (x < 8 * n && x < 65536) x *= 2; return x; }
+    Index(const std::vector<Key> &k, size_t n) : key(k), slot(size_for(n), Slot{0, -1}), used(0) {}
     // the position of k, or -1. Then the caller appends k to the list, puts its
     // position in here, and calls added().
     int &find(const Key &k) {
@@ -382,6 +383,7 @@ class DataW : public Data {
   // topologies only, not on the branch lengths.
   struct Branch {
     int nb, maxm, work;                            // states 0 .. nb-1 can be at the bottom
+    int lo;                                        // the lowest number of lineages at the bottom
     std::vector<int> m, off;                       // lineages of a state; its place in the work array
     std::vector<Key> key;
     std::vector<double> init;                      // bottom probabilities, for a leaf
@@ -394,7 +396,18 @@ class DataW : public Data {
     std::vector<double> end;
     double unit;
     u64 number;                                    // no two branches have the same
-    Branch() : nb(0), maxm(0), work(0), unit(0) { static u64 last = 0; number = ++last; }
+    // The work array has one number for every state and number of lineages at the bottom that can lead to it,
+    // first(s) .. maxm. The number for m lineages is at(s, m).
+    int first(size_t s) const { return std::max(m[s], lo); }
+    int at(size_t s, int from) const { return off[s] + from - first(s); }
+    int length(size_t s) const { return maxm - first(s) + 1; }
+    void place() {
+      lo = maxm; work = 0;
+      for (int i = 0; i < nb; i++) lo = std::min(lo, m[i]);
+      off.resize(m.size());
+      for (size_t i = 0; i < m.size(); i++) { off[i] = work; work += length(i); }
+    }
+    Branch() : nb(0), maxm(0), work(0), lo(0), unit(0) { static u64 last = 0; number = ++last; }
     size_t bytes() const {
       return m.capacity() * (sizeof(int) * 2 + sizeof(Key) + sizeof(double) + 1) + init.capacity() * sizeof(double) +
         joins.capacity() * sizeof(Join) + edges.capacity() * sizeof(Edge) + end.capacity() * sizeof(double);
@@ -535,10 +548,13 @@ class DataW : public Data {
   // Adds all states that can be reached by coalescence. `here`: leaves of every
   // diploid species that have entered below this branch.
   // f: probabilities of the bottom states. The coalescences are followed from
-  // the states with most lineages to those with fewest. `F` gets the
-  // probabilities of the ways to a state, [off + coalescences since the bottom].
-  void close(const GeneTree &g, Branch &b, const std::vector<char> &here, const std::vector<double> &f) {
-    Index idx(b.key);
+  // the states with most lineages to those with fewest.
+  // `group`: states with the same alleles have the same number.
+  void close(const GeneTree &g, Branch &b, const std::vector<char> &here, const std::vector<double> &f, std::vector<int> &group) {
+    b.maxm = 0;
+    for (int i = 0; i < b.nb; i++) b.maxm = std::max(b.maxm, b.m[i]);
+    if (b.maxm < 2) { b.place(); return; }
+    Index idx(b.key, b.nb);
     std::vector<std::vector<int>> level;
     for (int i = 0; i < b.nb; i++) {
       idx.find(b.key[i]) = i;
@@ -553,22 +569,22 @@ class DataW : public Data {
       return inside[p] != 0;
     };
     std::vector<double> way(f);                    // probability of all ways to a state
-    std::unordered_map<u64, double> best;
+    std::vector<double> best(groups(group));
     for (int m = (int)level.size() - 1; m >= 2; m--) {
      // ways that are much less probable than others with the same alleles and
      // number of lineages are not followed
-     best.clear();
-     if (set.eps > 0) for (size_t a = 0; a < level[m].size(); a++) { double &x = best[b.key[level[m][a]].sub]; x = std::max(x, way[level[m][a]]); }
+     for (size_t a = 0; a < level[m].size(); a++) best[group[level[m][a]]] = 0;
+     for (size_t a = 0; a < level[m].size(); a++) { double &x = best[group[level[m][a]]]; x = std::max(x, way[level[m][a]]); }
      double least = 0.1 * set.eps;
      if (set.cap && level[m].size() > set.cap) {
        std::vector<double> w(level[m].size());
-       for (size_t a = 0; a < w.size(); a++) { const int i = level[m][a]; const double x = best[b.key[i].sub]; w[a] = x > 0 ? way[i] / x : 0; }
+       for (size_t a = 0; a < w.size(); a++) { const int i = level[m][a]; const double x = best[group[i]]; w[a] = x > 0 ? way[i] / x : 0; }
        least = std::max(least, least_worth(w, set.cap));
      }
      for (size_t a = 0; a < level[m].size(); a++) {
       const int i = level[m][a];
+      if (set.eps > 0 && way[i] < least * best[group[i]]) continue;
       const Key k = b.key[i];
-      if (set.eps > 0 && way[i] < least * best[k.sub]) continue;
       for (int word = 0; word < W; word++) for (u64 more = k.w[word] & g.several[word]; more;) {
         const int p = g.at[word][__builtin_ctzll(more)];  // the next node with two or more lineages
         more &= ~(g.field[p].mask << g.field[p].shift);
@@ -584,7 +600,7 @@ class DataW : public Data {
         if (j < 0) {
           at = j = (int)b.key.size();
           room(b.key.size());
-          b.key.push_back(n); b.m.push_back(m - 1); way.push_back(0); level[m - 1].push_back(j);
+          b.key.push_back(n); b.m.push_back(m - 1); way.push_back(0); group.push_back(group[i]); level[m - 1].push_back(j);
           idx.added();
         }
         const double w = c * (c - 1.0) / (m * (m - 1.0));
@@ -593,10 +609,7 @@ class DataW : public Data {
       }
      }
     }
-    b.maxm = (int)level.size() - 1;
-    b.off.resize(b.m.size());
-    b.work = 0;
-    for (size_t i = 0; i < b.m.size(); i++) { b.off[i] = b.work; b.work += b.maxm - b.m[i] + 1; }
+    b.place();
   }
   // Above the root all lineages coalesce. How probable is it that they form the
   // gene tree? All orders of the coalescences are equally probable. Think of n
@@ -644,22 +657,18 @@ class DataW : public Data {
     }
     for (int s = 0; s < b.nb; s++) b.end.push_back(std::exp(log_p[s] - b.unit));
   }
+  static size_t groups(const std::vector<int> &group) { int n = 0; for (size_t i = 0; i < group.size(); i++) n = std::max(n, group[i] + 1); return (size_t)n; }
   void room(size_t n) const { if (n >= set.max_states) throw std::runtime_error("too many states"); }
   // Which states are worth following? For every state: its probability, divided by that of the best
   // state with the same alleles that is at least as close to the root of the gene tree.
-  static std::vector<double> worth(const std::vector<const Key *> &key, const std::vector<int> &m, const std::vector<double> &f) {
+  static std::vector<double> worth(const std::vector<int> &group, const std::vector<int> &m, const std::vector<double> &f) {
     const size_t n = f.size();
-    std::unordered_map<u64, std::vector<double>> best;
-    for (size_t i = 0; i < n; i++) {
-      std::vector<double> &x = best[key[i]->sub];
-      if ((int)x.size() <= m[i]) x.resize(m[i] + 1, 0.0);
-      x[m[i]] = std::max(x[m[i]], f[i]);
-    }
-    for (typename std::unordered_map<u64, std::vector<double>>::iterator it = best.begin(); it != best.end(); ++it) {
-      for (size_t k = 1; k < it->second.size(); k++) it->second[k] = std::max(it->second[k], it->second[k - 1]);
-    }
-    std::vector<double> w(n);
-    for (size_t i = 0; i < n; i++) { const double b = best[key[i]->sub][m[i]]; w[i] = b > 0 ? f[i] / b : 0; }
+    size_t M = 0;
+    for (size_t i = 0; i < n; i++) M = std::max(M, (size_t)m[i] + 1);
+    std::vector<double> best(groups(group) * M, 0.0), w(n);
+    for (size_t i = 0; i < n; i++) { double &x = best[group[i] * M + m[i]]; x = std::max(x, f[i]); }
+    for (size_t i = 1; i < best.size(); i++) if (i % M) best[i] = std::max(best[i], best[i - 1]);
+    for (size_t i = 0; i < n; i++) { const double b = best[group[i] * M + m[i]]; w[i] = b > 0 ? f[i] / b : 0; }
     return w;
   }
   // The worth that a state needs so that not more than about `most` are followed. (With `cap`. The
@@ -670,21 +679,20 @@ class DataW : public Data {
     return std::min(1.0, w[w.size() - most]);
   }
 
-  void unlikely(const Branch &b, const std::vector<double> &f, int n, std::vector<char> &keep) const {
+  void unlikely(const Branch &b, const std::vector<double> &f, const std::vector<int> &group, std::vector<char> &keep) const {
+    const int n = (int)f.size();
     keep.assign(n, 1);
-    if (set.eps <= 0) return;
-    std::vector<const Key *> key(n);
-    for (int i = 0; i < n; i++) key[i] = &b.key[i];
-    const std::vector<double> w = worth(key, std::vector<int>(b.m.begin(), b.m.begin() + n), std::vector<double>(f.begin(), f.begin() + n));
+    if (set.eps <= 0 || n < 2) return;
+    const std::vector<double> w = worth(group, b.m, f);
     const double least = std::max(set.eps, set.cap ? least_worth(w, set.cap) : 0.0);
     for (int i = 0; i < n; i++) keep[i] = w[i] >= least;
   }
   static void coalesce(const Branch &b, double *f) {
     for (size_t q = 0; q < b.edges.size(); q++) {
       const Edge &e = b.edges[q];
-      const int c = b.maxm - b.m[e.from] + 1;
+      const int c = b.length(e.from);
       const double *a = f + b.off[e.from];
-      double *z = f + b.off[e.to] + 1;
+      double *z = f + b.at(e.to, b.first(e.from));
       for (int i = 0; i < c; i++) z[i] += e.w * a[i];
     }
   }
@@ -695,11 +703,13 @@ class DataW : public Data {
     BranchPtr ptr(new Branch());
     Branch &b = *ptr;
     std::vector<double> f;
+    std::vector<int> group;                        // see close()
     if (tip >= 0) {
       Key k;
       for (size_t i = 0; i < g.dip[tip].size(); i++) g.add(k, g.dip[tip][i], 1);
       b.key.push_back(k); b.m.push_back(g.ndip[tip]); b.init.push_back(1);
       f = b.init;
+      group.assign(1, 0);
     } else if (tip <= -2) {
       const int G = (int)g.gsize.size();
       std::vector<int> x(G, 0);
@@ -716,6 +726,7 @@ class DataW : public Data {
           Key k = base;
           for (int i = 0; i < G; i++) if (x[i]) { k.sub |= (u64)x[i] << g.gfield[i].shift; g.add(k, g.gnode[i], x[i]); }
           room(b.key.size());
+          group.push_back((int)b.key.size());
           b.key.push_back(k); b.m.push_back(n + (int)own.size()); b.init.push_back(places);
         }
         int i = 0;
@@ -725,7 +736,6 @@ class DataW : public Data {
       }
       f = b.init;
     } else {
-      Index idx(b.key);
       std::vector<int> ia, ic;                     // the states that are used, by alleles
       std::vector<std::pair<int, int>> ra, rc;
       by_alleles(*a, ia, ra); by_alleles(*c, ic, rc);
@@ -744,6 +754,8 @@ class DataW : public Data {
       std::vector<int> na, nc;
       for (size_t i = 0; i < ra.size(); i++) na.push_back(g.alleles(a->key[ia[ra[i].first]].sub));
       for (size_t i = 0; i < rc.size(); i++) nc.push_back(g.alleles(c->key[ic[rc[i].first]].sub));
+      Index idx(b.key, std::min(ia.size() * ic.size(), ia.size() + ic.size()));
+      std::unordered_map<u64, int> number;         // alleles -> number of the group
       for (size_t i = 0; i < ra.size(); i++) for (size_t j = 0; j < rc.size(); j++) {
         if (na[i] + nc[j] < need || na[i] + nc[j] > g.np) continue;
         const u64 sa = a->key[ia[ra[i].first]].sub, sc = c->key[ic[rc[j].first]].sub;
@@ -753,6 +765,7 @@ class DataW : public Data {
           if (x + y > g.gsize[q]) ways = 0; else if (x && y) ways *= choose(x + y, x);
         }
         if (ways == 0) continue;
+        const int now = number.insert(std::make_pair(sa + sc, (int)number.size())).first->second;
         for (int p = ra[i].first; p < ra[i].second; p++) for (int r = rc[j].first; r < rc[j].second; r++) {
           const Key &ka = a->key[ia[p]], &kc = c->key[ic[r]];
           Key k;
@@ -762,7 +775,7 @@ class DataW : public Data {
           if (s < 0) {
             at = s = (int)b.key.size();
             room(b.key.size());
-            b.key.push_back(k); b.m.push_back(a->m[ia[p]] + c->m[ic[r]]); f.push_back(0);
+            b.key.push_back(k); b.m.push_back(a->m[ia[p]] + c->m[ic[r]]); f.push_back(0); group.push_back(now);
             idx.added();
           }
           f[s] += ways * a->top[ia[p]] * c->top[ic[r]];
@@ -770,11 +783,11 @@ class DataW : public Data {
         }
       }
       std::vector<char> ok;
-      unlikely(b, f, (int)b.key.size(), ok);
+      unlikely(b, f, group, ok);
       std::vector<int> place(ok.size(), -1);
       int q = 0;
-      for (size_t i = 0; i < ok.size(); i++) if (ok[i]) { place[i] = q; b.key[q] = b.key[i]; b.m[q] = b.m[i]; f[q] = f[i]; q++; }
-      b.key.resize(q); b.m.resize(q); f.resize(q);
+      for (size_t i = 0; i < ok.size(); i++) if (ok[i]) { place[i] = q; b.key[q] = b.key[i]; b.m[q] = b.m[i]; f[q] = f[i]; group[q] = group[i]; q++; }
+      b.key.resize(q); b.m.resize(q); f.resize(q); group.resize(q);
       size_t z = 0;
       for (size_t i = 0; i < b.joins.size(); i++) if (place[b.joins[i].state] >= 0) { b.joins[z] = b.joins[i]; b.joins[z].state = place[b.joins[i].state]; z++; }
       b.joins.resize(z);
@@ -785,15 +798,16 @@ class DataW : public Data {
       b.keep.assign(b.nb, 1);
       return ptr;
     }
-    close(g, b, here, f);
-    std::vector<double> F(b.work, 0.0);
+    close(g, b, here, f, group);
+    static std::vector<double> F;                  // (only to save time: a new one would need new memory)
+    F.assign(b.work, 0.0);
     for (int i = 0; i < b.nb; i++) F[b.off[i]] = f[i];
     coalesce(b, F.data());
     const DeathPtr table = death_table(b.maxm, ref);
     const Death &d = *table;
     b.top.assign(b.m.size(), 0.0);
-    for (size_t i = 0; i < b.m.size(); i++) for (int m = b.m[i]; m <= b.maxm; m++) b.top[i] += d.at(m, b.m[i]) * F[b.off[i] + m - b.m[i]];
-    unlikely(b, b.top, (int)b.m.size(), b.keep);
+    for (size_t i = 0; i < b.m.size(); i++) for (int m = b.first(i), j = b.off[i]; m <= b.maxm; m++) b.top[i] += d.at(m, b.m[i]) * F[j++];
+    unlikely(b, b.top, group, b.keep);
     rescale(b.top);
     return ptr;
   }
@@ -812,11 +826,11 @@ class DataW : public Data {
     return true;
   }
   static void fewer(const Branch &b, std::vector<int> &idx, std::vector<std::pair<int, int>> &runs, double part) {
-    std::vector<const Key *> key(idx.size());
-    std::vector<int> m(idx.size());
+    std::vector<int> m(idx.size()), group(idx.size());
     std::vector<double> f(idx.size());
-    for (size_t i = 0; i < idx.size(); i++) { key[i] = &b.key[idx[i]]; m[i] = b.m[idx[i]]; f[i] = b.top[idx[i]]; }
-    const std::vector<double> w = worth(key, m, f);
+    for (size_t i = 0; i < runs.size(); i++) for (int j = runs[i].first; j < runs[i].second; j++) group[j] = (int)i;   // (the runs have different alleles)
+    for (size_t i = 0; i < idx.size(); i++) { m[i] = b.m[idx[i]]; f[i] = b.top[idx[i]]; }
+    const std::vector<double> w = worth(group, m, f);
     const double least = least_worth(w, (size_t)std::max(1.0, idx.size() * part));
     size_t n = 0;
     for (size_t i = 0; i < idx.size(); i++) if (w[i] >= least) idx[n++] = idx[i];
@@ -986,7 +1000,7 @@ class DataW : public Data {
         for (size_t s = 0; s < x.m.size(); s++) {
           const int k = x.m[s];
           double y = 0;
-          for (int m = k; m <= x.maxm; m++) y += death[v]->at(m, k) * F[v][x.off[s] + m - k];
+          for (int m = x.first(s), j = x.off[s]; m <= x.maxm; m++) y += death[v]->at(m, k) * F[v][j++];
           up[v][s] = y;
         }
         factor[v] = rescale(up[v]);
@@ -1028,7 +1042,7 @@ class DataW : public Data {
           for (size_t s = 0; s < x.m.size(); s++) {
             const int k = x.m[s];
             double y = 0;
-            for (int m = k; m <= x.maxm; m++) y += death[v]->at(m, k) * f[x.off[s] + m - k];
+            for (int m = x.first(s), j = x.off[s]; m <= x.maxm; m++) y += death[v]->at(m, k) * f[j++];
             n->up[s] = y;
           }
           const double c = rescale(n->up);
@@ -1056,7 +1070,7 @@ class DataW : public Data {
           for (size_t s = 0; s < x.m.size(); s++) if (back[v][s] != 0) {
             const int k = x.m[s];
             double y = 0;
-            for (int m = k; m <= x.maxm; m++) y += death[v]->slope(m, k) * F[v][x.off[s] + m - k];
+            for (int m = x.first(s), j = x.off[s]; m <= x.maxm; m++) y += death[v]->slope(m, k) * F[v][j++];
             sum += y * back[v][s];
           }
           (*grad)[v] += sum;
@@ -1066,18 +1080,18 @@ class DataW : public Data {
         if (v == V - 1) for (int s = 0; s < x.nb; s++) w[s] = x.end[s] / norm;
         else for (size_t s = 0; s < x.m.size(); s++) {
           const int k = x.m[s];
-          for (int m = k; m <= x.maxm; m++) w[x.off[s] + m - k] = death[v]->at(m, k) * back[v][s];
+          for (int m = x.first(s), j = x.off[s]; m <= x.maxm; m++) w[j++] = death[v]->at(m, k) * back[v][s];
         }
         for (size_t q = x.edges.size(); q-- > 0;) {
           const Edge &e = x.edges[q];
-          const int c = x.maxm - x.m[e.from] + 1;
-          double *a = &w[x.off[e.from]];
-          const double *z = &w[x.off[e.to]] + 1;
+          const int c = x.length(e.from);
+          double *a = w.data() + x.off[e.from];
+          const double *z = w.data() + x.at(e.to, x.first(e.from));
           for (int n = 0; n < c; n++) a[n] += e.w * z[n];
         }
         if (mass) for (size_t s = 0; s < x.m.size(); s++) {
           double y = 0;
-          for (int n = x.off[s]; n < (v == V - 1 ? x.off[s] + 1 : x.off[s] + x.maxm - x.m[s] + 1); n++) y += F[v][n] * w[n];
+          for (int n = x.off[s]; n < (v == V - 1 ? x.off[s] + 1 : x.off[s] + x.length(s)); n++) y += F[v][n] * w[n];
           (*mass)[v][s] = y;
         }
         if (T.tip[v] == -1) for (size_t q = 0; q < x.joins.size(); q++) {
@@ -1164,7 +1178,7 @@ class DataW : public Data {
           // how many lineages were there at the bottom of the branch?
           const int k = x.m[s];
           Pick pm(uniform);
-          if (v < V - 1) for (int m = k; m <= x.maxm; m++) pm.offer(m, death[v]->at(m, k) * F[v][x.off[s] + m - k]);
+          if (v < V - 1) for (int m = x.first(s); m <= x.maxm; m++) pm.offer(m, death[v]->at(m, k) * F[v][x.at(s, m)]);
           const int m = v < V - 1 ? pm.at : k;
           // back through the coalescences (the edges are sorted by falling number of lineages)
           size_t q = x.edges.size();
@@ -1174,7 +1188,7 @@ class DataW : public Data {
             Pick p(uniform);
             for (; q > 0 && x.m[x.edges[q - 1].from] == from; q--) {
               const Edge &e = x.edges[q - 1];
-              if (e.to == s) p.offer(e.from, e.w * F[v][x.off[e.from] + m - from]);
+              if (e.to == s) p.offer(e.from, e.w * F[v][x.at(e.from, m)]);
             }
             if (p.at < 0) throw std::runtime_error("no history of a gene tree was found");
             s = p.at;
@@ -1219,7 +1233,8 @@ class DataW : public Data {
             if (v == V - 1) y.end.push_back(x.end[s]);
           }
           y.unit = x.unit;
-          for (size_t s = 0; s < y.m.size(); s++) { y.off.push_back(y.work); y.work += v == V - 1 ? 1 : y.maxm - y.m[s] + 1; }
+          if (v < V - 1) y.place();
+          else for (size_t s = 0; s < y.m.size(); s++) y.off.push_back(y.work++);
           for (size_t q = 0; q < x.edges.size(); q++) {
             const Edge &e = x.edges[q];
             if (place[v][e.from] >= 0 && place[v][e.to] >= 0) y.edges.push_back(Edge{place[v][e.from], place[v][e.to], e.w});
