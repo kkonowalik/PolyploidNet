@@ -599,6 +599,8 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
     saveRDS(run, part <- paste0(file, ".part"))
     file.rename(part, file)
   }
+  # (seconds for so many cycles more; the search at the beginning does not count, because it is not repeated)
+  time_for <- function(cycles) cycles * if (is.null(run$pace)) run$seconds / run$cycles else run$pace[2L] / run$pace[1L]
   goal <- control[["cycles"]]
   if (is.null(run) || is.null(run$chains)) {
     if (!is.null(run)) say(sprintf("search for the first trees: continued after round %d from %s", run$search$round, file))
@@ -613,10 +615,12 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
       })
     }
     if (part < goal) say(sprintf("%d of %d cycles", first, goal))
+    start_cycles <- proc.time()[[3L]]
     out <- par_lapply(seq_len(chains + own), function(i) if (i > chains) { local_seed(seeds[i]); joint_prior(d, control) } else one(i, 1, first, control[["every"]], found$chains[[i]]), cores)
     run <- list(id = id, round = 1, cycles = first, every = control[["every"]], chains = out[seq_len(chains)], prior = if (own) out[[chains + 1L]] else prior, seconds = 0,
                 search = found[c("level", "moved")])
     run$seconds <- before + proc.time()[[3L]] - began
+    run$pace <- c(first, proc.time()[[3L]] - start_cycles)
     save()
   } else {
     say(sprintf("continued after %d cycles from %s", run$cycles, file))
@@ -624,7 +628,7 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
   }
   repeat {
     while (run$cycles < goal) {
-      say(sprintf("%d of %d cycles after %s, about %s more", run$cycles, goal, time_text(run$seconds), time_text((goal / run$cycles - 1) * run$seconds)))
+      say(sprintf("%d of %d cycles after %s, about %s more", run$cycles, goal, time_text(run$seconds), time_text(time_for(goal - run$cycles))))
       more <- run$every * ceiling(min(part, goal - run$cycles) / run$every)
       began <- proc.time()[[3L]]
       new <- par_lapply(seq_len(chains), function(i) one(i, run$round + 1, more, run$every, run$chains[[i]]), cores)
@@ -635,7 +639,9 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
       }
       run$round <- run$round + 1
       run$cycles <- run$cycles + more
-      run$seconds <- run$seconds + proc.time()[[3L]] - began
+      took <- proc.time()[[3L]] - began
+      run$seconds <- run$seconds + took
+      run$pace <- c(more, took) + if (is.null(run$pace)) 0 else run$pace
       save()
     }
     if (is.null(precision)) break
@@ -644,7 +650,7 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
     # (the error falls with the square root of the length; at most 1.5 times as many cycles more before the next check)
     total <- min(run$cycles * max((e$error / precision)^2, 1.25), most)
     say(sprintf("%d cycles, %s: standard error up to %.3f (%s)%s", run$cycles, time_text(run$seconds), e$error, e$what,
-                if (done) "" else sprintf("; aim: %.3f, probably after %s more", precision, time_text((total / run$cycles - 1) * run$seconds))))
+                if (done) "" else sprintf("; aim: %.3f, probably after %s more", precision, time_text(time_for(total - run$cycles)))))
     if (done) break
     goal <- ceiling(min(total, 2.5 * run$cycles))
   }
