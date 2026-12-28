@@ -582,10 +582,10 @@ plot(p)
 
 | Polyploid | Most probable type | Without one of the loci | Most probable parents, or their relatives |
 |---|---|---|---|
-| `LPS189` (6x) | allopolyploid **0.94** | 0.86 to 0.99 | `LPS064` + `LPS181` (0.96), and an early branch of the genus that was not sampled (0.89) |
-| `LPS168_9` (6x) | allopolyploid **0.69** | 0.48 to 0.83 | the tetraploid `LPS150_1` (0.64) |
-| `LPS150_1` (4x) | allopolyploid **0.61** | 0.36 to 0.80 | `LPS163` + `LPS166` (0.91) |
-| `LPS119_7` (4x) | autopolyploid **0.76** | 0.47 to 0.86 | `LPS064` + `LPS181` (0.92) |
+| `LPS189` (6x) | allopolyploid **0.93** | 0.90 to 1.00 | `LPS064` + `LPS181` (0.95), and an early branch of the genus that was not sampled (0.88) |
+| `LPS168_9` (6x) | allopolyploid **0.72** | 0.50 to 0.81 | the tetraploid `LPS150_1` (0.59) |
+| `LPS150_1` (4x) | allopolyploid **0.63** | 0.41 to 0.77 | `LPS163` + `LPS166` (0.91) |
+| `LPS119_7` (4x) | autopolyploid **0.73** | 0.44 to 0.77 | `LPS064` + `LPS181` (0.93) |
 
 So every polyploid has a most probable type and parents, but only for `LPS189` are they
 well supported. In the paper `LPS168_9` is an allopolyploid as well, so we use two

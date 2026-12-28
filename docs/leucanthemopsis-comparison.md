@@ -8,41 +8,53 @@ tetraploids and two hexaploids. The codes are explained in the
 ## How probable is every parent? Results with version 0.6.0
 
 `parent_probabilities()` puts all diploids and the four polyploids into one species tree.
-Run with `Rscript leucanthemopsis.R probabilities`: four chains of 500 cycles, and the same
-again without each of the five loci (about one and a half hours on four cores).
+Run with `Rscript leucanthemopsis.R probabilities`: four chains, which continue until the
+standard error of every probability is below 0.02 (1870 cycles, a bit more than three hours on
+four cores), and the same again without each of the five loci (another two and a half hours).
 
 ![Flow chart of the origins](../man/figures/leucanthemopsis-floors.png)
 
 | Polyploid | Type | Without one of the loci | Parents, or relatives of the parents |
 |---|---|---|---|
-| LPS189, *L. longipectinata* (6x) | allopolyploid **0.94** | 0.86 to 0.99 | one parent near *alpina* + *tomentosa* (0.96); the other one from a lineage that branched off before all sampled *Leucanthemopsis* (0.89) |
-| LPS168_9, subsp. *cuneata* (6x) | allopolyploid **0.69** | 0.48 to 0.83 | the tetraploid *spathulifolia* (0.64; 0.30 to 0.69); all genomes near *pectinata*, *virescens*, *pulverulenta* and *bilbilitanum* (above 0.99) |
-| LPS150_1, subsp. *spathulifolia* (4x) | allopolyploid **0.61** | 0.36 to 0.80 | *pectinata* + *virescens* (0.91); *pulverulenta* is possible as the second one (0.24) |
-| LPS119_7, *L. alpina* (4x) | autopolyploid **0.76** | 0.47 to 0.86 | *alpina* + *tomentosa* (0.92) |
+| LPS189, *L. longipectinata* (6x) | allopolyploid **0.93** | 0.90 to 1.00 | one parent near *alpina* + *tomentosa* (0.95); the other one from a lineage that branched off before all sampled *Leucanthemopsis* (0.88) |
+| LPS168_9, subsp. *cuneata* (6x) | allopolyploid **0.72** | 0.50 to 0.81 | the tetraploid *spathulifolia* (0.59; 0.33 to 0.67); all genomes near *pectinata*, *virescens*, *pulverulenta* and *bilbilitanum* (above 0.99) |
+| LPS150_1, subsp. *spathulifolia* (4x) | allopolyploid **0.63** | 0.41 to 0.77 | *pectinata* + *virescens* (0.91); *pulverulenta* is possible as the second one (0.25) |
+| LPS119_7, *L. alpina* (4x) | autopolyploid **0.73** | 0.44 to 0.77 | *alpina* + *tomentosa* (0.93) |
+
+The most probable tree with the origins, `plot(p, "network")`:
+
+![Network with one column for each ploidy](../man/figures/leucanthemopsis-network.png)
 
 - **Every polyploid gets its most probable type and parents.** Only for
   *longipectinata* is the answer well supported. For the other three the most
-  probable type has 0.61 to 0.76, and without a single locus it can fall to
-  between 0.36 and 0.48. (Before looking at the data, "allopolyploid" and "autopolyploid" have 0.5
+  probable type has 0.63 to 0.73, and without a single locus it can fall to
+  between 0.41 and 0.50. (Before looking at the data, "allopolyploid" and "autopolyploid" have 0.5
   each.)
 - **_L. longipectinata_:** the parent from an early branch is the one in Fig. 4a.
-  Without locus g1, its probability drops to 0.18, so it depends much on this gene.
-- **Subsp. _cuneata_ and subsp. _spathulifolia_** share a lineage with a probability of 0.81.
-  The most probable origin of *cuneata* is from *spathulifolia* alone (0.50), for example
-  from an unreduced and a reduced gamete (4x + 2x sets). Before looking at the data, this
+  Without locus g1, its probability drops to 0.19, so it depends much on this gene.
+- **Subsp. _cuneata_ and subsp. _spathulifolia_** share a lineage with a probability of 0.80.
+  The most probable origin of *cuneata* is from *spathulifolia* alone (0.44), for example
+  from an unreduced and a reduced gamete (4x + 2x sets). Before looking at the data, *spathulifolia* as a
   parent had 0.20. Version 0.3.0 had found the same parent with another method (see
   below). Fig. 4a does not show it. It also shows a copy of *cuneata* next to
-  *longipectinata*; here the two share a lineage with a probability of only 0.06.
-- **The diploids:** the chart shows their most probable tree. The two groups in it are
-  well supported (0.88 for *alpina* + *tomentosa* and their polyploid, 0.82 for the other four), but the
-  order within *pectinata*, *virescens*, *bilbilitanum* and *pulverulenta* is open (below 0.4).
+  *longipectinata*; here the two share a lineage with a probability of only 0.05.
+- **The diploids:** the charts show their most probable tree. The two groups in it are
+  well supported (0.86 for *alpina* + *tomentosa* and their polyploid, 0.83 for the other four), but the
+  order within *pectinata*, *virescens*, *bilbilitanum* and *pulverulenta* is open (below 0.55).
   This is why groups of species are more probable as parents than single species.
-- **Repeatability:** a second, independent run with 700 cycles gave the same types and the same
-  most probable parents. All probabilities agree within their errors: *longipectinata*
-  allopolyploid 0.94 and 0.93, *cuneata* 0.69 and 0.63 (*spathulifolia* as a parent 0.64 and 0.57),
-  *spathulifolia* 0.61 and 0.64, *alpina* autopolyploid 0.76 and 0.76. The standard errors are up to
-  0.10 in the first and 0.06 in the second run, so the second decimal place means little for *cuneata* and
-  *spathulifolia*.
+- **Repeatability:** a second, completely independent calculation (other random numbers from the first tree on, 1707
+  cycles) gave the same types and the same most probable parents, and nearly the same numbers:
+
+  | | First | Second |
+  |---|---|---|
+  | *longipectinata* is an allopolyploid | 0.93 | 0.95 |
+  | *cuneata* is an allopolyploid | 0.72 | 0.75 |
+  | *spathulifolia* is an allopolyploid | 0.63 | 0.67 |
+  | *alpina* (4x) is an autopolyploid | 0.73 | 0.73 |
+  | *spathulifolia* is a parent of *cuneata* | 0.59 | 0.61 |
+  | *alpina* (4x) is a parent of *longipectinata* | 0.12 | 0.13 |
+
+  Differences of this size are expected from standard errors of 0.01 to 0.02.
 - **Hybrids among the diploids?** There is a hint, but no more. With `hybrids = TRUE`
   (1000 cycles, one hour on four cores), *tomentosa* is a hybrid with a probability of 0.43, most often of
   *alpina* (about 80%) and *pectinata* (about 20%). Then follow *pectinata* (0.21) and
