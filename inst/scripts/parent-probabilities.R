@@ -93,7 +93,7 @@ one <- function(case, loci, rep, hybrids) {
   seed <- rep + 1000L * match(case, names(cases)) + 100000L * loci
   set.seed(seed)
   g <- gene_trees(x, loci)
-  time <- system.time(r <- parent_probabilities(g, species_table(g, x), outgroup = "O", cycles = 200, chains = 2,
+  time <- system.time(r <- parent_probabilities(g, species_table(g, x), outgroup = "O", cycles = 200, chains = 2, precision = NULL,
                                                 hybrids = hybrids, seed = seed))[["elapsed"]]
   o <- r$origin[r$origin$polyploid == "P", ]
   s <- r$scenarios[r$scenarios$polyploid == "P", ]

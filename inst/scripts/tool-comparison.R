@@ -103,7 +103,7 @@ likelihood <- function(g, binary, ploidy, dir) {
 }
 # parent_probabilities(): the most probable parents
 probabilities <- function(g, binary, ploidy, dir) {
-  r <- parent_probabilities(g, species_table(g, ploidy), "O", cycles = 400, chains = 2)
+  r <- parent_probabilities(g, species_table(g, ploidy), "O", cycles = 400, chains = 2, precision = NULL)
   t <- r$tree
   t$node.label <- NULL
   list(mul_tree = one_tip_per_genome(t), support = r$scenarios$probability[1])

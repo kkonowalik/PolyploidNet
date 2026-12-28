@@ -108,7 +108,8 @@
 #' @param sequences Sequences per genome that an accession can have at a locus: 1,
 #'   2, or `NULL` (default) to decide by the data; see below.
 #' @param pool_accessions Analyse all accessions of a polyploid species together?
-#'   By default each accession is analysed on its own.
+#'   By default each accession is analysed on its own. Can also be the names of the species whose
+#'   accessions are pooled. Accessions with different ploidies are never pooled.
 #' @param sets What to do with several gene trees per locus: use their consensus,
 #'   or the average probability of all of them; see below.
 #' @param min_length Internal branches of the gene trees that are not longer than

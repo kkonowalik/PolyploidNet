@@ -11,7 +11,7 @@ make_ids(alleles, subgenomes = NULL, pool = FALSE)
 
 \item{subgenomes}{Optional named number of subgenomes for some polyploids.}
 
-\item{pool}{Pool polyploid accessions of the same species?}
+\item{pool}{Pool polyploid accessions of the same species? \code{TRUE}, \code{FALSE}, or names of species.}
 }
 \value{
 \code{list(table, pseudo, labels, units)}: the table with \code{allele_id} and
@@ -24,7 +24,8 @@ most \code{cap} alleles each) per polyploid.
 Every row (locus, allele) gets its own \code{allele_id} (\verb{"a1".."aN"}), so tip
 labels are unique across loci. Diploid species (by the \code{species} column)
 and polyploids (ploidy > 2, by the \code{accession} column, or by \code{species} if
-accessions are pooled) each get a \code{species_id} (\verb{"s1".."sM"}), in order of
+accessions are pooled; one with several ploidies is divided into \code{"<species> 4x"},
+\code{"<species> 6x"}, ...) each get a \code{species_id} (\verb{"s1".."sM"}), in order of
 first appearance. Subgenome \code{i} of a polyploid is \code{"<species_id>_<i>"}.
 }
 \keyword{internal}

@@ -3,12 +3,13 @@
 #' Every row (locus, allele) gets its own `allele_id` (`"a1".."aN"`), so tip
 #' labels are unique across loci. Diploid species (by the `species` column)
 #' and polyploids (ploidy > 2, by the `accession` column, or by `species` if
-#' accessions are pooled) each get a `species_id` (`"s1".."sM"`), in order of
+#' accessions are pooled; one with several ploidies is divided into `"<species> 4x"`,
+#' `"<species> 6x"`, ...) each get a `species_id` (`"s1".."sM"`), in order of
 #' first appearance. Subgenome `i` of a polyploid is `"<species_id>_<i>"`.
 #'
 #' @param alleles An allele table (already checked, one row per tip).
 #' @param subgenomes Optional named number of subgenomes for some polyploids.
-#' @param pool Pool polyploid accessions of the same species?
+#' @param pool Pool polyploid accessions of the same species? `TRUE`, `FALSE`, or names of species.
 #' @return `list(table, pseudo, labels, units)`: the table with `allele_id` and
 #'   `species_id` added; `pseudo(species_id, i)`; `labels`, a named character
 #'   vector from every internal ID (allele, species and subgenome) to its user
@@ -21,9 +22,7 @@ make_ids <- function(alleles, subgenomes = NULL, pool = FALSE) {
   rownames(tab) <- NULL
   tab$allele_id <- paste0("a", seq_len(nrow(tab)))
   poly <- !is.na(tab$ploidy) & tab$ploidy > 2L
-  name <- ifelse(poly & !pool, tab$accession, tab$species)
-  noname <- is.na(name) | !nzchar(name)
-  name[noname] <- tab$accession[noname]
+  name <- unit_labels(tab, pool)
   unit <- paste0(ifelse(poly, "P\r", "D\r"), name)
   tab$species_id <- paste0("s", match(unit, unique(unit)))
   pseudo <- function(species_id, i) paste0(species_id, "_", i)
@@ -33,11 +32,7 @@ make_ids <- function(alleles, subgenomes = NULL, pool = FALSE) {
            stats::setNames(name[first & !poly], tab$species_id[first & !poly]))
   units <- list()
   for (r in which(first & poly)) {
-    pl <- unique(tab$ploidy[unit == unit[r]])
-    if (length(pl) > 1L) {
-      stop("Accessions of ", name[r], " have different ploidies (", paste(pl, collapse = ", "),
-           ") and cannot be pooled.", call. = FALSE)
-    }
+    pl <- tab$ploidy[r]
     full <- n_subgenomes(pl)
     p <- full
     if (name[r] %in% names(subgenomes)) p <- as.integer(subgenomes[[name[r]]])
@@ -63,6 +58,23 @@ make_ids <- function(alleles, subgenomes = NULL, pool = FALSE) {
          paste(unique(sp[duplicated(sp)]), collapse = ", "), call. = FALSE)
   }
   list(table = tab, pseudo = pseudo, labels = lab, units = units)
+}
+
+# Name of the polyploid or diploid species that every row belongs to. Accessions with
+# different ploidies are never pooled.
+unit_labels <- function(tab, pool = FALSE) {
+  poly <- !is.na(tab$ploidy) & tab$ploidy > 2L
+  noname <- is.na(tab$species) | !nzchar(tab$species)
+  if (is.character(pool)) {
+    bad <- setdiff(pool, tab$species[poly])
+    if (length(bad)) stop("`pool_accessions`: not a polyploid species of the allele table: ", paste(bad, collapse = ", "), call. = FALSE)
+    pool <- tab$species %in% pool
+  }
+  whole <- !poly | pool
+  name <- ifelse(whole & !noname, tab$species, tab$accession)
+  levels <- tapply(tab$ploidy[!noname], tab$species[!noname], function(p) length(unique(p[!is.na(p)])))
+  divided <- poly & whole & !noname & tab$species %in% names(levels)[levels > 1L]
+  ifelse(divided, paste0(name, " ", tab$ploidy, "x"), name)
 }
 
 # Number of the subgenome of every allele whose subgenome is known (column

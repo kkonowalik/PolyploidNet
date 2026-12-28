@@ -35,7 +35,8 @@ tried if the last one made the result better or not much worse.}
 2, or \code{NULL} (default) to decide by the data; see below.}
 
 \item{pool_accessions}{Analyse all accessions of a polyploid species together?
-By default each accession is analysed on its own.}
+By default each accession is analysed on its own. Can also be the names of the species whose
+accessions are pooled. Accessions with different ploidies are never pooled.}
 
 \item{sets}{What to do with several gene trees per locus: use their consensus,
 or the average probability of all of them; see below.}

@@ -96,7 +96,9 @@
 #' @param pool_accessions If `TRUE`, polyploid accessions with the same
 #'   `species` in the allele table are analysed together and share their
 #'   subgenomes, `<species>_1 ...`. Uses the search method. By default every
-#'   polyploid accession is analysed on its own and its `species` is ignored.
+#'   polyploid accession is analysed on its own and its `species` is ignored. Can also be the names
+#'   of the species whose accessions are pooled. Accessions with different ploidies are never pooled:
+#'   a species with several ploidies becomes `<species> 4x`, `<species> 6x`, ...
 #' @param refine Improve the assignments of all polyploids together on the
 #'   full tree? Default: only for the search method.
 #' @param starts,iterations Search effort: number of independent starts, and
@@ -170,7 +172,7 @@ assign_homoeologs <- function(trees, alleles, outgroup,
 run_assignment <- function(trees, alleles, outgroup, opt, cl = NULL, weights = NULL) {
   ctx <- prepare_input(trees, alleles, outgroup, opt, weights)
   search_only <- c(
-    if (opt$pool_accessions) "pool_accessions = TRUE",
+    if (!isFALSE(opt$pool_accessions)) "pool_accessions",
     if (length(opt$subgenomes)) "subgenomes",
     if (!all(is.na(ctx$tab$known))) "known subgenomes (column `subgenome` of the allele table)",
     if (ctx$sets == "best") "sets = \"best\"")
@@ -255,7 +257,10 @@ validate_options <- function(outgroup, o) {
   if (!is.character(outgroup) || length(outgroup) < 1L || anyNA(outgroup)) {
     stop("`outgroup` must be a character vector of species names.", call. = FALSE)
   }
-  for (a in c("branch_lengths", "keep_files", "pool_accessions")) {
+  if (!flag(o$pool_accessions) && !(is.character(o$pool_accessions) && !anyNA(o$pool_accessions))) {
+    stop("`pool_accessions` must be TRUE, FALSE or names of polyploid species.", call. = FALSE)
+  }
+  for (a in c("branch_lengths", "keep_files")) {
     if (!flag(o[[a]])) stop("`", a, "` must be TRUE or FALSE.", call. = FALSE)
   }
   if (!is.null(o$refine) && !flag(o$refine)) stop("`refine` must be TRUE, FALSE or NULL.", call. = FALSE)

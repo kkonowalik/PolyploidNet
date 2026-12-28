@@ -16,10 +16,17 @@
   species.
 * **Parents that were not sampled or are extinct** are recognised if their lineage
   branched off before several of the sampled species separated.
-* **Diploids that are hybrids** can be included with `hybrids = TRUE`.
-* The confidence is shown separately: `error` (did the calculation run long enough?)
-  and, with `leave_out = TRUE`, the lowest and highest probability without one of
+* **Diploids that are hybrids** can be included with `hybrids = TRUE`. The charts show
+  them with their parents.
+* **All possible crosses follow from the ploidies by themselves**, for any ploidy: the table
+  `crosses` gives the probability of each kind (for example 4x + 2x, or 6x + 6x), and
+  `possible_crosses()` lists them before the analysis.
+* **The calculation runs until the result is precise enough** (`precision`), so that
+  independent runs agree. `error` shows how much a probability would change in another run.
+  With `leave_out = TRUE` there are also the lowest and highest probability without one of
   the loci.
+* **Large data sets**, for example 20 diploids and 12 polyploids from 4x to 22x. No possible parent is
+  excluded to save time. With a `file`, a long calculation can be interrupted and continued.
 * **`loci_needed()`** estimates how many loci would give a clear answer.
 
 ## New charts
@@ -29,8 +36,9 @@
   the polyploids; their width is the probability, and the numbers are the
   probability and its range (without one of the loci, or between accessions). It
   can show one box per species or per accession.
-* `plot(x, "network")`: the most probable species tree, with curves that join the
-  genomes of every polyploid.
+* `plot(x, "network")`: the most probable species tree, with one column for each ploidy: the
+  tetraploids next to the diploids, then the hexaploids, and so on. Lines lead to every
+  polyploid from its parents, also from another polyploid.
 * `plot(x, "parents")`: all possible parents of each polyploid as bars.
 
 ## Other changes

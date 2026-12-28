@@ -31,14 +31,21 @@ test_that("the number of subgenomes covers odd ploidies and `subgenomes`", {
   expect_error(make_ids(tab, subgenomes = c(Nope = 1)), "Nope")
 })
 
-test_that("pooling uses the species of polyploids and needs one ploidy", {
+test_that("pooling uses the species of polyploids, but never mixes ploidies", {
   tab <- allele_table("g1", c("A1", "x1", "y1"), c("A", "x", "y"), c("A", "S", "S"), c(2L, 4L, 4L))
   ids <- make_ids(tab, pool = TRUE)
   expect_length(ids$units, 1L)
   expect_equal(ids$units[[1]]$name, "S")
   expect_equal(ids$table$species_id, c("s1", "s2", "s2"))
   tab$ploidy[3] <- 6L
-  expect_error(make_ids(tab, pool = TRUE), "different ploidies")
+  # accessions with different ploidies stay apart, also from the diploids of their species
+  u <- make_ids(tab, pool = TRUE)$units
+  expect_equal(vapply(u, `[[`, "", "name"), c("S 4x", "S 6x"))
+  tab <- rbind(tab, allele_table("g1", c("z1", "w1", "v1"), c("z", "w", "v"), c("S", "Z", "Z"), c(2L, 4L, 4L)))
+  ids <- make_ids(tab, pool = "Z")
+  expect_equal(vapply(ids$units, `[[`, "", "name"), c("x", "y", "Z"))
+  expect_equal(unname(ids$labels[ids$table$species_id[4]]), "S")
+  expect_error(make_ids(tab, pool = c("Z", "A")), "not a polyploid species of the allele table: A")
 })
 
 test_that("clashing species and subgenome names are an error", {

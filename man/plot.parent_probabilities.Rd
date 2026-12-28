@@ -29,22 +29,30 @@ a \verb{?} in the tree shows whose relatives they are.
 is closest to a diploid species. Pale bars stand for the ancestor of several
 species, or a relative that was not sampled. (If a polyploid comes from
 another one, the diploid parents of the latter are shown here, too.)
-\item \code{"network"}: the most probable species tree, with curves that join the
-parental lineages of every polyploid. For other programs, save it with
+\item \code{"network"}: one history, the most probable species tree. The diploids are at the left, and
+every ploidy has a column of its own at the right, the lowest one next to the diploids. Lines lead from the
+parental lineages in the tree to their polyploid, and from a polyploid to those that
+descend from it. \code{"floors"} also shows the other possible histories. For other programs, save the network with
 \code{write_network(mul_to_network(x$tree, x$origin$polyploid), file)}.
 \item \code{"tree"}: the same tree with every parental lineage as a tip, and the frequencies of
 the clades.
-}}
+}
+
+All names in \code{"floors"} and \code{"network"} have their ploidy. Diploids that may be hybrids (argument \code{hybrids} of
+\code{\link[=parent_probabilities]{parent_probabilities()}}) are marked there, with their probability of being a hybrid and
+lines from their parents.}
 
 \item{polyploid}{Name of one polyploid or species (default: all; for \code{"floors"} and
 \code{"parents"}). \code{"floors"} also shows the polyploids that are its parents.}
 
-\item{by}{For \code{"floors"}, if there are several accessions of a species: one box per
-\code{"species"}, with the mean of the accessions, or one per \code{"accession"}.}
+\item{by}{For \code{"floors"} and \code{"network"}, if there are several accessions of a species: one box per
+\code{"species"}, with the mean of the accessions, or one per \code{"accession"}. In the network, accessions of different
+origin always have different boxes.}
 
-\item{min}{For \code{"floors"}: lines below this probability are left out.}
+\item{min}{For \code{"floors"}: lines below this probability are left out. For both charts: diploids whose probability
+of being a hybrid is lower are not marked.}
 
-\item{numbers}{For \code{"floors"}: write the probabilities on the lines? In brackets there is
+\item{numbers}{For \code{"floors"} and \code{"network"}: write the probabilities on the lines? In brackets, \code{"floors"} has
 the range without any one of the loci (after \code{leave_out = TRUE}) or, for species with several
 accessions, the range of the accessions.}
 
@@ -62,7 +70,8 @@ Plot the probabilities of the parents
 ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),
   polyploids = c(T = 4L))
-r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2)
+r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O",
+                          precision = NULL, cycles = 60, chains = 2)
 plot(r)
 plot(r, "parents")
 plot(r, "tree")

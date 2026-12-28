@@ -70,7 +70,9 @@ polyploid in it gets one subgenome per parent.}
 \item{pool_accessions}{If \code{TRUE}, polyploid accessions with the same
 \code{species} in the allele table are analysed together and share their
 subgenomes, \verb{<species>_1 ...}. Uses the search method. By default every
-polyploid accession is analysed on its own and its \code{species} is ignored.}
+polyploid accession is analysed on its own and its \code{species} is ignored. Can also be the names
+of the species whose accessions are pooled. Accessions with different ploidies are never pooled:
+a species with several ploidies becomes \verb{<species> 4x}, \verb{<species> 6x}, ...}
 
 \item{refine}{Improve the assignments of all polyploids together on the
 full tree? Default: only for the search method.}

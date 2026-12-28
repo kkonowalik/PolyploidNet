@@ -43,13 +43,18 @@ numbers of alleles per species as your loci.
 The simulated gene trees have no errors, so real data need somewhat more loci. The
 trees come from the result \code{x}: if this result is uncertain, some of the simulated
 polyploids are autopolyploids and others are allopolyploids.
+
+This takes long: every simulated data set needs as much time as \code{cycles} cycles of the original
+analysis, or more with more loci. With many alleles it can take hours. Fewer \code{replicates} and
+more \code{cores} help; for a first impression, 4 replicates with 200 cycles are enough.
 }
 \examples{
 \donttest{
 ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),
   polyploids = c(T = 4L))
-r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2)
+r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2,
+  precision = NULL)
 loci_needed(r, loci = c(3, 10), replicates = 3, cycles = 60)
 }
 }

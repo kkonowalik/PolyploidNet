@@ -34,7 +34,8 @@ if ("probabilities" %in% args) {
   a$accession[poly] <- a$species[poly]
   file <- if (length(args) > 1L) args[2L] else "leucanthemopsis-probabilities.rds"
   cat("\n### Probabilities of the parents, all polyploids in one tree\n")
-  p <- parent_probabilities(trees, a, outgroup = "Castrilanthemum", cycles = 500, leave_out = TRUE, cores = cores)
+  p <- parent_probabilities(trees, a, outgroup = "Castrilanthemum", leave_out = TRUE, cores = cores,
+                            file = paste0(file, ".chains"), progress = TRUE)
   saveRDS(p, file)
   print(p)
   print(p$links, digits = 2, row.names = FALSE)
@@ -44,7 +45,8 @@ if ("probabilities" %in% args) {
   more <- loci_needed(p, loci = c(10, 20), replicates = 8, cores = cores)
   print(more)
   cat("\n### Are there hybrids among the diploids?\n")
-  h <- parent_probabilities(trees, a, outgroup = "Castrilanthemum", cycles = 1000, hybrids = TRUE, cores = cores)
+  h <- parent_probabilities(trees, a, outgroup = "Castrilanthemum", hybrids = TRUE, cores = cores,
+                            file = paste0(file, ".hybrids"), progress = TRUE)
   saveRDS(list(probabilities = p, loci = more, hybrids = h), file)
   print(h)
   quit()

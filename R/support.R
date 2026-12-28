@@ -147,8 +147,7 @@ homoeolog_support <- function(trees, alleles, outgroup,
 
 # Names of the polyploids of an allele table.
 unit_names <- function(a, pool) {
-  a <- a[!is.na(a$ploidy) & a$ploidy > 2L, , drop = FALSE]
-  unique(if (pool) a$species else a$accession)
+  unique(unit_labels(a, pool)[!is.na(a$ploidy) & a$ploidy > 2L])
 }
 
 # Arguments for the replicates of a given reference analysis; errors if it

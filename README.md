@@ -172,14 +172,15 @@ probable. It answers:
   allows it. If the data cannot tell related species apart, look at the probability of
   the group.
 - **Which combination?** For example, was an octoploid 4x + 4x, 6x + 2x, or a doubled
-  4x? All of them are compared, and no order of events has to be assumed. Uneven
-  ploidies (3x, 5x) work too.
+  4x? All crosses that the ploidies allow are compared by themselves, and no order of events
+  has to be assumed. Uneven ploidies (3x, 5x) work too.
 - **Is a parent missing?** A parent that was not sampled or is extinct is recognised if
   its lineage branched off before several of the sampled species separated.
-- **Are there hybrids among the diploids?** With `hybrids = TRUE`.
-- **How sure is this?** Besides the probability there are the error of the
-  calculation and, with `leave_out = TRUE`, the range of the probability when one locus at a
-  time is left out.
+- **Are there hybrids among the diploids?** With `hybrids = TRUE`. The charts show their
+  parents, too.
+- **How sure is this?** The calculation runs until the probabilities are precise enough
+  (standard error 0.02), so that independent runs agree. With `leave_out = TRUE` there is also
+  the range of the probability when one locus at a time is left out.
 - **Do the accessions of a species have the same origin?** Every accession of a polyploid
   is analysed separately, but in the same tree. The result gives the probability of
   a common origin and of the same parents. If they agree, pool them
@@ -190,7 +191,8 @@ probable. It answers:
 `plot(p)` draws all this as a flow chart: the diploids with their tree at the top, and
 one floor for each ploidy below. The width of a line is the probability that
 this is a parent. `plot(p, by = "accession")` shows every accession, and
-`plot(p, "network")` the species tree in which the genomes of each polyploid are joined.
+`plot(p, "network")` the species tree with one column for each ploidy, and lines from the
+parents to every polyploid.
 
 ![Flow chart of the origins of four polyploids of Leucanthemopsis](man/figures/leucanthemopsis-floors.png)
 

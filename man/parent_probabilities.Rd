@@ -11,17 +11,21 @@ parent_probabilities(
   polyploids = NULL,
   hybrids = FALSE,
   sequences = NULL,
-  pool_accessions = FALSE,
+  pool_accessions = NULL,
   sets = c("consensus", "average"),
   min_length = 1e-05,
-  cycles = 1000,
+  precision = 0.02,
+  cycles = 300,
+  max_cycles = 20 * cycles,
   chains = 4,
   leave_out = FALSE,
   polyploid_prior = 0.5,
   origin_prior = 0.5,
   hybrid_prior = 0.1,
   cores = 1L,
-  seed = 1L
+  seed = 1L,
+  file = NULL,
+  progress = interactive()
 )
 }
 \arguments{
@@ -36,21 +40,31 @@ the species that may be hybrids. Default: none.}
 \item{sequences, min_length}{As in \code{\link[=infer_parents]{infer_parents()}}.}
 
 \item{pool_accessions}{\code{FALSE}: every accession of a polyploid species is analysed separately
-and compared with the others, see above. \code{TRUE}: they are one polyploid.}
+and compared with the others, see above. \code{TRUE}: those with the same species and ploidy are one
+polyploid. Names of species: only the accessions of these species are pooled. Default (\code{NULL}): \code{FALSE},
+but \code{TRUE} if the polyploid accessions have more than 40 genomes in total; a message says so.}
 
 \item{sets}{What to do with several gene trees per locus (\code{\link[=tree_sets]{tree_sets()}}): use their
 majority-rule consensus, or change between them while the calculation runs
 (\code{"average"}), so that the uncertainty of the gene trees is part of the result.
 For the latter, use many trees per locus.}
 
-\item{cycles}{Length of each chain. The first quarter is not used.}
+\item{precision}{Largest standard error of the main results: auto- or allopolyploid, every parent
+with a probability of at least 0.05, and hybrids. The chains continue until it is reached. Half
+the error needs four times the time. \code{NULL}: no goal, the chains have \code{cycles} cycles.}
+
+\item{cycles}{Length of each chain in the first round. Later rounds follow if \code{precision} is not
+reached. The first quarter of all cycles is not used.}
+
+\item{max_cycles}{Stop after so many cycles, even if \code{precision} is not reached.}
 
 \item{chains}{Number of independent chains, with different first trees.}
 
 \item{leave_out}{Repeat the analysis without each of the loci? See above.}
 
 \item{polyploid_prior}{Probability that a polyploid descends from at least one of the other polyploids
-that could be its parents, before the data are seen.}
+that could be its parents, before the data are seen. (It can be higher for a polyploid with many
+possible parents, because each of them keeps a probability of at least a few percent.)}
 
 \item{origin_prior}{Probability that an accession has the same origin as one of the
 other accessions of its species, before the data are seen.}
@@ -60,6 +74,14 @@ other accessions of its species, before the data are seen.}
 \item{cores}{Number of processor cores.}
 
 \item{seed}{Random seed; the state of R's generator is not changed.}
+
+\item{file}{Name of a file (\code{.rds}) for the state of a long calculation. If it exists, the
+calculation continues from there. It must belong to the same data and settings (only \code{precision},
+\code{cycles} and \code{max_cycles} can be changed). To see the result so far, use the same \code{file},
+\code{precision = NULL} and a small number of \code{cycles}.}
+
+\item{progress}{Show after every round how precise the result is, and how long the rest will
+probably take?}
 }
 \value{
 An object of class \code{parent_probabilities}, a list of tables. Most of them have the
@@ -76,12 +98,13 @@ it is a parent, and \code{split};
 parent belongs to the group), and \code{where}, the smallest group for each parent;
 \item \code{scenarios}: combinations of parents, with the most probable chromosome \code{sets} from
 each of them (in the same order), \code{cumulative} probabilities and the possible \code{cross};
+\item \code{crosses}: the probability of every kind of cross that the ploidy allows, see above;
 \item \code{links}: the \emph{direct} parents (\code{type}): a \code{"species"}, an \code{"unsampled"} relative of a group of
 species, another \code{"polyploid"}, or a relative of several \code{"polyploids"}, with the mean number of
 chromosome \code{sets} from them. If \code{leave_out = TRUE}, \code{lowest} and \code{highest} are the range
 without any one of the loci. For a relative of several species, the list \code{groups_of} has
 their names;
-\item \code{polyploid_parents}, \code{taxa}, \code{accessions}, \code{taxon_parents}, \code{hybrids} and \code{leave_out}: see
+\item \code{polyploid_parents}, \code{taxa}, \code{accessions}, \code{taxon_parents}, \code{hybrids}, \code{hybrid_parents} and \code{leave_out}: see
 above. (\code{taxa}, \code{accessions} and \code{taxon_parents} have the species in the column \code{taxon},
 \code{hybrids} in the column \code{species});
 \item \code{alleles}: for every allele of a polyploid the most probable closest diploids of its
@@ -136,9 +159,12 @@ less probable than others are left out; this can change the probabilities by a f
 
 There are two more questions, and they have their own answers:
 \itemize{
-\item \emph{Did the calculation run long enough?} The column \code{error} is the standard error
-from the differences between the \code{chains}. If it is large, a note says so: use
-more \code{cycles}.
+\item \emph{Did the calculation run long enough?} The column \code{error} is the standard error of the
+probability: how much it would change if you repeated the analysis with another \code{seed}. In 19 of 20
+cases the difference to an endless calculation is below twice this value.
+The chains continue until the error of the most uncertain result is not above \code{precision}, or up
+to \code{max_cycles}. If they stop before they are precise enough, a note says so. Then
+continue with a higher \code{max_cycles} and the same \code{file}: nothing is calculated twice.
 \item \emph{Does the result depend on a single locus?} \code{leave_out = TRUE} repeats the
 analysis without each of the loci in turn. The table \code{leave_out} shows the
 lowest and the highest probability, and which locus is responsible for the
@@ -146,6 +172,8 @@ lowest. A probability of 0.95 that falls to 0.4 without one of the loci needs
 more data. This takes as many times longer as there are loci.
 }
 
+The error says nothing about the data: a probability of 0.60 with an error of 0.01 means that
+the data leave the question open, and that a longer calculation would not change this.
 \code{\link[=loci_needed]{loci_needed()}} estimates how many loci would give a clear answer.
 }
 
@@ -165,9 +193,19 @@ and of sharing at least one lineage (\code{shares_lineage}), for example because
 parent in common. For polyploids that cannot be parents (with the same or a higher ploidy)
 only the latter is given: gene trees cannot tell which of the two is older.
 
-The column \code{cross} of \code{scenarios} says how the ploidy could have come about, e.g.
-\code{"4x crossed with 2x, and doubling or unreduced gametes"} for a hexaploid. It is a
-consequence of the ploidies, not a result of the analysis. If only one of
+For a parent with many genomes, \code{parent} is a strict measure: if one of the eight lineages of a 16x is
+found in a slightly different place, it is not a parent as a whole. The column \code{part}
+is the mean share of its lineages that are the closest relatives of a lineage of the other
+polyploid. A high \code{part} with a low \code{parent} means: a large part of its genomes is there,
+but the position of some of them is open. If several related polyploids are possible, the
+table \code{links} names them together, for example "P12 + P16".
+
+The scenarios come from the ploidy levels by themselves: the table \code{crosses} gives for every
+polyploid the probabilities of the crosses that its ploidy allows, for example a hexaploid from a
+tetraploid and a diploid or from three diploids, and \code{\link[=possible_crosses]{possible_crosses()}} lists all of them before
+the analysis. The column \code{cross} of \code{scenarios} says the same for every combination of
+parents. The ploidies of the parents are a result of the analysis; the way (unreduced
+gametes or doubling) only follows from the ploidies. If only one of
 two subgenomes of a parent is found, because the other one was lost or not
 sequenced, or if the parent is a close relative of the polyploid in the data set,
 the same signal appears. Read "parent" as "this polyploid or a relative with the
@@ -193,7 +231,15 @@ probability that it is a parent of \code{all} or of \code{any} of them.
 
 If the accessions have a common origin, repeat the analysis with \code{pool_accessions = TRUE}: they become one polyploid with more alleles, which gives a clearer answer.
 If not, keep them apart: the name stands for several origins, or for
-several species. A polyploid species with several accessions counts as a parent of another
+several species. Accessions with different ploidies are never pooled, they become \code{"<species> 4x"},
+\code{"<species> 6x"} and so on.
+
+With many accessions of many species, the calculation has to be divided. First, all species are
+pooled (this is the default if there are many). Then every species in question is analysed with
+separate accessions, while the others stay pooled, for example for species X:
+\code{pool_accessions = setdiff(unique(alleles$species), "X")}.
+
+A polyploid species with several accessions counts as a parent of another
 polyploid if one of the accessions does.
 
 Alleles of a diploid species always belong together, because more alleles per species show better how old
@@ -226,32 +272,46 @@ parents and the shares. \code{hybrid_prior} is the probability of two lineages b
 seen. By chance both can have the same closest species, so the column \code{prior} is lower. At least
 three diploid species are needed besides the outgroup. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 between species long ago. If a hybrid diploid was itself the parent of a polyploid,
-the polyploid can show the lineages of both parents of the diploid.
+the polyploid can show the lineages of both parents of the diploid. The table
+\code{hybrid_parents} has the direct parents of every possible hybrid. Both charts of
+\code{\link[=plot.parent_probabilities]{plot.parent_probabilities()}} show the hybrids: two coloured lines connect them with their parents.
 }
 
-\section{Time}{
+\section{Time and large data sets}{
 
 One cycle changes the lineages of every polyploid and the rest of the tree. Its
-time grows with the number of alleles and species. The example takes a
-few seconds; the five loci and 13 species of the \emph{Leucanthemopsis} data about one
-second per cycle and chain. Chains run in parallel with \code{cores}. Before
-them, a calculation without data finds the balance of the prior. It takes a few seconds, or some
-minutes with 20 polyploids or accessions, whatever the number of \code{cycles} and \code{cores}. Start
-with 200 cycles to see how long it takes. For very high ploidies (above
-12x) use \code{\link[=infer_parents]{infer_parents()}}.
+time grows with the number of alleles and species: with four polyploids up to 6x and five loci
+about three seconds, with 12 polyploids up to 22x, 20 diploids, ten loci and three
+accessions per polyploid almost a minute. In the latter case, the
+first trees and the search (see below) need one to two hours before, so plan a night for such data.
 
-Species with many alleles per locus need most of the time and memory (up to about 1 GB for each
-of the \code{cores}). Trees that need too large a calculation are not examined. If this happens
-often for a species, a note says so, and its origins with more parents can seem less probable
-than they are.
+Nothing is excluded to save time: every place in the tree is possible for every parental
+lineage, whatever the size of the data. The first tree is built step by step, from the
+diploids to the highest ploidy, and every chain builds its own one. From there, all changes
+are possible again. Only the accuracy of the likelihood depends on the size: with more than 24
+polyploid genomes in total, improbable ways to divide the alleles are left out earlier. In
+the large data set above, this changed the differences between the log-likelihoods of probable
+trees by about 1.6.
+
+If the polyploids have more than 24 genomes in total, the chains first search for good
+trees with a quicker calculation. A chain that stays behind continues from the best one, and the search ends
+when no chain finds anything better. This part does not count for the probabilities. If it was necessary,
+a note says so: then the chains agree more easily, and only a second run with another
+\code{seed} shows whether the same trees are found again. With \code{leave_out}, the runs without a
+locus start from the trees of the full run, and not from the beginning.
+
+For long calculations, give a \code{file} and use as many \code{cores} as \code{chains}. The state of the
+calculation is saved there after every round, also during the search. If it is interrupted, the same call continues
+from the last round.
 }
 
 \examples{
 ex <- read_matlab_input(
   system.file("extdata", "example.txt", package = "PolyploidNet"),
   polyploids = c(T = 4L))
-# (short chains, to save time; use at least the default for real data)
-r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2)
+# (short chains, to save time; use the default `precision` for real data)
+r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2,
+  precision = NULL)
 r
 r$scenarios
 plot(r)

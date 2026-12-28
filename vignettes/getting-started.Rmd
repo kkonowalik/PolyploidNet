@@ -114,7 +114,7 @@ occurs. Probable trees are visited more often, so the counts are probabilities:
 
 ```{r probabilities}
 p <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 200,
-                          chains = 2, seed = 1)
+                          chains = 2, precision = NULL, seed = 1)
 p
 ```
 
@@ -125,7 +125,7 @@ plot(p)
 The diploids are at the top, with their tree, and every ploidy has a floor below. A line
 leads from each probable parent to the polyploid. Its width, and the number, are the
 probability. `plot(p, "parents")` shows all candidates as bars, and `plot(p, "network")`
-the species tree in which the genomes of each polyploid are joined.
+the species tree with one column for each ploidy, and lines from the parents to each polyploid.
 
 * **Probability** says which answer is the more likely one, given the gene trees.
   `p$parents` has every candidate. If two related species share the
@@ -133,8 +133,11 @@ the species tree in which the genomes of each polyploid are joined.
   them.
 * **`scenarios`** are whole combinations of parents. All rows up to a `cumulative`
   probability of 0.95 should be taken seriously.
-* **`error`** says whether the calculation ran long enough. If it is
-  above 0.05, use more `cycles`.
+* **`crosses`** says which kinds of crosses are probable. They follow from the ploidies by
+  themselves; `possible_crosses(tab)` lists them before the analysis.
+* **`error`** says how much the probability would change if you repeated the calculation. The
+  chains here are short, to save time. Without `precision = NULL` they run until the error is
+  not above 0.02, or as much as you ask for with `precision`.
 * **Does one gene decide everything?** With `leave_out = TRUE` the analysis is
   repeated without each of the loci. The columns `lowest` and `highest` then show
   how far the probability moves.
@@ -149,8 +152,22 @@ yours with 5, 10, 20 and 40 loci:
 loci_needed(p)
 ```
 
-If a diploid species could be a hybrid itself, add `hybrids = TRUE`. It then can have
-two parental lineages, too.
+If diploid species could be hybrids themselves, add `hybrids = TRUE`, or the names of these
+species. They then can have two parental lineages, too. `p$hybrids` gives the probabilities, and
+the charts connect every probable hybrid with its parents by lines in a colour of its own.
+
+### Large data sets
+
+With many species, high ploidies or many alleles, the calculation can take hours. Save it in a
+file, and use as many `cores` as `chains`:
+
+```{r large, eval = FALSE}
+p <- parent_probabilities(trees, tab, outgroup = "O", cores = 4, file = "run1.rds",
+                          progress = TRUE)
+```
+
+It tells how long the rest will probably take. If it is interrupted, the same call continues where it
+stopped. To see the result so far, add `precision = NULL, cycles = 20`.
 
 ### A quick check
 
@@ -190,7 +207,7 @@ tab_t <- do.call(rbind, lapply(names(trees_t), function(l) {
 
 ```{r accessions, fig.width = 7, fig.height = 5}
 pt <- parent_probabilities(trees_t, tab_t, outgroup = "O", cycles = 100,
-                           chains = 2, seed = 1)
+                           chains = 2, precision = NULL, seed = 1)
 pt$taxa
 pt$accessions
 plot(pt, by = "accession")
@@ -365,14 +382,16 @@ from `T` alone.
 
 ```{r parents-probabilities}
 px <- parent_probabilities(trees, tab, outgroup = "O", cycles = 100,
-                           chains = 2, seed = 1)
+                           chains = 2, precision = NULL, seed = 1)
 px$polyploid_parents
 px$scenarios[px$scenarios$polyploid == "X",
              c("parents", "sets", "probability", "cross")]
 ```
 
 `parent` is the probability that `T`, with all its subgenomes, is a parent of `X`;
-`shares_lineage` that they have at least one parental lineage in common. For the other
+`part` is the mean share of its lineages that are found next to one of `X`, which is
+more informative for parents with many genomes; and
+`shares_lineage` is the probability that they have at least one parental lineage in common. For the other
 direction only the latter is given, because a hexaploid cannot be the parent of a
 tetraploid without losing genomes. (With uneven ploidies it can be the other way
 round: a triploid can come from a tetraploid and a diploid.)
@@ -537,8 +556,8 @@ are not enough to decide. How probable are the possible answers? This needs some
 hours, because these trees have many alleles:
 
 ```{r leuc-prob, eval = FALSE}
-p <- parent_probabilities(trees, tab, outgroup = "IA2170", cycles = 500,
-                          leave_out = TRUE, cores = 4)
+p <- parent_probabilities(trees, tab, outgroup = "IA2170", leave_out = TRUE,
+                          cores = 4, file = "leucanthemopsis.rds")
 plot(p)
 ```
 

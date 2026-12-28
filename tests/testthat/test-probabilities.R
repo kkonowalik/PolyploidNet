@@ -31,6 +31,9 @@ probability_data <- function(newick, polyploids, loci, alleles = 1L, more = 2L) 
   list(trees = g, alleles = tab)
 }
 
+# chains of a fixed length
+fixed_probabilities <- function(...) parent_probabilities(..., precision = NULL)
+
 test_that("without data, the sampler visits all trees equally often", {
   set.seed(1)
   n <- 30000
@@ -112,10 +115,40 @@ test_that("the sampler agrees with weighted samples from the prior", {
   w <- weighted_prior(unname(loci), sp, mcmc_start(5L), 6000, value)
   expect_gt(w$size, 100)
   # (one allele at a time: the others keep their lineage, which must not matter)
-  for (block in c(5, 1)) {
-    m <- .Call(C_coal_mcmc, unname(loci), sp, mcmc_start(5L), mcmc_control(5000, 0, block = block))
-    expect_lt(max(abs(colMeans(value(m, 5000)) - w$estimate)), 0.12)
+  # (with helpers: their quick calculation is very inaccurate here, which must not matter either.
+  # The first chain changes its tree by itself, or only by exchanging it with theirs.)
+  for (extra in list(list(5), list(1), list(5, 0, 1, 1, 0, 0.8, 10, 0))) {
+    m <- .Call(C_coal_mcmc, unname(loci), sp, mcmc_start(5L), c(mcmc_control(4000, 0, block = extra[[1L]]), unlist(extra[-1L])))
+    expect_lt(max(abs(colMeans(value(m, 4000)) - w$estimate)), 0.12)
   }
+})
+
+test_that("changes of several polyploids at once keep the prior and the result", {
+  # without data: numbers of parents, places, lengths
+  sp <- mcmc_species(c(0, 0, 0, 1, 1, 1), c(1, 1, 1, 2, 3, 4), c(2, 2, 2, 4, 6, 8))
+  value <- function(x, n) {
+    k <- table(factor(x$species, 3:5), x$sample)
+    c(rowSums(k) / n, near = vapply(3:5, function(s) length(unique(x$sample[x$species == s & x$any == "1"])) / n, 0),
+      single = as.vector(tapply(x$amount, x$species, function(v) mean(v == 1))), together = mean(tapply(x$any, x$sample, anyDuplicated) > 0))
+  }
+  n <- 30000
+  set.seed(1)
+  a <- .Call(C_coal_mcmc, list(), sp, mcmc_start(6L), c(mcmc_control(n, 1), 0, 1, 0, 1, 0.5, 50, 6))
+  b <- .Call(C_coal_mcmc, list(), sp, mcmc_start(6L), mcmc_control(n, 1))
+  expect_true(all(a$accepted[match(c("copy", "merge", "move"), a$move)] > 1000))
+  expect_lt(max(abs(value(a, n)[-(1:3)] - value(b, n)[-(1:3)])), 0.02)
+  expect_equal(unname(value(a, n)[1:3]), c(1.5, 2, 2.5), tolerance = 0.02)
+  # with data: P comes from Q
+  set.seed(6)
+  x <- probability_data("((((A:.6,(Q_1:.3,P_1:.2):.3):.3,B:.9):.4,((C:.4,(Q_2:.2,P_2:.2):.2):.5,D:.9):.4):.6,O:2);", c(Q = 4, P = 6), 2, alleles = 2, more = 2)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
+  p <- lapply(c(0, 8), function(k) {
+    set.seed(2)
+    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k))))
+    c(allo = vapply(which(d$kind == 1L), function(j) mean(different_parents(s, j) > 1L), 0), loglik = mean(s$loglik) / 10)
+  })
+  expect_lt(max(abs(p[[1L]] - p[[2L]])), 0.12)
 })
 
 test_that("every allele has a lineage that is in the tree", {
@@ -134,13 +167,16 @@ test_that("every allele has a lineage that is in the tree", {
 
 test_that("the published example has the parents A and B", {
   ex <- example_data()
-  r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 80, chains = 3)
+  r <- fixed_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 80, chains = 3)
   expect_s3_class(r, "parent_probabilities")
   expect_gt(r$origin$allo, 0.9)
   expect_equal(r$origin$auto + r$origin$allo, 1)
   expect_equal(r$scenarios$parents[1L], "A x B")
-  expect_equal(r$scenarios$cross[1L], "2x crossed with 2x, and doubling or unreduced gametes")
+  expect_equal(r$scenarios$cross[1L], "2x x 2x, and doubling")
   expect_equal(sum(r$scenarios$probability), 1)
+  expect_equal(r$crosses$cross[1L], "2x x 2x, and doubling")
+  expect_equal(sum(r$crosses$probability), 1)
+  expect_equal(sum(r$crosses$prior), 1)
   expect_true(all(diff(r$scenarios$probability) <= 0))
   expect_setequal(r$where$group, c("A", "B"))
   expect_equal(nrow(r$alleles), 40L)
@@ -148,12 +184,13 @@ test_that("the published example has the parents A and B", {
   # the same result with the same seed, also on two cores; R's generator is left alone
   set.seed(9)
   before <- .Random.seed
-  again <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 80, chains = 3, cores = if (.Platform$OS.type == "windows") 1L else 2L)
+  again <- fixed_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 80, chains = 3, cores = if (.Platform$OS.type == "windows") 1L else 2L)
   expect_identical(.Random.seed, before)
   expect_identical(again$scenarios, r$scenarios)
   out <- paste(capture.output(print(r)), collapse = "\n")
   expect_match(out, "T (4x): allopolyploid", fixed = TRUE)
   expect_match(out, "A x B", fixed = TRUE)
+  expect_match(out, "how it could have come about:\n    >?[0-9.]+ +2x x 2x, and doubling")
   f <- tempfile(fileext = ".pdf")
   grDevices::pdf(f)
   expect_invisible(plot(r))
@@ -169,13 +206,24 @@ test_that("the published example has the parents A and B", {
 test_that("a tetraploid is found as a parent of a hexaploid", {
   set.seed(11)
   x <- probability_data("(((A:2,(Q_1:.3,P_1:.3):1.7):1,((B:2,(Q_2:.3,P_2:.3):1.7):.5,(C:.5,P_3:.5):2):.5):2,O:5);", c(Q = 4L, P = 6L), 12)
-  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 100, chains = 2)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 100, chains = 2)
   p <- r$polyploid_parents
   expect_gt(p$parent[p$polyploid == "P" & p$other == "Q"], 0.8)
   expect_true(is.na(p$parent[p$polyploid == "Q" & p$other == "P"]))
   s <- r$scenarios[r$scenarios$polyploid == "P", ]
   expect_equal(s$parents[1L], "C x Q")
-  expect_equal(s$cross[1L], "4x crossed with 2x, and doubling or unreduced gametes")
+  expect_equal(s$cross[1L], "4x x 2x, and doubling")
+  # the network: Q is next to the tree, and P comes from Q and C
+  l <- layout_network(r)
+  expect_equal(l$ploidies, c(4L, 6L))
+  expect_equal(l$nodes$text, c("Q (4x)", "P (6x)")[order(match(c("Q", "P"), l$nodes$name))])
+  k <- l$links[l$links$to == "P", ]
+  expect_equal(vapply(k$source, function(i) if (anyNA(i)) "" else paste(l$nodes$name[i], collapse = "+"), ""), c("", "Q"))
+  expect_equal(k$parent, c("C", "Q"))
+  expect_equal(k$sets, c(2, 4))
+  expect_equal(k$floor0, c(0L, 1L))
+  expect_false(any(grepl("^P_", l$tips$label) & l$tips$label != k$tip[1L]))
+  expect_setequal(l$tips$label[is.na(l$tips$unit)], c("A", "B", "C", "O"))
 })
 
 test_that("related polyploids exchange their lineages together", {
@@ -196,7 +244,7 @@ test_that("related polyploids exchange their lineages together", {
     s <- substr(tips, 1L, 1L)
     data.frame(locus = l, allele = tips, species = s, accession = s, ploidy = c(A = 2L, B = 2L, O = 2L, Q = 4L, P = 8L)[s])
   }))
-  r <- parent_probabilities(g, tab, outgroup = "O", cycles = 20, chains = 1)
+  r <- fixed_probabilities(g, tab, outgroup = "O", cycles = 20, chains = 1)
   d <- r$model$data
   set.seed(1)
   x <- joint_call(d, joint_control(d, 400))
@@ -217,7 +265,7 @@ test_that("related polyploids exchange their lineages together", {
 test_that("a parent that was not sampled is noticed", {
   set.seed(12)
   x <- probability_data("((((A:1,B:1):1.5,P_2:2.5):1.5,(C:.4,P_1:.4):3.6):1,O:5);", c(P = 4L), 12)
-  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 100, chains = 2)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 100, chains = 2)
   expect_gt(r$origin$unsampled, 0.8)
   expect_equal(r$scenarios$parents[1L], "(A + B) x C")
   expect_false(r$parents$sampled[r$parents$closest_diploids == "A + B"])
@@ -239,7 +287,7 @@ test_that("a diploid hybrid is found, and others are not taken for one", {
   tab$ploidy <- 2L
   # (a data set without polyploids has nothing to ask for: X is called a tetraploid)
   tab$ploidy[tab$species == "X"] <- 4L
-  r <- parent_probabilities(g, tab, outgroup = "O", cycles = 100, chains = 2, hybrids = TRUE)
+  r <- fixed_probabilities(g, tab, outgroup = "O", cycles = 100, chains = 2, hybrids = TRUE)
   h <- r$hybrids
   expect_gt(h$hybrid[h$species == "H"], 0.9)
   expect_true(all(h$hybrid[h$species != "H"] < 0.5))
@@ -248,18 +296,235 @@ test_that("a diploid hybrid is found, and others are not taken for one", {
 })
 
 test_that("the way from the ploidies of the parents to the polyploid", {
-  d <- list(names = c("A", "B", "Q", "R", "S"), ploidy = c(2L, 2L, 4L, 4L, 6L), taxa = c("A", "B", "Q", "R", "S"), taxon = 1:5)
-  f <- function(parts, ploidy) cross_text(parts, ploidy, d)
-  expect_equal(f(c("Q", "R"), 4L), "4x crossed with 4x")
-  expect_equal(f(c("Q", "R"), 8L), "4x crossed with 4x, and doubling or unreduced gametes")
-  expect_equal(f(c("S", "A"), 8L), "6x crossed with 2x, and doubling or unreduced gametes")
-  expect_equal(f(c("S", "A"), 4L), "6x crossed with 2x")
-  expect_equal(f(c("Q", "A"), 3L), "4x crossed with 2x")
-  expect_equal(f(c("S", "Q"), 5L), "6x crossed with 4x")
-  expect_equal(f(c("S", "Q"), 8L), "6x crossed with 4x, one unreduced gamete")
-  expect_equal(f("A", 4L), "2x doubled")
-  expect_equal(f("Q", 6L), "4x, one unreduced gamete")
-  expect_equal(f(c("A", "B", "Q"), 8L), "3 parents: at least one more polyploid in between")
+  f <- cross_text
+  expect_equal(f(c(4, 4), c(4, 4), 8), "4x x 4x, and doubling")
+  expect_equal(f(c(2, 6), c(2, 6), 8), "6x x 2x, and doubling")
+  expect_equal(f(c(4, 2), c(2, 1), 3), "4x x 2x")
+  expect_equal(f(c(4, 6), c(2, 3), 5), "6x x 4x")
+  expect_equal(f(c(6, 4), c(6, 2), 8), "6x x 4x, one unreduced gamete")
+  expect_equal(f(c(3, 2), c(3, 1), 4), "3x x 2x, one unreduced gamete")
+  expect_equal(f(c(3, 3), c(3, 3), 6), "3x x 3x, and doubling")
+  expect_equal(f(2, 4, 4), "2x doubled")
+  expect_equal(f(4, 6, 6), "4x x 4x, one unreduced gamete")
+  expect_equal(f(4, 3, 3), "4x x 2x")
+  expect_equal(f(2, 6, 6), "several steps from 2x")
+  # the ploidies fit, but not the numbers of chromosome sets
+  expect_equal(f(c(6, 4), c(4, 4), 8), "several steps from 6x and 4x")
+  expect_equal(f(c(2, 4), c(4, 2), 6), "several steps from 4x and 2x")
+  expect_equal(f(c(2, 2, 4), c(2, 2, 4), 8), "several steps: 3 parents")
+})
+
+test_that("all crosses are generated from the ploidy levels", {
+  x <- possible_crosses(c(4, 6, 8), of = 8)
+  has <- function(x, a, b, sa, sb) any(x$parent_1 == a & x$parent_2 == b & x$sets_1 == sa & x$sets_2 == sb)
+  expect_true(has(x, 4, 4, 4, 4) && has(x, 6, 2, 6, 2) && has(x, 6, 4, 6, 2))
+  expect_true(all(x$sets_1 + x$sets_2 == 8))
+  expect_false(anyDuplicated(x) > 0)
+  # the same by trying all gametes: reduced (even ploidies only) or not, and doubling after two reduced gametes
+  for (levels in list(2:8, c(2, 4, 6, 8, 10, 12, 16, 22))) for (target in setdiff(levels, 2)) {
+    gametes <- function(p) c(if (p %% 2 == 0) p / 2, p)
+    all <- NULL
+    for (a in levels) for (b in levels[levels <= a]) if (!(a == target && b == target)) for (ga in gametes(a)) for (gb in gametes(b)) if (ga + gb == target && (a != b || ga >= gb)) all <- c(all, paste(a, b, ga, gb))
+    x <- possible_crosses(levels, of = target)
+    key <- ifelse(x$parent_1 >= x$parent_2, paste(x$parent_1, x$parent_2, x$sets_1, x$sets_2), paste(x$parent_2, x$parent_1, x$sets_2, x$sets_1))
+    expect_setequal(key, all)
+    expect_true(all(x$sets_1 + x$sets_2 == target))
+  }
+  expect_true(nrow(possible_crosses(c(2, 4, 6, 8, 10, 12, 22), of = 22)) >= 1)
+  expect_equal(nrow(possible_crosses(c(2, 4), of = 7)), 0L)
+  expect_equal(possible_crosses(data.frame(ploidy = c(2, 4))), possible_crosses(4))
+  expect_error(possible_crosses(c(2, NA)), "whole numbers")
+  expect_error(possible_crosses(data.frame(a = 1)), "no column")
+  # every cross in one step that is considered has the same description in the results
+  x <- possible_crosses(2:8)
+  x <- x[x$considered, ]
+  text <- mapply(function(a, b, sa, sb, p) cross_text(c(a, b), c(sa, sb), p), x$parent_1, x$parent_2, x$sets_1, x$sets_2, x$ploidy)
+  expect_false(any(grepl("several", text)))
+})
+
+test_that("chains continue until the result is precise enough, also after an interruption", {
+  ex <- example_data()
+  f <- tempfile(fileext = ".rds")
+  on.exit(unlink(c(f, paste0(f, ".part"))))
+  run <- function(..., precision = 0.04) parent_probabilities(ex$trees, ex$alleles, outgroup = "O", precision = precision, cycles = 20, chains = 2, max_cycles = 60, ...)
+  said <- character()
+  a <- withCallingHandlers(run(file = f, progress = TRUE), message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+  expect_match(said[1L], "20 cycles.*standard error up to .*; aim: 0.040")
+  expect_gt(a$settings$cycles, 20)
+  expect_lte(a$settings$cycles, 60)
+  expect_true(a$settings$cycles == 60 || max(a$origin$error, a$links$error[a$links$probability >= 0.05]) <= 0.04)
+  expect_length(unlist(a$loglik), 2 * (a$settings$cycles - floor(a$settings$cycles / 4)))
+  # the saved state is the end; from an earlier state, the result is the same
+  same <- function(x, y) { x$call <- y$call <- NULL; expect_equal(x, y) }
+  same(run(file = f), a)
+  first <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", precision = 1, cycles = 20, chains = 2, max_cycles = 60, file = f2 <- tempfile())
+  expect_equal(first$settings$cycles, 20)
+  same(run(file = f2), a)
+  unlink(f2)
+  same(run(), a)
+  expect_error(run(file = f, hybrids = TRUE), "belongs to another analysis")
+  expect_error(run(precision = 0), "positive number")
+  expect_error(run(file = file.path(tempfile(), "x")), "no folder")
+  expect_error(parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 50, max_cycles = 20), "max_cycles")
+})
+
+test_that("long runs are saved in parts, and can be looked at before the end", {
+  ex <- example_data()
+  pre <- coal_prepare(ex$trees, ex$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
+  f <- tempfile(fileext = ".rds")
+  on.exit(unlink(f))
+  said <- character()
+  run <- function(cycles, file = NULL, precision = NULL) {
+    set.seed(5)
+    said <<- character()
+    joint_run(d, joint_control(d, cycles, more = 0), 2, 1, precision = precision, most = 60, file = file, say = function(x) said <<- c(said, x), part = 20)
+  }
+  a <- run(50)
+  expect_match(said[1L], "^20 of 50 cycles$")
+  expect_match(said[2L], "20 of 50 cycles after .* more")
+  expect_length(said, 3L)
+  expect_equal(a$cycles, 50)
+  expect_equal(lengths(lapply(a$chains, `[[`, "loglik")), c(50L, 50L))
+  # the result after 20 cycles, and then the rest
+  expect_equal(run(20, f)$cycles, 20)
+  expect_equal(run(20, f)$cycles, 20)
+  b <- run(50, f)
+  time <- c("time", "seconds", "id")
+  expect_equal(lapply(b$chains, function(x) x[setdiff(names(x), time)]), lapply(a$chains, function(x) x[setdiff(names(x), time)]))
+  # a shorter length later: nothing is lost
+  expect_equal(run(20, f)$cycles, 50)
+  expect_equal(run(20, f, precision = 1e-6)$cycles, 60)
+})
+
+test_that("the first tree is built step by step, and the result does not depend on it", {
+  set.seed(21)
+  x <- probability_data("((((A:.8,(Q_1:.4,(P_1:.2,R_1:.2):.2):.4):.6,B:1.4):.4,((C:.8,(Q_2:.4,R_2:.4):.4):.6,(D:.6,(P_2:.3,R_3:.3):.3):.8):.4):1.2,O:3);",
+                        c(Q = 4L, P = 6L, R = 8L), 8, alleles = 1, more = 3)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
+  d$belief <- joint_belief(d, joint_control(d, 10), .5, .5, 4000)
+  first <- function(grow, seed) { set.seed(seed); mean(joint_call(d, joint_control(d, 4, more = 0, warm = 0, grow = grow, attempts = 3))$loglik) }
+  with <- vapply(1:3, function(i) first(1000, i), 0)
+  expect_gt(min(with), first(0, 1) + 5)
+  expect_lt(diff(range(with)), 15)
+  expect_identical(first(1000, 2), with[2L])
+  # few alleles of diploids: not possible, but no error
+  a <- x$alleles
+  tab <- a[a$ploidy > 2 | a$species %in% c("A", "O") & grepl("a1$", a$allele) | a$species == "B" & a$locus != a$locus[1L], ]
+  tr <- structure(lapply(names(x$trees), function(l) ape::keep.tip(x$trees[[l]], tab$allele[tab$locus == l])), names = names(x$trees), class = "multiPhylo")
+  r <- fixed_probabilities(tr, tab, outgroup = "O", cycles = 20, chains = 1)
+  expect_equal(nrow(r$origin), 3L)
+})
+
+test_that("alleles can change their sources one by one, with the same result", {
+  # more alleles at a locus than are divided at once (`block`)
+  set.seed(2)
+  x <- probability_data("((((A:.6,(T_1:.3,X_1:.2):.3):.3,B:.9):.4,((C:.4,X_2:.4):.5,D:.9):.4):.6,O:2);", c(T = 4, X = 6), 2, alleles = 2, more = 2)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
+  p <- lapply(c(1, 5), function(block) {
+    set.seed(3)
+    r <- joint_call(d, joint_control(d, 1000, more = 0, joint = 5, block = block))
+    s <- joint_samples(list(r))
+    if (block == 1) expect_gt(r$accepted[r$move == "alleles"], 100)
+    if (block == 1) expect_true(all(c("copy", "merge", "move", "guided prune") %in% r$move[r$accepted > 0]))
+    c(allo = vapply(which(d$kind == 1L), function(j) mean(different_parents(s, j) > 1L), 0), loglik = mean(s$loglik) / 10)
+  })
+  expect_lt(max(abs(p[[1L]] - p[[2L]])), 0.12)
+})
+
+test_that("the number of parents can change with many alleles, too", {
+  # A chain that sums over a few alleles only cannot move all alleles of a lineage at once.
+  # So two sources change together, with all their alleles (couples() in coal_mcmc.cpp).
+  control <- function(cycles, prior, block, focal, pairs, outgroup = 0) {
+    k <- replace(mcmc_control(cycles, prior, block = block, eps = 1e-3), c(1, 9), c(outgroup, focal))
+    c(k, 0, 1, 0, 1, 0.01, 1e4, 0, 0, 0, 0, 1, 1, 1, pairs)
+  }
+  numbers <- function(x, n, genomes) tabulate(tabulate(x$sample, n), genomes) / n
+  set.seed(1)
+  n <- 20000
+  # without data: every number of lineages has the same probability, and so has every division of the genomes
+  x <- .Call(C_coal_mcmc, list(), mcmc_species(c(0, 0, 0, 0, 1), c(1, 1, 1, 1, 4), c(2, 2, 2, 2, 8)), mcmc_start(5L), control(n, 1, 1, 1, 6))
+  expect_gt(x$accepted[x$move == "one source to two"], 1000)
+  expect_equal(numbers(x, n, 4L), rep(0.25, 4), tolerance = 0.08)
+  two <- tabulate(x$sample, n)[x$sample] == 2L
+  expect_equal(as.vector(table(x$amount[two])) / sum(two), rep(1, 3) / 3, tolerance = 0.08)
+  len <- as.numeric(sub(":", "", unlist(regmatches(x$tree, gregexpr(":[0-9.e+-]+", x$tree)))))
+  expect_equal(mean(len), 1, tolerance = 0.03)
+  # with data: the same result as with all alleles at once
+  set.seed(104)
+  r <- probability_data("(OUT:6,((A:0.7,(P_1:0.3,P_2:0.3):0.4):1,(B:0.9,(C:0.5,P_3:0.5):0.4):0.8):1);", c(P = 8L), 3, alleles = 2)
+  r$alleles$accession[r$alleles$species == "P"] <- paste0("P", sub(".*_", "", r$alleles$allele[r$alleles$species == "P"]))
+  d <- joint_data(coal_prepare(r$trees, r$alleles, "OUT", run_options(list(cores = 1L, pool_accessions = TRUE)), "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
+  species <- unname(d[c("kind", "genomes", "ploidy", "per")])
+  n <- 1200
+  run <- function(block, pairs) { set.seed(3); numbers(.Call(C_coal_mcmc, d$loci, species, unname(d$start), control(n, 0, block, 8, pairs, d$outgroup - 1)), n, 4L) }
+  all <- run(6, 0)
+  expect_lt(max(abs(run(2, 4) - all)), 0.12)
+})
+
+test_that("alleles of related polyploids are dealt out again without changing the result", {
+  # deal() in coal_mcmc.cpp: a step that finds the right division faster must not change the probabilities
+  set.seed(7)
+  r <- probability_data("(O:4,((A:0.8,(Q_1:0.2,P_1:0.2):0.6):0.6,(B:0.8,(Q_2:0.2,P_2:0.2):0.6):0.6):1);", c(Q = 4L, P = 6L), 2, more = 1L)
+  d <- joint_data(coal_prepare(r$trees, r$alleles, "O", run_options(list(cores = 1L)), "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
+  run <- function(deals, block) {
+    set.seed(5)
+    joint_call(d, joint_control(d, 700, more = 0, grow = 0, deals = deals, block = block))
+  }
+  parents <- function(x) {
+    s <- joint_samples(list(x))
+    vapply(which(d$kind == 1L), function(j) mean(different_parents(s, j) > 1), 0)
+  }
+  without <- run(0, 5)
+  with <- run(6, 5)
+  expect_equal(without$proposed[without$move == "deal"], 0)
+  expect_gt(with$accepted[with$move == "deal"], 200)
+  expect_lt(max(abs(parents(with) - parents(without))), 0.12)
+  expect_lt(max(abs(parents(run(6, 1)) - parents(without))), 0.12)          # (one allele at a time)
+})
+
+test_that("in the search for the first trees, a chain that stays behind continues from the best one", {
+  # chain 1 is stuck at -100, chain 2 rises to 0
+  quick <- function(i, round, from) {
+    level <- if (is.null(from)) c(-100, -40)[i] else from$level
+    if (level > -100) level <- min(0, level + 20)
+    list(level = level, loglik = rep(level, 8) + c(-0.5, 0.5))
+  }
+  said <- character()
+  states <- list()
+  run <- function(...) joint_search(quick, 2, 1L, 25, function(...) said <<- c(said, ...), save = function(s) states[[s$round]] <<- s, ...)
+  x <- run()
+  expect_true(x$done)
+  expect_equal(x$level[, 1L], c(-100, -20))
+  expect_equal(x$moved, 1L)                                         # once, and then it is as good as the other one
+  expect_equal(vapply(x$chains, `[[`, 0, "level"), c(0, 0))
+  expect_length(said, x$round)
+  # after an interruption, the search goes on from the saved state and ends in the same way
+  expect_equal(run(state = states[[2L]]), x)
+  expect_equal(run(state = x), x)
+  # a chain that is behind, but catches up quickly, is left alone; a slow one is not
+  climb <- function(step) function(i, round, from) list(loglik = rep(if (i == 1L) 0 else min(0, -100 + step * (round - 1)), 4))
+  expect_equal(joint_search(climb(30), 2, 1L, 25, function(...) NULL)$moved, 0L)
+  expect_gt(joint_search(climb(15), 2, 1L, 25, function(...) NULL)$moved, 0L)
+  # it always ends
+  expect_equal(joint_search(function(i, round, from) list(loglik = rep(100 * round, 4)), 2, 1L, 25, function(...) NULL, rounds = 5L)$round, 5L)
+})
+
+test_that("standard errors come from the autocorrelation, within and between chains", {
+  set.seed(3)
+  chain <- rep(1:4, each = 1000)
+  expect_equal(independent_draws(stats::rnorm(4000), chain), 4000, tolerance = 0.15)
+  # autoregressive: the variance of the mean is (1 + a) / (1 - a) times larger
+  x <- as.vector(replicate(4, stats::arima.sim(list(ar = 0.9), 1000)))
+  expect_equal(independent_draws(x, chain), 4000 / 19, tolerance = 0.35)
+  # chains that do not agree at all: not more draws than chains
+  expect_lt(independent_draws(rep(c(0, 1, 0, 1), each = 1000) + stats::rnorm(4000, 0, 0.1), chain), 10)
+  p <- share_of(which(rep(c(0, 1, 0, 1), each = 1000) == 1), chain)
+  expect_equal(p[1L], 0.5)
+  expect_gt(p[2L], 0.15)
+  expect_equal(share_of(integer(), chain), c(0, 0))
 })
 
 test_that("several outgroups, several trees per locus and leaving out loci", {
@@ -267,7 +532,7 @@ test_that("several outgroups, several trees per locus and leaving out loci", {
   x <- probability_data("((((A:.5,P_1:.5):1,(B:.5,P_2:.5):1):1,C:2.5):2,(O:2,U:2):2.5);", c(P = 4L), 4)
   sets <- tree_sets(stats::setNames(lapply(names(x$trees), function(l) structure(list(x$trees[[l]], x$trees[[l]]), class = "multiPhylo")), names(x$trees)))
   for (s in c("consensus", "average")) {
-    r <- parent_probabilities(sets, x$alleles, outgroup = c("O", "U"), cycles = 30, chains = 2, sets = s, leave_out = s == "average")
+    r <- fixed_probabilities(sets, x$alleles, outgroup = c("O", "U"), cycles = 30, chains = 2, sets = s, leave_out = s == "average")
     expect_false(any(grepl("(root)", r$tree$tip.label, fixed = TRUE)))
     expect_false(any(grepl("(root)", r$parents$closest_diploids, fixed = TRUE)))
   }
@@ -284,7 +549,7 @@ test_that("several outgroups, several trees per locus and leaving out loci", {
 
 test_that("wrong settings are explained", {
   ex <- example_data()
-  f <- function(...) parent_probabilities(ex$trees, ex$alleles, outgroup = "O", ...)
+  f <- function(...) fixed_probabilities(ex$trees, ex$alleles, outgroup = "O", ...)
   expect_error(f(cycles = 5), "at least 20")
   expect_error(f(chains = 0), "at least 1")
   expect_error(f(hybrids = "Z"), "Not a diploid species of the ingroup: Z")
@@ -317,12 +582,12 @@ relation_in_tree <- function(tree, d, r) {
   among <- which(owner %in% c(which(d$kind != 1L), matters))
   mine <- which(owner == child)
   alone <- down || all(vapply(mine, function(v) all(intersect(climb(v, among), among) %in% same), TRUE))
-  whole <- vapply(r$of[[1L]], function(q) {
+  part <- vapply(r$of[[1L]], function(q) {
     q <- which(owner == q)
     have <- lapply(mine, function(v) { x <- climb(v, q); if (all(intersect(x, among) %in% same)) intersect(x, q) })
-    setequal(unlist(have), q)
-  }, TRUE)
-  c(alone && any(whole), min(vapply(r$of[[1L]], function(q) sum(owner == q), 1L)))
+    length(unique(unlist(have))) / length(q)
+  }, 1)
+  c(alone && any(part == 1), min(vapply(r$of[[1L]], function(q) sum(owner == q), 1L)), alone * max(part))
 }
 accession_data <- function(newick, loci) {
   x <- probability_data(newick, c(Ta = 4L, Tb = 4L, Tc = 4L, X = 6L, Y = 3L), loci)
@@ -354,10 +619,12 @@ test_that("relations between polyploids, and the prior for them", {
   expect_equal(sum(r$what == "origin"), 2L)
   con <- joint_control(d, 100)
   s <- joint_samples(list(joint_prior(d, con, 1500)), 0)
-  now <- lapply(seq_len(s$n), function(i) vapply(seq_len(nrow(r)), function(k) relation_in_tree(s$tree[i], d, r[k, ]), numeric(2)))
+  now <- lapply(seq_len(s$n), function(i) vapply(seq_len(nrow(r)), function(k) relation_in_tree(s$tree[i], d, r[k, ]), numeric(3)))
   whole <- do.call(rbind, lapply(now, function(m) m[1L, ]))
   expect_equal(whole, s$whole * 1)
   expect_equal(do.call(rbind, lapply(now, function(m) m[2L, ])), s$size * 1)
+  expect_equal(do.call(rbind, lapply(now, function(m) m[3L, ])), s$part)
+  expect_true(any(s$part > 0 & s$part < 1))
   expect_true(all(colSums(whole) > 0 & colSums(whole) < s$n))
   # the direct parents: a whole parent, or a relative of several exactly if "any" is true
   for (j in which(d$kind == 1L)) {
@@ -387,7 +654,7 @@ test_that("accessions of a species with one and with two origins", {
   f <- function(newick) {
     set.seed(16)
     x <- accession_data(newick, 10)
-    parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+    fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
   }
   r <- f("((((A:.8,((Ta_1:.2,Tb_1:.2):.2,X_1:.4):.4):1.2,B:2):1,((C:.8,((Ta_2:.2,Tb_2:.2):.2,X_2:.4):.4):1.2,(D:.5,X_3:.5):1.5):1):1,O:5);")
   expect_equal(r$taxa$taxon, c("T", "X"))
@@ -438,10 +705,10 @@ test_that("accessions of a species with one and with two origins", {
 test_that("a triploid from a tetraploid and a diploid", {
   set.seed(17)
   x <- probability_data("((((A:.6,(Q_1:.3,P_1:.3):.3):1.4,B:2):1,((C:.6,(Q_2:.3,P_2:.3):.3):1.4,(D:.4,P_3:.4):1.6):1):1,O:5);", c(Q = 4L, P = 3L), 12)
-  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
   s <- r$scenarios[r$scenarios$polyploid == "P", ]
   expect_equal(s$parents[1L], "D x Q")
-  expect_equal(s$cross[1L], "4x crossed with 2x")
+  expect_equal(s$cross[1L], "4x x 2x")
   l <- r$links[r$links$polyploid == "P", ]
   expect_equal(l$sets[match(c("D", "Q"), l$parent)], c(1, 2), tolerance = 0.2)
   # the parent has the higher ploidy: its floor is below, and the line goes up
@@ -456,7 +723,7 @@ test_that("two related tetraploids, and hexaploids that come from their relative
   set.seed(18)
   x <- probability_data("((((A:.8,((Q_1:.2,R_1:.2):.3,P_1:.5):.3):1.2,B:2):1,((C:.8,((Q_2:.2,R_2:.2):.3,P_2:.5):.3):1.2,(D:.4,P_3:.4):1.6):1):1,O:5);",
                         c(Q = 4L, R = 4L, P = 6L), 12)
-  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
   expect_gt(r$origin$from_polyploid[r$origin$polyploid == "P"], 0.8)
   expect_equal(r$origin$from_polyploid[r$origin$polyploid == "Q"], 0)
   l <- r$links[r$links$polyploid == "P", ]
@@ -464,7 +731,7 @@ test_that("two related tetraploids, and hexaploids that come from their relative
   expect_equal(l$type[l$parent == "Q + R"], "polyploids")
   expect_equal(r$groups_of[["Q + R"]], c("Q", "R"))
   s <- r$scenarios[r$scenarios$polyploid == "P", ]
-  expect_match(s$cross[s$parents == "D x (Q + R)"], "4x crossed with 2x")
+  expect_match(s$cross[s$parents == "D x (Q + R)"], "4x x 2x")
   f <- tempfile(fileext = ".pdf")
   grDevices::pdf(f)
   expect_invisible(plot(r))
@@ -521,17 +788,17 @@ test_that("possible hybrids: number of parents in the prior, names in the chart"
   # a diploid with a name like that of a second lineage
   x <- probability_data("((((A:.5,P_1:.5):1.5,D:2):1,((B:.5,P_2:.5):1.5,C:2):1):1,O:4);", c(P = 4L), 8)
   x$alleles$species <- x$alleles$accession <- sub("^A$", "al_1", sub("^B$", "al_2", x$alleles$species))
-  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 60, chains = 2)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 60, chains = 2)
   l <- layout_floors(r, min = 0.3)
   expect_setequal(l$tree$label, c("al_1", "al_2", "C", "D", "O"))
   expect_setequal(l$links$from, c("al_1", "al_2"))
   # errors that explain themselves
   y <- probability_data("((A:1,(B:.5,P_1:.5):.5,P_2:.7):2,O:4);", c(P = 4L), 2)
-  expect_error(parent_probabilities(y$trees, y$alleles, "O", hybrids = TRUE), "at least three diploid species")
+  expect_error(fixed_probabilities(y$trees, y$alleles, "O", hybrids = TRUE), "at least three diploid species")
   y <- probability_data("((A:1,(X:.5,P_1:.5):.5,P_2:.7):2,O:4);", c(P = 4L), 2)
   y$alleles$species[y$alleles$species == "X"] <- "P_2"
   y$alleles$accession[y$alleles$accession == "X"] <- "P_2"
-  expect_error(parent_probabilities(y$trees, y$alleles, "O"), "rename the accession or the species")
+  expect_error(fixed_probabilities(y$trees, y$alleles, "O"), "rename the accession or the species")
 })
 
 test_that("few diploids, names, and the tree that is shown", {
@@ -540,19 +807,19 @@ test_that("few diploids, names, and the tree that is shown", {
   expect_equal(possible_parents(list(kind = c(0L, 0L, 0L, 2L, 1L))), 7L)
   set.seed(19)
   x <- probability_data("(((A:1,P_1:1):1,(B:1,P_2:1):1):2,O:4);", c(P = 8L), 5)
-  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 60, chains = 2)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 60, chains = 2)
   expect_equal(r$n_parents$prior[4L], 0)
   expect_true(all(abs(r$n_parents$prior[1:3] - 1 / 3) < 0.1))
   one <- x$alleles[x$alleles$species != "B", ]
   trees <- structure(lapply(x$trees, function(t) ape::keep.tip(t, intersect(t$tip.label, one$allele))), class = "multiPhylo")
-  expect_error(parent_probabilities(trees, one, outgroup = "O", cycles = 20), "At least two diploid species")
+  expect_error(fixed_probabilities(trees, one, outgroup = "O", cycles = 20), "At least two diploid species")
   y <- probability_data("(((A:1,P_1:1):1,(B:1,P_2:1):1,C:2):2,O:4);", c(P = 4L), 2)
   y$alleles$species[y$alleles$species == "B"] <- y$alleles$accession[y$alleles$accession == "B"] <- "A_1"
-  expect_error(parent_probabilities(y$trees, y$alleles, outgroup = "O", cycles = 20, hybrids = "A"), "rename it")
+  expect_error(fixed_probabilities(y$trees, y$alleles, outgroup = "O", cycles = 20, hybrids = "A"), "rename it")
   # the tree has the most probable parents
   ex <- example_data()
   for (seed in 1:3) {
-    r <- parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2, seed = seed)
+    r <- fixed_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 60, chains = 2, seed = seed)
     t <- ape::drop.tip(r$tree, setdiff(r$tree$tip.label, c("A", "B", "T_1", "T_2")))
     expect_true(ape::is.monophyletic(t, c("A", "T_1")) != ape::is.monophyletic(t, c("A", "T_2")))
     expect_true(ape::is.monophyletic(t, c("B", "T_1")) != ape::is.monophyletic(t, c("B", "T_2")))
@@ -575,25 +842,44 @@ test_that("changes that are too large to calculate are reported for each species
   expect_error(note(fine, f(c(50, 48, 20, 0), c(50, 0, 500, 0))), "too large for .*\\(X\\)")
 })
 
-test_that("the sampler counts the changes that are too large", {
+test_that("no tree is refused for its size, and few states are nearly enough", {
   set.seed(5)
   x <- probability_data("(((A:1,T_1:1):1,(B:1,T_2:1):1):1,O:3);", c(T = 4), 4, alleles = 2, more = 3)
   pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
   d <- joint_data(pre$ctx, NULL, 2L, FALSE, TRUE)
-  run <- function(states) { set.seed(1); matrix(joint_call(d, joint_control(d, 40, max_states = states))$limits, 4L) }
-  a <- run(1e6)
   i <- which(d$kind == 1L)
-  expect_identical(dim(a), c(4L, length(d$names) + 1L))
-  expect_identical(sum(a[c(2, 4), ]), 0)
-  # without the first quarter: 30 cycles with 10 changes of the polyploid (some are impossible anyway)
-  expect_identical(a[1, i], 30)
-  expect_true(a[3, i] > 150 && a[3, i] <= 300)
-  expect_true(all(a[, which(d$kind == 0L)] == 0))
-  b <- run(60)
-  expect_true(b[2, i] > 0 && b[4, i] > 0)
-  expect_true(b[4, i] < b[3, i])
-  expect_gt(b[4, length(d$names) + 1L], 0)
-  expect_gte(joint_control(d, 100)[["max_states"]], 1e6)
+  first <- joint_call(d, joint_control(d, 40))
+  for (states in c(20, 1000)) {
+    set.seed(1)
+    a <- matrix(joint_call(d, joint_control(d, 40, max_states = states))$limits, 4L)
+    expect_identical(dim(a), c(4L, length(d$names) + 1L))
+    expect_identical(sum(a[c(2, 4), ]), 0)
+    # without the first quarter: 30 cycles with 10 changes of the polyploid (some are impossible anyway)
+    expect_identical(a[1, i], 30)
+    expect_true(a[3, i] > 150 && a[3, i] <= 300)
+    expect_true(all(a[, which(d$kind == 0L)] == 0))
+  }
+  # likelihoods of the last trees: nearly exact, few states, very few
+  species <- c(unname(d[c("kind", "genomes", "ploidy", "per")]), list(d$taxon - 1L, engine_relations(d$relations)), list(d$belief))
+  value <- function(eps, states) colSums(.Call(C_coal_values, d$loci, species, unname(d$start), joint_control(d, 1, rough_eps = eps, rough_states = states), first$state)[1:4, ])
+  exact <- value(1e-6, 1e6)
+  expect_lt(max(abs(value(0.1, 2000) - exact)), 0.5)
+  expect_lt(max(abs(value(0.3, 300) - exact)), 1.5)
+  expect_true(all(is.finite(value(0.9, 1)) & value(0.9, 1) <= exact + 1e-6))
+})
+
+test_that("a gene tree can be as unresolved as it wants", {
+  # (a node with 36 branches, 16 of them with more than one allele)
+  star <- ape::read.tree(text = paste0("((", paste0("A_", 1:20, collapse = ","), ",", paste0("(T_", 1:16, ",B_", 1:16, ")", collapse = ","), "),O_1);"))
+  al <- star$tip.label
+  sp <- sub("_.*", "", al)
+  tab <- data.frame(locus = "a", allele = al, species = sp, accession = sp, ploidy = ifelse(sp == "T", 32L, 2L))
+  g <- structure(list(a = star), class = "multiPhylo")
+  d <- joint_data(coal_prepare(g, tab, "O", run_options(list(cores = 1L)), "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
+  local_seed(1)
+  x <- joint_call(d, joint_control(d, 2, grow = 0, more = 0, warm = 0))
+  expect_true(all(is.finite(x$loglik)))
+  expect_null(skipped_note(lost_changes(list(x), d$names)))
 })
 
 test_that("the warm-up does not change the result, and is never part of it", {
@@ -658,7 +944,7 @@ test_that("the note about the agreement of the chains includes the hybrids", {
   set.seed(5)
   x <- probability_data("((((A:.5,B:.5):.3,(C:.6,P_1:.6):.2):1,(D:1,P_2:1):.8):1,O:4);", c(P = 4L), 3)
   for (seed in 1:3) {
-    r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 20, chains = 2, seed = seed)
+    r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", hybrids = TRUE, cycles = 20, chains = 2, seed = seed)
     expect_identical(any(grepl("^hybrids: ", r$notes)), any(r$hybrids$error > 0.05))
   }
 })

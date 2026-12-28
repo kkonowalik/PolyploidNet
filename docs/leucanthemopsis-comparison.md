@@ -43,7 +43,6 @@ again without each of the five loci (about one and a half hours on four cores).
   *spathulifolia* 0.61 and 0.64, *alpina* autopolyploid 0.76 and 0.76. The standard errors are up to
   0.10 in the first and 0.06 in the second run, so the second decimal place means little for *cuneata* and
   *spathulifolia*.
-- **Would more loci help?** @@LOCI@@
 - **Hybrids among the diploids?** There is a hint, but no more. With `hybrids = TRUE`
   (1000 cycles, one hour on four cores), *tomentosa* is a hybrid with a probability of 0.43, most often of
   *alpina* (about 80%) and *pectinata* (about 20%). Then follow *pectinata* (0.21) and

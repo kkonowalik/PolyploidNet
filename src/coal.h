@@ -54,6 +54,46 @@ struct RawTree {
   double locus_weight;       // weight of the locus
 };
 
+// h of a polytomy (see DataW::finish), summed over all its resolutions, if h is 1 for its parts.
+// parts: number of coalescences in a part -> number of such parts. (Only these numbers
+// matter, so that parts with equal numbers do not have to be distinguished.) The
+// first division separates the parts into two groups, with t1 and t2:
+//   t = sum over the divisions t1 t2 / (2 * all coalescences).
+inline double resolutions(const std::map<int, int> &parts) {
+  static std::map<std::map<int, int>, double> known;
+  if (parts.size() == 1 && parts.begin()->first == 0) return std::ldexp(falling(parts.begin()->second, parts.begin()->second), 1 - parts.begin()->second);
+  const std::map<std::map<int, int>, double>::const_iterator old = known.find(parts);
+  if (old != known.end()) return old->second;
+  const int k = (int)parts.size();
+  std::vector<int> events, most, step;
+  int N = 1;
+  for (std::map<int, int>::const_iterator i = parts.begin(); i != parts.end(); ++i) { events.push_back(i->first + 1); most.push_back(i->second); step.push_back(N); N *= i->second + 1; }
+  std::vector<double> t(N, 0.0);
+  std::vector<int> a(k, 0), b(k);
+  for (int s = 1; s < N; s++) {
+    for (int i = 0; i < k; i++) a[i] = s / step[i] % (most[i] + 1);
+    int size = 0, all = -1;
+    for (int i = 0; i < k; i++) { size += a[i]; all += a[i] * events[i]; }
+    if (size == 1) { t[s] = 1; continue; }
+    std::fill(b.begin(), b.end(), 0);
+    double x = 0;
+    int s1 = 0;
+    for (;;) {                                     // all ways to take b of the a
+      int i = 0;
+      while (i < k && b[i] == a[i]) { s1 -= b[i] * step[i]; b[i++] = 0; }
+      if (i == k) break;
+      b[i]++; s1 += step[i];
+      if (s1 == s) continue;
+      double ways = t[s1] * t[s - s1];
+      for (int q = 0; q < k; q++) ways *= choose(a[q], b[q]);
+      x += ways;
+    }
+    t[s] = x / (2.0 * all);
+  }
+  if (known.size() > 100000) known.clear();
+  return known[parts] = t[N - 1];
+}
+
 // Species tree. tip: >= 0 diploid species, -1 internal node, -2 - j source j.
 struct Node { int left, right, parent, tip; double length; };
 struct Tree {
@@ -198,10 +238,28 @@ struct Settings {
   // steps, so that the states can be used again for other trees. ref = -2: in
   // coarser steps.
   double eps, ref;
-  size_t max_states;
+  size_t max_states;                               // more are an error, ...
+  size_t cap;                                      // ... or only the best ones are kept (0: no). See DataW::best_of
   double memory;                                   // bytes for states that may be used again
-  Settings() : eps(1e-4), ref(-1), max_states(3000000), memory(250e6) {}
+  Settings() : eps(1e-4), ref(-1), max_states(3000000), cap(0), memory(250e6) {}
 };
+
+// The states and probabilities of subtrees without open alleles depend on nothing but the
+// alleles in the subtree. A store keeps them for all species trees and assignments of the alleles
+// that belong to the same gene tree and settings.
+struct Store { virtual ~Store() {} virtual double bytes() const = 0; };
+typedef std::shared_ptr<Store> StorePtr;
+struct Id {                                        // 128 bits, made from the contents
+  u64 a, b;
+  Id() : a(0), b(0) {}
+  bool operator==(const Id &o) const { return a == o.a && b == o.b; }
+  bool operator<(const Id &o) const { return a < o.a || (a == o.a && b < o.b); }
+  void add(u64 x) {
+    a = scramble(a ^ (x + 0x9E3779B97F4A7C15ULL)); b = scramble((b + x) * 0xD6E8FEB86659FD93ULL + 0xA0761D6478BD642FULL);
+  }
+  static u64 scramble(u64 h) { h ^= h >> 30; h *= 0xBF58476D1CE4E5B9ULL; h ^= h >> 27; h *= 0x94D049BB133111EBULL; return h ^ (h >> 31); }
+};
+struct IdHash { size_t operator()(const Id &x) const { return (size_t)x.a; } };
 
 // What a fit needs from the data, whatever the size of the gene trees
 class Compiled {
@@ -218,6 +276,8 @@ class Compiled {
   // One random assignment of the alleles, [tree][allele] -> source, with its
   // probability given the gene tree. `uniform` returns random numbers in (0, 1).
   virtual void draw(const std::vector<double> &t, std::vector<std::vector<int>> &z, double (*uniform)()) = 0;
+  // The logarithm of the part of the probability of gene tree `i` that belongs to one assignment
+  virtual double part(const std::vector<double> &t, size_t i, const std::vector<int> &z) = 0;
   virtual double size() const = 0;                 // number of states: a measure of the time
 };
 class Data {
@@ -232,6 +292,8 @@ class Data {
   // those of the first source in the gene trees (-1: there are none).
   std::vector<std::vector<int>> fixed;
   int first;
+  // Sources that the other alleles cannot come from, although they may have room (empty: none)
+  std::vector<char> closed;
   Data() : first(-1) {}
   virtual ~Data() {}
   virtual std::unique_ptr<Compiled> compile(const Flat &T, const std::vector<int> &cap) = 0;
@@ -244,46 +306,50 @@ template <int W>
 class DataW : public Data {
  public:
   struct Key {
-    u64 w[W], sub;
-    Key() : sub(0) { std::memset(w, 0, sizeof(w)); }
-    bool operator==(const Key &o) const { return sub == o.sub && !std::memcmp(w, o.w, sizeof(w)); }
-  };
-  struct KeyHash {
-    size_t operator()(const Key &k) const {
-      u64 h = k.sub * 0x9E3779B97F4A7C15ULL;
-      for (int i = 0; i < W; i++) {
-        h ^= k.w[i] + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
-        h *= 0xBF58476D1CE4E5B9ULL;
-        h ^= h >> 31;
-      }
-      return (size_t)h;
-    }
+    // `sum` is the sum of the lineages at the nodes, each times a random number for the node. It
+    // changes with them at almost no cost, and is only used to find a state quickly.
+    u64 w[W], sub, sum;
+    Key() : sub(0), sum(0) { std::memset(w, 0, sizeof(w)); }
+    bool operator==(const Key &o) const { return sum == o.sum && sub == o.sub && !std::memcmp(w, o.w, sizeof(w)); }
   };
   // Where is a state in a list of states? (Open addressing: much faster than
   // std::unordered_map, and this is where most of the time is spent.)
   class Index {
+    struct Slot { u64 mark; int at; };
     const std::vector<Key> &key;
-    std::vector<int> slot;
+    std::vector<Slot> slot;
     size_t used;
+    static u64 mark(const Key &k) {
+      u64 h = k.sum + k.sub * 0x9E3779B97F4A7C15ULL;
+      h ^= h >> 32; h *= 0xBF58476D1CE4E5B9ULL;
+      return h ^ (h >> 29);
+    }
    public:
-    explicit Index(const std::vector<Key> &k) : key(k), slot(256, -1), used(0) {}
+    explicit Index(const std::vector<Key> &k) : key(k), slot(256, Slot{0, -1}), used(0) {}
     // the position of k, or -1. Then the caller appends k to the list, puts its
     // position in here, and calls added().
     int &find(const Key &k) {
+      const u64 m = mark(k);
       const size_t mask = slot.size() - 1;
-      size_t h = KeyHash()(k) & mask;
-      while (slot[h] >= 0 && !(key[slot[h]] == k)) h = (h + 1) & mask;
-      return slot[h];
+      size_t h = m & mask;
+      while (slot[h].at >= 0 && !(slot[h].mark == m && key[slot[h].at] == k)) h = (h + 1) & mask;
+      slot[h].mark = m;
+      return slot[h].at;
     }
     void added() {
       if (++used * 2 <= slot.size()) return;
-      std::vector<int> old(slot.size() * 2, -1);
+      std::vector<Slot> old(slot.size() * 2, Slot{0, -1});
       old.swap(slot);
-      for (size_t i = 0; i < old.size(); i++) if (old[i] >= 0) find(key[old[i]]) = old[i];
+      const size_t mask = slot.size() - 1;
+      for (size_t i = 0; i < old.size(); i++) if (old[i].at >= 0) {
+        size_t h = old[i].mark & mask;
+        while (slot[h].at >= 0) h = (h + 1) & mask;
+        slot[h] = old[i];
+      }
     }
   };
 
-  struct Field { int word, shift; u64 mask; };
+  struct Field { int word, shift; u64 mask, random; };
   struct GeneTree {
     int ni, np, locus;                             // internal nodes (0 = root), alleles of the polyploid
     double weight, locus_weight;
@@ -293,8 +359,9 @@ class DataW : public Data {
     int at[W][64];                                 // bit -> node
     std::vector<Key> below;                        // fields of the internal nodes below a node
     std::vector<std::vector<int>> dip;             // diploid species -> parent nodes of its leaves
-    std::vector<std::vector<int>> need;            // [node][species]: leaves below the node
+    std::vector<std::vector<int>> need;            // [node]: species with leaves below the node
     std::vector<int> ndip;                         // leaves per species
+    std::vector<Id> leaf_id;                       // the same for species with the same leaves
     // alleles of the polyploid, grouped by the node that they are attached to
     std::vector<int> gnode, gsize, gacc;           // node, number of alleles, accession
     std::vector<int> npa;                          // alleles per accession
@@ -305,7 +372,7 @@ class DataW : public Data {
     std::vector<std::vector<int>> kids;            // internal nodes below an internal node
     std::vector<int> order;                        // internal nodes, the root last
     int count(const Key &k, int p) const { return (int)((k.w[field[p].word] >> field[p].shift) & field[p].mask); }
-    void add(Key &k, int p, int d) const { k.w[field[p].word] += (u64)(int64_t)d << field[p].shift; }
+    void add(Key &k, int p, int d) const { k.w[field[p].word] += (u64)(int64_t)d << field[p].shift; k.sum += (u64)(int64_t)d * field[p].random; }
     int alleles(u64 sub, int g) const { return (int)((sub >> gfield[g].shift) & gfield[g].mask); }
     int alleles(u64 sub) const { int n = 0; for (size_t g = 0; g < gsize.size(); g++) n += alleles(sub, (int)g); return n; }
   };
@@ -344,27 +411,48 @@ class DataW : public Data {
   struct Top { std::vector<double> up; double taken; };
   typedef std::shared_ptr<const Top> TopPtr;
   int taken_places(size_t k, int a) const { return k < fixed.size() && a < (int)fixed[k].size() ? fixed[k][a] : 0; }
-  std::unordered_map<u64, TopPtr> young, old;      // used lately, and before
-  size_t young_bytes;
-  TopPtr known(u64 key) {
-    typename std::unordered_map<u64, TopPtr>::const_iterator f = young.find(key);
-    if (f != young.end()) return f->second;
-    f = old.find(key);
-    if (f == old.end()) return TopPtr();
-    const TopPtr x = f->second;
-    keep(key, x);
-    return x;
-  }
-  void keep(u64 key, const TopPtr &x) {
-    if (young_bytes > set.memory / 4) { old.swap(young); young.clear(); young_bytes = 0; }
-    young[key] = x;
-    young_bytes += x->up.size() * sizeof(double) + 100;
-  }
-  static u64 mix(u64 h, u64 x) { h ^= x + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2); h *= 0xBF58476D1CE4E5B9ULL; return h ^ (h >> 29); }
+  // Two generations: what was used lately, and what was used before. If there is too much of the
+  // first, the second is forgotten.
+  template <class K, class V, class H> struct Memory {
+    std::unordered_map<K, V, H> young, old;
+    double size, before;
+    Memory() : size(0), before(0) {}
+    template <class F> V find(const K &k, F bytes) {
+      typename std::unordered_map<K, V, H>::const_iterator f = young.find(k);
+      if (f != young.end()) return f->second;
+      f = old.find(k);
+      if (f == old.end()) return V();
+      const V x = f->second;
+      young[k] = x; size += bytes(x);
+      return x;
+    }
+    void keep(const K &k, const V &x, double bytes, double most) {
+      if (size > most / 2) { old.swap(young); young.clear(); before = size; size = 0; }
+      young[k] = x; size += bytes;
+    }
+    void clear() { young.clear(); old.clear(); size = before = 0; }
+  };
+  struct Content : public Store {
+    Memory<Id, BranchPtr, IdHash> branches;
+    Memory<u64, TopPtr, std::hash<u64>> tops;
+    double bytes() const { return branches.size + branches.before + tops.size + tops.before; }
+  };
+  std::shared_ptr<Content> store;
+  bool lasting;                                    // is it used by others, too?
+  static double bytes_of(const TopPtr &x) { return (double)(x->up.size() * sizeof(double) + 100); }
+  static double bytes_of(const BranchPtr &x) { return (double)x->bytes() + 200; }
+  TopPtr known(u64 key) { return store->tops.find(key, [](const TopPtr &x) { return bytes_of(x); }); }
+  void keep(u64 key, const TopPtr &x) { store->tops.keep(key, x, bytes_of(x), set.memory / 2); }
+  // (Nothing else tells the entries apart, so different ones must not get the same number. For the
+  // same x, this never happens; otherwise it is as rare as for random numbers.)
+  static u64 mix(u64 h, u64 x) { return Id::scramble(h * 0xD6E8FEB86659FD93ULL + Id::scramble(x + 0x9E3779B97F4A7C15ULL)); }
   static u64 mix(u64 h, double x) { u64 y; std::memcpy(&y, &x, sizeof(y)); return mix(h, y); }
 
-  DataW(const std::vector<RawTree> &raw, int ndip, const Settings &s) : stored(0), young_bytes(0) {
+  DataW(const std::vector<RawTree> &raw, int ndip, const Settings &s, StorePtr *shared) : stored(0), lasting(shared != 0) {
     set = s;
+    if (shared && raw.size() != 1) throw std::runtime_error("a store belongs to one gene tree");
+    if (shared && !*shared) shared->reset(new Content());
+    store = shared ? std::static_pointer_cast<Content>(*shared) : std::make_shared<Content>();
     for (size_t i = 0; i < raw.size(); i++) {
       trees.push_back(convert(raw[i], ndip));
       if (!i || raw[i].locus != raw[i - 1].locus) loci.push_back(std::make_pair((int)i, (int)i + 1)); else loci.back().second = (int)i + 1;
@@ -372,7 +460,7 @@ class DataW : public Data {
     memo.resize(trees.size());
   }
   double bytes() const { return (double)stored; }
-  void forget() { for (size_t i = 0; i < memo.size(); i++) memo[i].clear(); stored = 0; young.clear(); old.clear(); young_bytes = 0; }
+  void forget() { for (size_t i = 0; i < memo.size(); i++) memo[i].clear(); stored = 0; if (!lasting) store->tops.clear(); }
 
   static GeneTree convert(const RawTree &r, int ndip) {
     GeneTree g;
@@ -392,13 +480,13 @@ class DataW : public Data {
       while ((1 << b) <= kids[p]) b++;
       if (shift + b > 64) { word++; shift = 0; }
       if (word >= W) throw std::runtime_error("a gene tree is too large");
-      g.field.push_back(Field{word, shift, (u64(1) << b) - 1});
+      g.field.push_back(Field{word, shift, (u64(1) << b) - 1, Id::scramble((u64)p + 0x9E3779B97F4A7C15ULL)});
       for (int i = 1; i < b; i++) g.several[word] |= u64(1) << (shift + i);
       std::fill(g.at[word] + shift, g.at[word] + shift + b, p);
       shift += b;
     }
     g.below.assign(g.ni, Key());
-    g.need.assign(g.ni, std::vector<int>(ndip, 0));
+    g.need.assign(g.ni, std::vector<int>());
     g.dip.assign(ndip, std::vector<int>());
     g.ndip.assign(ndip, 0);
     for (int p = 0; p < g.ni; p++) for (int q = g.parent[p]; q >= 0; q = g.parent[q]) {
@@ -410,7 +498,7 @@ class DataW : public Data {
       const int p = r.parent[l] - n;
       if (r.group[l] >= 0) {
         g.dip[r.group[l]].push_back(p); g.ndip[r.group[l]]++;
-        for (int q = p; q >= 0; q = g.parent[q]) g.need[q][r.group[l]]++;
+        for (int q = p; q >= 0; q = g.parent[q]) g.need[q].push_back(r.group[l]);
       } else {
         const int a = -1 - r.group[l];
         pol[std::make_pair(p, a)]++; g.np++;
@@ -418,13 +506,19 @@ class DataW : public Data {
         g.npa[a]++;
       }
     }
+    g.leaf_id.assign(ndip, Id());
+    for (int s = 0; s < ndip; s++) {               // (leaves of the same node are interchangeable)
+      std::sort(g.dip[s].begin(), g.dip[s].end());
+      for (size_t i = 0; i < g.dip[s].size(); i++) g.leaf_id[s].add((u64)g.dip[s][i] + 1);
+    }
+    for (int p = 0; p < g.ni; p++) { std::sort(g.need[p].begin(), g.need[p].end()); g.need[p].erase(std::unique(g.need[p].begin(), g.need[p].end()), g.need[p].end()); }
     int bits = 0;
     for (std::map<std::pair<int, int>, int>::const_iterator q = pol.begin(); q != pol.end(); ++q) {
       int b = 1;
       while ((1 << b) <= q->second) b++;
       gid[q->first] = (int)g.gnode.size();
       g.gnode.push_back(q->first.first); g.gacc.push_back(q->first.second); g.gsize.push_back(q->second);
-      g.gfield.push_back(Field{0, bits, (u64(1) << b) - 1});
+      g.gfield.push_back(Field{0, bits, (u64(1) << b) - 1, 0});
       bits += b;
     }
     if (bits > 64) throw std::runtime_error("too many alleles of the polyploid at a locus");
@@ -452,9 +546,12 @@ class DataW : public Data {
       if ((int)level.size() <= b.m[i]) level.resize(b.m[i] + 1);
       level[b.m[i]].push_back(i);
     }
-    // nodes whose diploid leaves have all entered
-    std::vector<char> inside(g.ni, 1);
-    for (int p = 0; p < g.ni; p++) for (size_t s = 0; s < here.size(); s++) if (g.need[p][s] && !here[s]) inside[p] = 0;
+    // nodes whose diploid leaves have all entered (2: not known yet)
+    std::vector<char> inside(g.ni, 2);
+    const auto all_here = [&](int p) {
+      if (inside[p] == 2) { inside[p] = 1; for (size_t i = 0; i < g.need[p].size() && inside[p]; i++) inside[p] = here[g.need[p][i]]; }
+      return inside[p] != 0;
+    };
     std::vector<double> way(f);                    // probability of all ways to a state
     std::unordered_map<u64, double> best;
     for (int m = (int)level.size() - 1; m >= 2; m--) {
@@ -462,17 +559,23 @@ class DataW : public Data {
      // number of lineages are not followed
      best.clear();
      if (set.eps > 0) for (size_t a = 0; a < level[m].size(); a++) { double &x = best[b.key[level[m][a]].sub]; x = std::max(x, way[level[m][a]]); }
+     double least = 0.1 * set.eps;
+     if (set.cap && level[m].size() > set.cap) {
+       std::vector<double> w(level[m].size());
+       for (size_t a = 0; a < w.size(); a++) { const int i = level[m][a]; const double x = best[b.key[i].sub]; w[a] = x > 0 ? way[i] / x : 0; }
+       least = std::max(least, least_worth(w, set.cap));
+     }
      for (size_t a = 0; a < level[m].size(); a++) {
       const int i = level[m][a];
       const Key k = b.key[i];
-      if (set.eps > 0 && way[i] < 0.1 * set.eps * best[k.sub]) continue;
+      if (set.eps > 0 && way[i] < least * best[k.sub]) continue;
       for (int word = 0; word < W; word++) for (u64 more = k.w[word] & g.several[word]; more;) {
         const int p = g.at[word][__builtin_ctzll(more)];  // the next node with two or more lineages
         more &= ~(g.field[p].mask << g.field[p].shift);
         const int c = g.count(k, p);
         Key n = k;
         g.add(n, p, -1);
-        if (c == 2 && inside[p] && (k.sub & g.gmask[p]) == g.gbelow[p]) {
+        if (c == 2 && all_here(p) && (k.sub & g.gmask[p]) == g.gbelow[p]) {
           bool done = true;                        // nothing is left below p: its lineage goes up to the parent
           for (int w = 0; w < W && done; w++) done = !(n.w[w] & g.below[p].w[w]);
           if (done) { g.add(n, p, -1); if (g.parent[p] >= 0) g.add(n, g.parent[p], 1); }
@@ -503,8 +606,8 @@ class DataW : public Data {
   // and then meet: h = h1 h2 / (a + b + 1).
   void finish(const GeneTree &g, Branch &b) const {
     std::vector<double> log_p(b.nb);
-    std::vector<int> n(g.ni);                      // coalescences in the part below a node, -1: it is complete
-    std::vector<double> h(g.ni), t;
+    std::vector<int> n(g.ni), part;                // coalescences in the part below a node, -1: it is complete
+    std::vector<double> h(g.ni);
     b.unit = -1e300;
     b.work = b.nb;
     for (int s = 0; s < b.nb; s++) {
@@ -514,8 +617,9 @@ class DataW : public Data {
       double scale = 0;                            // logarithm of what was taken out of h
       for (size_t i = 0; i < g.order.size(); i++) {
         const int p = g.order[i], c = g.count(k, p);
-        int j = 0, sum = 0, part[32];
-        for (size_t q = 0; q < g.kids[p].size(); q++) if (n[g.kids[p][q]] >= 0) { if (j == 32) throw std::runtime_error("too many states"); part[j++] = g.kids[p][q]; }
+        int j = 0, sum = 0;
+        part.clear();
+        for (size_t q = 0; q < g.kids[p].size(); q++) if (n[g.kids[p][q]] >= 0) { part.push_back(g.kids[p][q]); j++; }
         const int r = c + j;
         if (r == 0) { n[p] = -1; h[p] = 1; continue; }   // it has gone up as one lineage (perhaps the root itself)
         for (int q = 0; q < j; q++) sum += n[part[q]];
@@ -523,26 +627,12 @@ class DataW : public Data {
         if (r == 1) h[p] = j ? h[part[0]] : 1;
         else if (j == 0) { h[p] = 1; for (int x = 2; x <= c; x++) h[p] *= x / 2.0; }
         else if (r == 2) h[p] = h[part[0]] * (j == 2 ? h[part[1]] : 1) / n[p];
-        else {                                     // a polytomy: over all ways to divide it, first for its parts
-          if (j > 12) throw std::runtime_error("too many states");
-          const int S = 1 << j, N = (c + 1) * S;
-          t.assign(N, 0.0);
-          for (int set1 = 0; set1 < S; set1++) for (int a = 0; a <= c; a++) {
-            int size = a, events = -1 + a;
-            for (int q = 0; q < j; q++) if (set1 >> q & 1) { size++; events += n[part[q]] + 1; }
-            if (size == 0) continue;
-            double x = 0;
-            if (size == 1) { x = 1; for (int q = 0; q < j; q++) if (set1 >> q & 1) x = h[part[q]]; }
-            else {
-              for (int s1 = set1; ; s1 = (s1 - 1) & set1) {
-                for (int a1 = 0; a1 <= a; a1++) if ((a1 || s1) && (a1 < a || s1 != set1)) x += choose(a, a1) * t[a1 * S + s1] * t[(a - a1) * S + (set1 ^ s1)];
-                if (!s1) break;
-              }
-              x /= 2.0 * events;
-            }
-            t[a * S + set1] = x;
-          }
-          h[p] = t[N - 1];
+        else {                                     // a polytomy
+          std::map<int, int> parts;
+          if (c) parts[0] = c;
+          double all = 1;
+          for (int q = 0; q < j; q++) { parts[n[part[q]]]++; all *= h[part[q]]; if (all < 1e-100) { scale += std::log(all); all = 1; } }
+          h[p] = all * resolutions(parts);
         }
         if (h[p] < 1e-100) { scale += std::log(h[p]); h[p] = 1; }
       }
@@ -555,20 +645,39 @@ class DataW : public Data {
     for (int s = 0; s < b.nb; s++) b.end.push_back(std::exp(log_p[s] - b.unit));
   }
   void room(size_t n) const { if (n >= set.max_states) throw std::runtime_error("too many states"); }
-
-  void unlikely(const Branch &b, const std::vector<double> &f, int n, std::vector<char> &keep) const {
-    keep.assign(n, 1);
-    if (set.eps <= 0) return;
+  // Which states are worth following? For every state: its probability, divided by that of the best
+  // state with the same alleles that is at least as close to the root of the gene tree.
+  static std::vector<double> worth(const std::vector<const Key *> &key, const std::vector<int> &m, const std::vector<double> &f) {
+    const size_t n = f.size();
     std::unordered_map<u64, std::vector<double>> best;
-    for (int i = 0; i < n; i++) {
-      std::vector<double> &x = best[b.key[i].sub];
-      if ((int)x.size() <= b.m[i]) x.resize(b.m[i] + 1, 0.0);
-      x[b.m[i]] = std::max(x[b.m[i]], f[i]);
+    for (size_t i = 0; i < n; i++) {
+      std::vector<double> &x = best[key[i]->sub];
+      if ((int)x.size() <= m[i]) x.resize(m[i] + 1, 0.0);
+      x[m[i]] = std::max(x[m[i]], f[i]);
     }
     for (typename std::unordered_map<u64, std::vector<double>>::iterator it = best.begin(); it != best.end(); ++it) {
       for (size_t k = 1; k < it->second.size(); k++) it->second[k] = std::max(it->second[k], it->second[k - 1]);
     }
-    for (int i = 0; i < n; i++) keep[i] = f[i] >= set.eps * best[b.key[i].sub][b.m[i]];
+    std::vector<double> w(n);
+    for (size_t i = 0; i < n; i++) { const double b = best[key[i]->sub][m[i]]; w[i] = b > 0 ? f[i] / b : 0; }
+    return w;
+  }
+  // The worth that a state needs so that not more than about `most` are followed. (With `cap`. The
+  // probability becomes a little too small, but every tree has one, also a very bad one.)
+  static double least_worth(std::vector<double> w, size_t most) {
+    if (w.size() <= most) return 0;
+    std::nth_element(w.begin(), w.begin() + (w.size() - most), w.end());
+    return std::min(1.0, w[w.size() - most]);
+  }
+
+  void unlikely(const Branch &b, const std::vector<double> &f, int n, std::vector<char> &keep) const {
+    keep.assign(n, 1);
+    if (set.eps <= 0) return;
+    std::vector<const Key *> key(n);
+    for (int i = 0; i < n; i++) key[i] = &b.key[i];
+    const std::vector<double> w = worth(key, std::vector<int>(b.m.begin(), b.m.begin() + n), std::vector<double>(f.begin(), f.begin() + n));
+    const double least = std::max(set.eps, set.cap ? least_worth(w, set.cap) : 0.0);
+    for (int i = 0; i < n; i++) keep[i] = w[i] >= least;
   }
   static void coalesce(const Branch &b, double *f) {
     for (size_t q = 0; q < b.edges.size(); q++) {
@@ -620,6 +729,18 @@ class DataW : public Data {
       std::vector<int> ia, ic;                     // the states that are used, by alleles
       std::vector<std::pair<int, int>> ra, rc;
       by_alleles(*a, ia, ra); by_alleles(*c, ic, rc);
+      if (set.cap) {                               // not more than 20 * cap pairs of states
+        double pairs = 0;
+        for (size_t i = 0; i < ra.size(); i++) for (size_t j = 0; j < rc.size(); j++) {
+          if (!(g.alleles(a->key[ia[ra[i].first]].sub) + g.alleles(c->key[ic[rc[j].first]].sub) < need || !fit(g, a->key[ia[ra[i].first]].sub, c->key[ic[rc[j].first]].sub))) {
+            pairs += (double)(ra[i].second - ra[i].first) * (rc[j].second - rc[j].first);
+          }
+        }
+        if (pairs > 20.0 * set.cap) {
+          const double part = std::sqrt(20.0 * set.cap / pairs);
+          fewer(*a, ia, ra, part); fewer(*c, ic, rc, part);
+        }
+      }
       std::vector<int> na, nc;
       for (size_t i = 0; i < ra.size(); i++) na.push_back(g.alleles(a->key[ia[ra[i].first]].sub));
       for (size_t i = 0; i < rc.size(); i++) nc.push_back(g.alleles(c->key[ic[rc[i].first]].sub));
@@ -635,7 +756,7 @@ class DataW : public Data {
         for (int p = ra[i].first; p < ra[i].second; p++) for (int r = rc[j].first; r < rc[j].second; r++) {
           const Key &ka = a->key[ia[p]], &kc = c->key[ic[r]];
           Key k;
-          k.sub = sa + sc;
+          k.sub = sa + sc; k.sum = ka.sum + kc.sum;
           for (int w = 0; w < W; w++) k.w[w] = ka.w[w] + kc.w[w];
           int &at = idx.find(k), s = at;
           if (s < 0) {
@@ -685,12 +806,33 @@ class DataW : public Data {
     for (size_t i = 0; i < x.size(); i++) x[i] /= most;
     return most;
   }
-  static void by_alleles(const Branch &b, std::vector<int> &idx, std::vector<std::pair<int, int>> &runs) {
-    for (size_t i = 0; i < b.key.size(); i++) if (b.keep[i]) idx.push_back((int)i);
-    std::stable_sort(idx.begin(), idx.end(), [&b](int x, int y) { return b.key[x].sub < b.key[y].sub; });
+  // Do these numbers of alleles belong to different alleles?
+  static bool fit(const GeneTree &g, u64 x, u64 y) {
+    if (x && y) for (size_t q = 0; q < g.gsize.size(); q++) if (g.alleles(x, (int)q) + g.alleles(y, (int)q) > g.gsize[q]) return false;
+    return true;
+  }
+  static void fewer(const Branch &b, std::vector<int> &idx, std::vector<std::pair<int, int>> &runs, double part) {
+    std::vector<const Key *> key(idx.size());
+    std::vector<int> m(idx.size());
+    std::vector<double> f(idx.size());
+    for (size_t i = 0; i < idx.size(); i++) { key[i] = &b.key[idx[i]]; m[i] = b.m[idx[i]]; f[i] = b.top[idx[i]]; }
+    const std::vector<double> w = worth(key, m, f);
+    const double least = least_worth(w, (size_t)std::max(1.0, idx.size() * part));
+    size_t n = 0;
+    for (size_t i = 0; i < idx.size(); i++) if (w[i] >= least) idx[n++] = idx[i];
+    idx.resize(n);
+    runs.clear();
+    divide(b, idx, runs);
+  }
+  static void divide(const Branch &b, const std::vector<int> &idx, std::vector<std::pair<int, int>> &runs) {
     for (size_t i = 0; i < idx.size(); i++) {
       if (!i || b.key[idx[i]].sub != b.key[idx[i - 1]].sub) runs.push_back(std::make_pair((int)i, (int)i + 1)); else runs.back().second = (int)i + 1;
     }
+  }
+  static void by_alleles(const Branch &b, std::vector<int> &idx, std::vector<std::pair<int, int>> &runs) {
+    for (size_t i = 0; i < b.key.size(); i++) if (b.keep[i]) idx.push_back((int)i);
+    std::stable_sort(idx.begin(), idx.end(), [&b](int x, int y) { return b.key[x].sub < b.key[y].sub; });
+    divide(b, idx, runs);
   }
 
   // ---- a species tree ----
@@ -708,6 +850,10 @@ class DataW : public Data {
     double taken;                                  // logarithm of all factors of the present tree
     bool trimmed;                                  // made by trim()
     std::vector<double> t_now;                     // the present lengths
+    // The two branches below a node, in the order that the states of its branch use (see Content)
+    std::vector<std::vector<char>> turned;         // [tree][branch]
+    int first_of(size_t i, int v) const { return turned[i][v] ? T.right[v] : T.left[v]; }
+    int second_of(size_t i, int v) const { return turned[i][v] ? T.left[v] : T.right[v]; }
 
     CompiledW(DataW *D_, const Flat &T_, const std::vector<int> &cap_) : D(D_), T(T_), cap(cap_), total(0), taken(0), trimmed(false) {
       const int V = T.size();
@@ -716,6 +862,8 @@ class DataW : public Data {
       b.resize(D->trees.size());
       if (D->stored > D->set.memory) D->forget();
       const bool memory = D->set.ref != 0;
+      turned.assign(D->trees.size(), std::vector<char>(V, 0));
+      std::vector<Id> content(V);
       std::vector<double> ref(V, D->set.ref);
       std::vector<std::string> steps(V);              // of all branches of the subtree
       std::vector<int> sources(V, 0);                 // inside the subtree
@@ -723,7 +871,10 @@ class DataW : public Data {
       if (D->set.ref == 0) for (int v = 0; v < V; v++) ref[v] = std::max(0.02, 0.5 * std::min(T.length[v], 2.0));
       if (D->set.ref < 0) for (int v = 0; v < V; v++) {
         int k = 0;
-        if (D->set.ref > -2) {                        // up to 0.1, 0.2, 0.4, 0.8, 1.6, longer
+        if (T.length[v] <= 0.02 && v < V - 1) {       // very short: up to 0.002, 0.02
+          k = T.length[v] <= 0.002 ? 7 : 6;
+          ref[v] = k == 7 ? 0.0002 : 0.002;
+        } else if (D->set.ref > -2) {                 // up to 0.1, 0.2, 0.4, 0.8, 1.6, longer
           while (k < 5 && T.length[v] > 0.1 * (1 << k)) k++;
           if (v == V - 1) k = 5;
           ref[v] = 0.025 * (1 << k);                  // half the lower end of the step
@@ -739,7 +890,7 @@ class DataW : public Data {
         const GeneTree &g = D->trees[i];
         const int A = (int)g.npa.size();
         std::vector<std::vector<int>> room(cap.size(), std::vector<int>(A, 0)), inside(V, std::vector<int>(A, 0));
-        for (size_t k = 0; k < cap.size(); k++) for (int a = 0; a < A; a++) room[k][a] = cap[k] - D->taken_places(k, a);
+        for (size_t k = 0; k < cap.size(); k++) for (int a = 0; a < A; a++) room[k][a] = k < D->closed.size() && D->closed[k] ? 0 : cap[k] - D->taken_places(k, a);
         for (int v = 0; v < V; v++) for (int a = 0; a < A; a++) {
           inside[v][a] = T.tip[v] <= -2 ? room[-2 - T.tip[v]][a] : T.tip[v] >= 0 ? 0 : inside[T.left[v]][a] + inside[T.right[v]][a];
         }
@@ -756,15 +907,28 @@ class DataW : public Data {
           if (D->share.empty()) for (size_t a = 0; a < g.npa.size(); a++) need += std::max(0, g.npa[a] - (inside[V - 1][a] - inside[v][a]));
           else if (sources[v] == sources[V - 1]) need = g.np;         // all alleles must be somewhere
           std::string id;
-          if (memory) {
+          const bool stored = memory && D->lasting && !sources[v];
+          if (stored) {
+            Id &x = content[v];
+            if (T.tip[v] >= 0) x = g.leaf_id[T.tip[v]];
+            else {
+              const int l = T.left[v], r = T.right[v];
+              turned[i][v] = content[r] < content[l];
+              const Id &y = content[first_of(i, v)], &z = content[second_of(i, v)];
+              x.add(y.a); x.add(y.b); x.add(z.a); x.add(z.b);
+            }
+            x.add(v == V - 1 ? 1000 : steps[v].back());
+            b[i][v] = D->store->branches.find(x, [](const BranchPtr &y) { return bytes_of(y); });
+          } else if (memory) {
             id = T.name[v] + "/" + std::to_string(need) + "/" + steps[v];
             typename std::unordered_map<std::string, BranchPtr>::iterator f = D->memo[i].find(id);
             if (f != D->memo[i].end()) b[i][v] = f->second;
           }
           if (!b[i][v]) {
             b[i][v] = D->build(g, T.tip[v], T.tip[v] <= -2 ? room[-2 - T.tip[v]] : no_room, need,
-                               T.tip[v] == -1 ? b[i][T.left[v]].get() : 0, T.tip[v] == -1 ? b[i][T.right[v]].get() : 0, here[v], ref[v], v == V - 1);
-            if (memory) { D->memo[i][id] = b[i][v]; D->stored += b[i][v]->bytes(); }
+                               T.tip[v] == -1 ? b[i][first_of(i, v)].get() : 0, T.tip[v] == -1 ? b[i][second_of(i, v)].get() : 0, here[v], ref[v], v == V - 1);
+            if (stored) D->store->branches.keep(content[v], b[i][v], bytes_of(b[i][v]), D->set.memory / 2);
+            else if (memory) { D->memo[i][id] = b[i][v]; D->stored += b[i][v]->bytes(); }
           }
           maxm[v] = std::max(maxm[v], b[i][v]->maxm);
         }
@@ -774,8 +938,10 @@ class DataW : public Data {
     }
 
     // weight of a bottom state of a leaf
+    std::vector<u64> only;                         // for part(): the alleles of every source
     double entry(size_t i, int v, int s) const {
       const Branch &x = *b[i][v];
+      if (!only.empty() && T.tip[v] <= -2 && x.key[s].sub != only[-2 - T.tip[v]]) return 0;
       if (D->share.empty() || T.tip[v] > -2) return x.init[s];
       return x.init[s] * std::pow(D->share[-2 - T.tip[v]], D->trees[i].alleles(x.key[s].sub));
     }
@@ -808,7 +974,7 @@ class DataW : public Data {
         if (T.tip[v] != -1) for (int s = 0; s < x.nb; s++) F[v][x.off[s]] = entry(i, v, s);
         else for (size_t q = 0; q < x.joins.size(); q++) {
           const Join &j = x.joins[q];
-          F[v][x.off[j.state]] += j.w * up[T.left[v]][j.left] * up[T.right[v]][j.right];
+          F[v][x.off[j.state]] += j.w * up[first_of(i, v)][j.left] * up[second_of(i, v)][j.right];
         }
         if (v == V - 1) {
           double P = 0;
@@ -838,7 +1004,7 @@ class DataW : public Data {
       for (int v = 0; v < V; v++) {
         const Branch &x = *b[i][v];
         u64 h = mix(x.number, v == V - 1 ? 0.0 : t_now[v]);
-        if (T.tip[v] == -1) h = mix(mix(h, key[T.left[v]]), key[T.right[v]]);
+        if (T.tip[v] == -1) h = mix(mix(h, key[first_of(i, v)]), key[second_of(i, v)]);
         else if (T.tip[v] <= -2 && !D->share.empty()) h = mix(h, D->share[-2 - T.tip[v]]);
         key[v] = h;
         top[v] = D->known(h);
@@ -846,7 +1012,7 @@ class DataW : public Data {
         f.assign(x.work, 0.0);
         if (T.tip[v] != -1) for (int s = 0; s < x.nb; s++) f[x.off[s]] = entry(i, v, s);
         else {
-          const std::vector<double> &l = top[T.left[v]]->up, &r = top[T.right[v]]->up;
+          const std::vector<double> &l = top[first_of(i, v)]->up, &r = top[second_of(i, v)]->up;
           for (size_t q = 0; q < x.joins.size(); q++) { const Join &j = x.joins[q]; f[x.off[j.state]] += j.w * l[j.left] * r[j.right]; }
         }
         const std::shared_ptr<Top> n(new Top());
@@ -917,8 +1083,8 @@ class DataW : public Data {
         if (T.tip[v] == -1) for (size_t q = 0; q < x.joins.size(); q++) {
           const Join &j = x.joins[q];
           const double y = j.w * w[x.off[j.state]];
-          back[T.left[v]][j.left] += y * up[T.right[v]][j.right];
-          back[T.right[v]][j.right] += y * up[T.left[v]][j.left];
+          back[first_of(i, v)][j.left] += y * up[second_of(i, v)][j.right];
+          back[second_of(i, v)][j.right] += y * up[first_of(i, v)][j.left];
         } else if (post && T.tip[v] <= -2) for (int s = 0; s < x.nb; s++) {
           // (the joins have counted the choices of alleles with these numbers)
           const double y = entry(i, v, s) * w[x.off[s]];
@@ -958,6 +1124,20 @@ class DataW : public Data {
       return sum;
     }
     double size() const { double n = 0; for (size_t i = 0; i < b.size(); i++) for (size_t v = 0; v < b[i].size(); v++) n += (double)b[i][v]->m.size(); return n; }
+    double part(const std::vector<double> &t, size_t i, const std::vector<int> &z) {
+      const GeneTree &g = D->trees[i];
+      const size_t G = g.gsize.size();
+      std::vector<std::vector<int>> n(cap.size(), std::vector<int>(G, 0));
+      for (int a = 0; a < g.np; a++) n[z[a]][g.allele_group[a]]++;
+      double same = 1;                               // equal alleles: assignments with the same numbers
+      for (size_t q = 0; q < G; q++) { int rest = g.gsize[q]; for (size_t k = 0; k < n.size(); k++) { same *= choose(rest, n[k][q]); rest -= n[k][q]; } }
+      only.assign(cap.size(), 0);
+      for (size_t k = 0; k < n.size(); k++) for (size_t q = 0; q < G; q++) only[k] |= (u64)n[k][q] << g.gfield[q].shift;
+      lengths(t);
+      const double P = forward(i);
+      only.clear();
+      return P > 0 ? std::log(P / same) + taken : -1e4;
+    }
     // Backwards through the states, from the root to the leaves
     void draw(const std::vector<double> &t, std::vector<std::vector<int>> &z, double (*uniform)()) {
       lengths(t);
@@ -1001,9 +1181,9 @@ class DataW : public Data {
           }
           if (T.tip[v] == -1) {
             Pick p(uniform);
-            for (size_t j = 0; j < x.joins.size(); j++) if (x.joins[j].state == s) p.offer((int)j, x.joins[j].w * up[T.left[v]][x.joins[j].left] * up[T.right[v]][x.joins[j].right]);
+            for (size_t j = 0; j < x.joins.size(); j++) if (x.joins[j].state == s) p.offer((int)j, x.joins[j].w * up[first_of(i, v)][x.joins[j].left] * up[second_of(i, v)][x.joins[j].right]);
             if (p.at < 0) throw std::runtime_error("no history of a gene tree was found");
-            state[T.left[v]] = x.joins[p.at].left; state[T.right[v]] = x.joins[p.at].right;
+            state[first_of(i, v)] = x.joins[p.at].left; state[second_of(i, v)] = x.joins[p.at].right;
           } else for (size_t j = 0; j < g.gsize.size(); j++) for (int n = g.alleles(x.key[s].sub, (int)j); n > 0; n--) {
             std::vector<int> &w = left[j];                          // equal alleles: any of them
             const size_t a = std::min((size_t)(uniform() * w.size()), w.size() - 1);
@@ -1046,7 +1226,7 @@ class DataW : public Data {
           }
           for (size_t q = 0; q < x.joins.size(); q++) {
             const Join &j = x.joins[q];
-            const int l = place[T.left[v]][j.left], r = place[T.right[v]][j.right];
+            const int l = place[first_of(i, v)][j.left], r = place[second_of(i, v)][j.right];
             if (place[v][j.state] >= 0 && l >= 0 && r >= 0) y.joins.push_back(Join{place[v][j.state], l, r, j.w});
           }
           n->b[i][v] = ptr;
@@ -1076,7 +1256,8 @@ class DataW : public Data {
   std::unique_ptr<Compiled> compile(const Flat &T, const std::vector<int> &cap) { return std::unique_ptr<Compiled>(new CompiledW(this, T, cap)); }
 };
 
-inline std::unique_ptr<Data> make_data(const std::vector<RawTree> &trees, int ndip, const Settings &set) {
+// `store`: for a single gene tree, whose leaves may belong to different species each time
+inline std::unique_ptr<Data> make_data(const std::vector<RawTree> &trees, int ndip, const Settings &set, StorePtr *store = 0) {
   int most = 0;                                    // bits for the numbers of waiting lineages
   for (size_t i = 0; i < trees.size(); i++) {
     const int n = (int)trees[i].group.size();
@@ -1086,9 +1267,10 @@ inline std::unique_ptr<Data> make_data(const std::vector<RawTree> &trees, int nd
     for (size_t p = 0; p < kids.size(); p++) { int b = 1; while ((1 << b) <= kids[p]) b++; bits += b; }
     most = std::max(most, bits + 16 * (bits / 64));
   }
-  if (most <= 128) return std::unique_ptr<Data>(new DataW<2>(trees, ndip, set));
-  if (most <= 320) return std::unique_ptr<Data>(new DataW<5>(trees, ndip, set));
-  return std::unique_ptr<Data>(new DataW<16>(trees, ndip, set));
+  if (most <= 128) return std::unique_ptr<Data>(new DataW<2>(trees, ndip, set, store));
+  if (most <= 256) return std::unique_ptr<Data>(new DataW<4>(trees, ndip, set, store));
+  if (most <= 512) return std::unique_ptr<Data>(new DataW<8>(trees, ndip, set, store));
+  return std::unique_ptr<Data>(new DataW<16>(trees, ndip, set, store));
 }
 
 }  // namespace coal
