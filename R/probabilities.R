@@ -370,12 +370,12 @@ joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, 
                           block = if (many_genomes(d)) 3 else 5, more = if (many_genomes(d)) 0 else 3, part = 1, joint = if (many_genomes(d)) 10 else 12,
                           grow = 4000, attempts = 2, warm = floor(0.15 * cycles), first = 0.2, quick_eps = 0, quick_states = 0, revise = 1, keep = 4,
                           pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) max(3, min(10, round(120 / sum(d$kind == 1L)))) else 3,
-                          two = if (many_genomes(d)) 8 else 12, blend = 4) {
+                          two = if (many_genomes(d)) 8 else 12, blend = 4, parents = if (many_genomes(d)) 300 else 40) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
     cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first,
     more = more, part = part, rough_eps = rough_eps, rough_states = rough_states, joint = joint,
     grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals,
-    two = two, blend = blend)
+    two = two, blend = blend, parents = parents)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -650,7 +650,7 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
     # (the error falls with the square root of the length; at most 1.5 times as many cycles more before the next check)
     total <- min(run$cycles * max((e$error / precision)^2, 1.25), most)
     say(sprintf("%d cycles, %s: standard error up to %.3f (%s)%s", run$cycles, time_text(run$seconds), e$error, e$what,
-                if (done) "" else sprintf("; aim: %.3f, probably after %s more", precision, time_text(time_for(total - run$cycles)))))
+                if (done) "" else sprintf("; aim: %.3f, %s after %s more", precision, if (total < most) "probably" else sprintf("or the end after %d cycles,", most), time_text(time_for(total - run$cycles)))))
     if (done) break
     goal <- ceiling(min(total, 2.5 * run$cycles))
   }

@@ -145,10 +145,33 @@ test_that("changes of several polyploids at once keep the prior and the result",
   d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
   p <- lapply(c(0, 8), function(k) {
     set.seed(2)
-    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k))))
+    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k, parents = k))))
     c(allo = vapply(which(d$kind == 1L), function(j) mean(different_parents(s, j) > 1L), 0), loglik = mean(s$loglik) / 10)
   })
   expect_lt(max(abs(p[[1L]] - p[[2L]])), 0.12)
+})
+
+test_that("a polyploid changes its parent with all its lineages, and the prior stays the same", {
+  # Trees from the prior, before and after some of these steps: with two tetraploids, a hexaploid and a triploid,
+  # every kind of step is possible. No relation may become more or less frequent.
+  k <- c(0L, 0L, 0L, 1L, 1L, 1L, 1L)
+  p <- c(2L, 2L, 2L, 4L, 4L, 6L, 3L)
+  r <- joint_relations(list(kind = k, ploidy = p, taxon = 1:7))
+  sp <- c(mcmc_species(k, c(1, 1, 1, 2, 2, 3, 3), p), list(0:6, engine_relations(r)))
+  few <- function(cycles, focal, free, parents) c(0, 1e-6, 2e6, 8, 0.3, 1, cycles, cycles, focal, free, 0, 5, 0, 1, 0, 1, 1e-6, 2e6, 0, 0, 0, 0, 0, 1, 1, 0, 0, 12, 0, parents)
+  go <- function(x, k) .Call(C_coal_mcmc, list(), sp, c(mcmc_start(7L), if (!is.null(x)) list(x$step, x$state)), k)
+  set.seed(1)
+  x <- go(NULL, few(100, 8, 10, 0))
+  tried <- c("another parent", "to a parent", "from a parent")
+  taken <- numeric(3)
+  d <- vapply(seq_len(4000), function(i) {
+    x <<- go(x, few(5, 8, 10, 0))
+    y <- go(x, few(1, 1, 1, 60))
+    taken <<- taken + ifelse(is.na(m <- match(tried, y$move)), 0, y$accepted[m])
+    as.numeric(c(y$whole - x$whole, sum(y$own) - sum(x$own), length(unique(y$diploids)) - length(unique(x$diploids))))
+  }, numeric(nrow(r) + 2L))
+  expect_true(all(taken > 1000))
+  expect_lt(max(abs(rowMeans(d) / apply(d, 1L, stats::sd)) * sqrt(ncol(d))), 4)
 })
 
 test_that("every allele has a lineage that is in the tree", {
@@ -381,7 +404,10 @@ test_that("the tree that is shown has the probable hybrids", {
 })
 
 test_that("chains continue until the result is precise enough, also after an interruption", {
+  # (two loci: the result is uncertain, so that 20 cycles are never enough)
   ex <- example_data()
+  ex$trees <- ex$trees[1:2]
+  ex$alleles <- ex$alleles[ex$alleles$locus %in% names(ex$trees), ]
   f <- tempfile(fileext = ".rds")
   on.exit(unlink(c(f, paste0(f, ".part"))))
   run <- function(..., precision = 0.04) parent_probabilities(ex$trees, ex$alleles, outgroup = "O", precision = precision, cycles = 20, chains = 2, max_cycles = 60, ...)

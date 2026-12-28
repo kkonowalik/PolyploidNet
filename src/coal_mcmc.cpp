@@ -365,6 +365,7 @@ class Chain {
   bool some_fixed;                                     // there are others
   int most_two;                                        // the same as `block`, for couples()
   int blends;                                          // changes of the second lineage of a hybrid with all its alleles, per cycle
+  int new_parents;                                     // per cycle and polyploid: its lineages go to or from another polyploid together
   std::vector<double> Lf[2];                           // the log-likelihoods of the loci with these alleles
   std::vector<double> each[2];                         // log-likelihoods of the loci with all alleles assigned
   static double sum(const std::vector<double> &y) { double x = 0; for (size_t l = 0; l < y.size(); l++) x += y[l]; return x; }
@@ -378,7 +379,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0) {}
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), new_parents(0) {}
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -1203,7 +1204,7 @@ class Chain {
     }
     for (size_t i = 0; i < n; i++) w[i] = 0.95 * w[i] + 0.05 / n;
   }
-  static size_t choose_by(const std::vector<double> &w) {
+  static size_t choose_by(const std::vector<double> &w) {           // probabilities, their sum is 1
     double u = u01();
     size_t i = 0;
     while (i + 1 < w.size() && (u -= w[i]) > 0) i++;
@@ -1815,6 +1816,241 @@ class Chain {
     }
     accept_clade(x.T, g, z, x.q, m, &h);
   }
+  // ---- a descendant changes its parent ----
+  // A descendant has a lineage next to every lineage of its parent. To change to another parent (often a close
+  // relative of the first one), all of them have to move at the same time: in between, it would have no polyploid
+  // parent, or only a part of it. So all lineages of polyploid c are taken out of the tree here, and some of them
+  // come back at other places. With `with`, a lineage of c takes along the lineages of these species
+  // that are in the same clade. The rest of the tree (X) stays as it is, and the way back starts from the same X.
+  struct Unit { int node, at, slot; double share; };                // a clade; on the branch of X above `at`, with this share of the branch below it
+  struct Rest {
+    Tree X;
+    std::vector<int> o, size, depth;                               // nodes, leaves below them, steps from the root
+    std::vector<double> height;                                    // distance from the root
+    std::vector<std::vector<int>> name;                            // species below, if all are polyploids and none is there twice
+    std::vector<int> e;                                            // possible places (not above a clade of `with` alone: it would become a part of the unit)
+  };
+  bool take_units(int c, const std::vector<char> &with, std::vector<Unit> &units, Rest &r) const {
+    std::vector<int> o;
+    postorder(T, T.root, o);
+    std::vector<char> inside(T.v.size(), 0), alone;
+    std::vector<int> first(T.v.size(), -1);                        // the first slot of c below
+    for (size_t i = 0; i < o.size(); i++) {
+      const Node &x = T.v[o[i]];
+      if (x.left < 0) { const int s = owner[x.tip]; inside[o[i]] = s == c || with[s]; if (s == c) first[o[i]] = x.tip; continue; }
+      inside[o[i]] = inside[x.left] && inside[x.right];
+      const int a = first[x.left], b = first[x.right];
+      first[o[i]] = a < 0 ? b : b < 0 ? a : std::min(a, b);
+    }
+    std::vector<char> gone(T.v.size(), 0), unit(T.v.size(), 0);
+    units.clear();
+    for (size_t i = 0; i < o.size(); i++) {
+      const int v = o[i], p = T.v[v].parent;
+      if (v != T.root && inside[v] && first[v] >= 0 && !inside[p]) { units.push_back(Unit{v, -1, first[v], 0}); unit[v] = 1; gone[p] = 1; }
+    }
+    std::sort(units.begin(), units.end(), [](const Unit &a, const Unit &b) { return a.slot < b.slot; });
+    r.X = T;
+    for (size_t k = 0; k < units.size(); k++) {
+      Unit &u = units[k];
+      u.at = sibling(T, u.node);
+      while (gone[u.at]) u.at = unit[T.v[u.at].left] ? T.v[u.at].right : T.v[u.at].left;
+      for (int v = u.at; v != T.v[u.node].parent; v = T.v[v].parent) u.share += T.v[v].length;
+      const int p = r.X.v[u.node].parent;
+      remove_leaf(r.X, u.node);
+      r.X.v[u.node].parent = p;                                    // (for put_units())
+    }
+    for (size_t k = 0; k < units.size(); k++) {
+      if (!place(r.X, units[k].at)) return false;
+      units[k].share /= r.X.v[units[k].at].length;
+    }
+    const size_t n = r.X.v.size();
+    r.o.clear(); r.e.clear();
+    postorder(r.X, r.X.root, r.o);
+    r.size.assign(n, 0); r.depth.assign(n, 0); r.height.assign(n, 0.0); r.name.assign(n, std::vector<int>());
+    for (size_t i = r.o.size(); i-- > 0;) if (r.o[i] != r.X.root) { const int v = r.o[i], p = r.X.v[v].parent; r.depth[v] = r.depth[p] + 1; r.height[v] = r.height[p] + r.X.v[v].length; }
+    alone.assign(n, 0);
+    for (size_t i = 0; i < r.o.size(); i++) {
+      const int v = r.o[i];
+      const Node &x = r.X.v[v];
+      alone[v] = x.left < 0 ? inside[v] : alone[x.left] && alone[x.right];
+      if (place(r.X, v) && !alone[v]) r.e.push_back(v);
+      if (x.left < 0) { r.size[v] = 1; if (sp[owner[x.tip]].kind == POLYPLOID) r.name[v].push_back(owner[x.tip]); continue; }
+      r.size[v] = r.size[x.left] + r.size[x.right];
+      const std::vector<int> &a = r.name[x.left], &b = r.name[x.right];
+      if (a.empty() || b.empty()) continue;
+      std::merge(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(r.name[v]));
+      if (std::adjacent_find(r.name[v].begin(), r.name[v].end()) != r.name[v].end()) r.name[v].clear();
+    }
+    return true;
+  }
+  static Tree put_units(const Rest &r, std::vector<Unit> units) {
+    Tree N = r.X;
+    std::sort(units.begin(), units.end(), [](const Unit &a, const Unit &b) { return a.at != b.at ? a.at < b.at : a.share < b.share; });
+    for (size_t i = 0; i < units.size();) {
+      const int at = units[i].at, q = r.X.v[at].parent;
+      const double t = r.X.v[at].length;
+      int now = at;
+      double below = 0;
+      for (; i < units.size() && units[i].at == at; i++) {
+        const int u = units[i].node, p = r.X.v[u].parent;
+        N.v[now].length = (units[i].share - below) * t; N.v[now].parent = p;
+        N.v[p].left = now; N.v[p].right = u; N.v[p].tip = -1;
+        now = p; below = units[i].share;
+      }
+      N.v[now].length = (1 - below) * t; N.v[now].parent = q;
+      if (N.v[q].left == at) N.v[q].left = now; else N.v[q].right = now;
+    }
+    return N;
+  }
+  // How far are two branches from each other? Leaves below their last common ancestor, then the length of the way
+  static std::pair<int, double> way(const Rest &r, int a, int b) {
+    int x = a, y = b;
+    while (x != y) if (r.depth[x] >= r.depth[y]) x = r.X.v[x].parent; else y = r.X.v[y].parent;
+    return std::make_pair(r.size[x], (r.height[a] - r.height[x]) + (r.height[b] - r.height[x]));
+  }
+  static int steps(const Rest &r, int a, int b) {
+    int x = a, y = b, n = 0;
+    for (; x != y; n++) if (r.depth[x] >= r.depth[y]) x = r.X.v[x].parent; else y = r.X.v[y].parent;
+    return n;
+  }
+  // Pairs of a's and b's: always the two that are closest to each other. -1: nothing left. (The same with a and b exchanged.)
+  static std::vector<int> partners(const Rest &r, const std::vector<int> &a, const std::vector<int> &b) {
+    std::vector<int> out(a.size(), -1);
+    std::vector<char> used(b.size(), 0);
+    std::vector<std::vector<std::pair<int, double>>> d(a.size());
+    for (size_t i = 0; i < a.size(); i++) for (size_t j = 0; j < b.size(); j++) d[i].push_back(way(r, a[i], b[j]));
+    for (size_t k = 0; k < std::min(a.size(), b.size()); k++) {
+      int x = -1, y = -1;
+      for (size_t i = 0; i < a.size(); i++) if (out[i] < 0) for (size_t j = 0; j < b.size(); j++) if (!used[j] && (x < 0 || d[i][j] < d[x][y])) { x = (int)i; y = (int)j; }
+      out[x] = y; used[y] = 1;
+    }
+    return out;
+  }
+  // The relatives to which some units (`m`: yes or no for each) can move from their places next to `name`: to every one of
+  // these places belongs one next to the relative. `to`: these places; weight: close relatives are better.
+  struct Relative { std::vector<int> name, to; double weight; };
+  std::vector<Relative> relatives(const Rest &r, const std::map<std::vector<int>, std::vector<int>> &nodes, const std::vector<Unit> &units, const std::vector<char> &m,
+                                  const std::vector<int> &name, const std::vector<char> &with) const {
+    std::vector<Relative> out;
+    const std::vector<int> &a = nodes.at(name);
+    for (std::map<std::vector<int>, std::vector<int>>::const_iterator x = nodes.begin(); x != nodes.end(); ++x) {
+      if (x->first == name) continue;
+      bool good = false;
+      for (size_t k = 0; k < x->first.size(); k++) if (!with[x->first[k]]) good = true;    // (otherwise it would become a part of the unit)
+      for (size_t k = 0; k < units.size() && good; k++) if (!m[k] && r.name[units[k].at] == x->first) good = false;
+      if (!good) continue;
+      const std::vector<int> p = partners(r, a, x->second);
+      Relative y;
+      y.name = x->first; y.weight = 0;
+      int n = 0;
+      for (size_t k = 0; k < units.size() && good; k++) if (m[k]) {
+        const int i = p[std::find(a.begin(), a.end(), units[k].at) - a.begin()];
+        if (i < 0) { good = false; break; }
+        y.to.push_back(x->second[i]);
+        y.weight += way(r, units[k].at, x->second[i]).first; n++;
+      }
+      if (!good) continue;
+      y.weight = std::pow(y.weight / n, -2.0);
+      out.push_back(y);
+    }
+    return out;
+  }
+  // From one parent (or group of relatives) to another one, with all lineages that are next to it
+  void follow(int c, const std::vector<char> &with) {
+    std::pair<double, double> &m = moves["another parent"];
+    m.first++;
+    std::vector<Unit> units;
+    Rest r;
+    if (!take_units(c, with, units, r)) return;
+    const std::vector<int> old = r.name[units[pick((int)units.size())].at];
+    if (old.empty()) return;
+    std::map<std::vector<int>, std::vector<int>> nodes;
+    for (size_t i = 0; i < r.o.size(); i++) if (!r.name[r.o[i]].empty()) nodes[r.name[r.o[i]]].push_back(r.o[i]);
+    std::vector<char> now;
+    for (size_t k = 0; k < units.size(); k++) now.push_back(r.name[units[k].at] == old);
+    const std::vector<Relative> x = relatives(r, nodes, units, now, old, with);
+    if (x.empty()) return;
+    std::vector<double> w;
+    double all = 0, back = 0, q = 0;
+    for (size_t k = 0; k < x.size(); k++) { w.push_back(x[k].weight); all += x[k].weight; }
+    for (size_t k = 0; k < w.size(); k++) w[k] /= all;
+    const Relative &to = x[choose_by(w)];
+    for (size_t k = 0, i = 0; k < units.size(); k++) if (now[k]) { q += std::log(r.X.v[to.to[i]].length / r.X.v[units[k].at].length); units[k].at = to.to[i++]; }
+    const std::vector<Relative> y = relatives(r, nodes, units, now, to.name, with);
+    bool found = false;
+    for (size_t k = 0; k < y.size(); k++) { back += y[k].weight; if (y[k].name == old) found = true; }
+    if (!found) return;
+    Tree N = put_units(r, units);
+    m.first--;                                                     // (accept_free() counts, too)
+    accept_free(N, q + std::log(all / back), "another parent", true);
+  }
+  // The probability of every place for a lineage that leaves the branch j: it stays there, or it goes to another one, mostly near
+  static std::vector<double> departures(const Rest &r, int j) {
+    std::vector<double> w;
+    double sum = 0;
+    for (size_t i = 0; i < r.e.size(); i++) { w.push_back(r.e[i] == j ? 0 : std::pow(3.0, -steps(r, r.e[i], j))); sum += w[i]; }
+    for (size_t i = 0; i < w.size(); i++) w[i] = r.e[i] == j ? 0.4 : 0.5 * w[i] / sum + 0.1 / (w.size() - 1);
+    return w;
+  }
+  // If c is a descendant of t, some of its lineages leave it. If not, the closest ones go to the lineages of t.
+  void adopt(int c, const std::vector<char> &with, int t) {
+    static const char *const join = "to a parent", *const leave = "from a parent";
+    std::vector<Unit> units;
+    Rest r;
+    if (!take_units(c, with, units, r) || r.e.size() < 2) return;
+    std::vector<int> to;                                           // the lineages of t
+    for (int k = 0; k < sp[t].slots; k++) for (size_t i = 0; i < r.o.size(); i++) if (r.X.v[r.o[i]].tip == sp[t].slot + k) to.push_back(r.o[i]);
+    const auto there = [&](int j) { std::vector<int> k; for (size_t i = 0; i < units.size(); i++) if (units[i].at == j) k.push_back((int)i); return k; };
+    const auto child = [&]() { for (size_t j = 0; j < to.size(); j++) if (there(to[j]).empty()) return false; return true; };
+    const auto closest = [&]() { std::vector<int> at; for (size_t i = 0; i < units.size(); i++) at.push_back(units[i].at); return partners(r, to, at); };
+    const bool before = child();
+    moves[before ? leave : join].first++;
+    if (units.size() < to.size()) return;
+    double q = 0;
+    if (!before) {
+      const std::vector<int> k = closest();
+      for (size_t j = 0; j < to.size(); j++) {
+        Unit &u = units[k[j]];
+        q += std::log(departures(r, to[j])[where(r.e, u.at)]);
+        if (u.at == to[j]) continue;
+        q += std::log(r.X.v[to[j]].length / r.X.v[u.at].length);
+        u.at = to[j]; u.share = u01();
+      }
+      for (size_t j = 0; j < to.size(); j++) q -= std::log((double)there(to[j]).size());
+    } else {
+      std::vector<int> k;
+      for (size_t j = 0; j < to.size(); j++) { const std::vector<int> x = there(to[j]); k.push_back(any(x)); q += std::log((double)x.size()); }
+      for (size_t j = 0; j < to.size(); j++) {
+        const std::vector<double> w = departures(r, to[j]);
+        const size_t i = choose_by(w);
+        q -= std::log(w[i]);
+        if (r.e[i] == to[j]) continue;
+        Unit &u = units[k[j]];
+        q += std::log(r.X.v[r.e[i]].length / r.X.v[u.at].length);
+        u.at = r.e[i]; u.share = u01();
+      }
+      if (child() || closest() != k) return;                       // (there would be no way back)
+    }
+    Tree N = put_units(r, units);
+    moves[before ? leave : join].first--;                          // (accept_free() counts, too)
+    accept_free(N, q, before ? leave : join, true);
+  }
+  void change_parent(int c, int n) {
+    std::vector<int> others;
+    for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind == POLYPLOID && (int)s != c) others.push_back((int)s);
+    if (others.empty() || sp[c].kind != POLYPLOID) return;
+    for (int i = 0; i < n; i++) {
+      if (i % 16 == 0) check_interrupt();
+      std::vector<char> with(sp.size(), 0);
+      const int kind = pick(3);                                    // alone, with possible descendants, or with all that are not lower
+      with[c] = 1;
+      for (size_t k = 0; k < others.size(); k++) if (kind && (may_descend(sp[c].ploidy, sp[others[k]].ploidy) || (kind == 2 && sp[others[k]].ploidy >= sp[c].ploidy))) with[others[k]] = 1;
+      if (u01() < 0.5) { follow(c, with); continue; }
+      std::vector<int> t;
+      for (size_t k = 0; k < others.size(); k++) if (!with[others[k]] && may_descend(sp[others[k]].ploidy, sp[c].ploidy)) t.push_back(others[k]);
+      if (!t.empty()) adopt(c, with, any(t));
+    }
+  }
   void ready() {                                                    // after a change of the assignment
     for (int k = 0; k <= last; k++) {
       if (!prior_only) for (size_t l = 0; l < loci.size(); l++) loci[l].all[k] = data(k, loci[l], loci[l].now, -1);
@@ -1840,7 +2076,7 @@ class Chain {
     each[COARSE].clear(); each[FINE].clear();                       // (the state may come from another chain)
     if (!focal_moves) { free(free_moves); return; }
     if (!possible([&] { ready(); })) each[last].assign(loci.size(), NA_REAL);
-    for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); couples(o[i], pairs, 6); if (sp[o[i]].kind == HYBRID) blend(o[i], blends); revise(o[i], times); deal(new_deals); free(free_moves); }
+    for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); couples(o[i], pairs, 6); if (sp[o[i]].kind == HYBRID) blend(o[i], blends); revise(o[i], times); deal(new_deals); free(free_moves); if (!ISNAN(total())) change_parent(o[i], new_parents); }
     if (!ISNAN(total())) for (int i = 0; i < joint_moves; i++) { check_interrupt(); together(); }
   }
   // The log-likelihoods of the loci that this chain would calculate for the state of another one
@@ -2296,6 +2532,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 26) C.new_deals = (int)c[26];
     if (Rf_length(control) > 27) C.most_two = std::max(2, (int)c[27]);
     if (Rf_length(control) > 28) C.blends = (int)c[28];
+    if (Rf_length(control) > 29) C.new_parents = (int)c[29];
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;
@@ -2423,7 +2660,8 @@ extern "C" {
 //   trees that grow side by side, pairs of sources per cycle and polyploid with many alleles,
 //   new deals of the alleles below two branches, at one locus, per cycle and polyploid, and the
 //   most alleles that are summed at a locus for a pair of sources, and changes of the
-//   second lineage of a possible hybrid with all its alleles, per cycle
+//   second lineage of a possible hybrid with all its alleles, per cycle, and changes of the parent of
+//   a polyploid with all its lineages, per cycle and polyploid
 // Returns a list with a table of the sources of every sample, the trees, the
 // log-likelihoods, and `limits` (see class Chain; four numbers per species).
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
