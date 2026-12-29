@@ -5,7 +5,8 @@
 # The history of the species is drawn at random: it is NOT that of Leucanthemum.
 #
 # 19 diploid species (39 accessions), some of them hybrids; 38 polyploids from 4x to 22x (69 accessions);
-# nine nuclear loci. Polyploids come from diploids and from other polyploids, by any cross that
+# nine nuclear loci (the tenth marker of the real data, the combined chloroplast regions, is not
+# simulated). Polyploids come from diploids and from other polyploids, by any cross that
 # the ploidies allow, or from another species of the same ploidy.
 #
 # Needs the packages ape and phangorn, and the program iqtree2 for the gene trees.

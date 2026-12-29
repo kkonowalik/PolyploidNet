@@ -647,7 +647,8 @@ one on average?
 ### Data like those of *Leucanthemum*
 
 How does it work with many polyploids, high ploidies and few loci? We simulated data with the structure of
-the *Leucanthemum* data of Konowalik (2015, <https://doi.org/10.5283/epub.30913>, chapters 1 and 2): nine loci with
+the *Leucanthemum* data of Konowalik (2015, <https://doi.org/10.5283/epub.30913>, chapters 1 and 2): nine nuclear loci (the real data
+have a tenth marker, the combined chloroplast regions, which we did not simulate here) with
 the published lengths and variability, 19 diploid species with 39 accessions, several accessions for most
 polyploids, and similar numbers of alleles. **The histories are random, not those of the real species.** Three
 of the diploids are hybrids. The gene trees were estimated from the
@@ -679,15 +680,15 @@ for data of this size.
   (0.44). The table `polyploid_groups` and the printout give the sum for such groups.
 
 **What does the rule for one simple cross do?** (`cross_prior`) An octoploid P with a tetraploid parent Q (from A x B), and
-another tetraploid R in the data; eight loci, true gene trees, two chains of 200 cycles, five or six data sets each. In how many
+another tetraploid R in the data; eight loci, true gene trees, two chains of 200 cycles, six data sets each. In how many
 was the most probable origin right, and (in brackets) which probability had the right one on average?
 
 | True origin of P | `cross_prior = 0.75` (default) | `cross_prior = 0` |
 |---|---|---|
 | Q x R, one cross | 6 of 6 (0.95) | 2 of 6 (0.32) |
-| Q x C x D; R also comes from C x D, at the same time | 3 of 6 (0.47) | 5 of 5 (0.83) |
-| Q x C x D; R also comes from C x D, but 0.8 coalescent units earlier | 6 of 6 (0.81) | 5 of 5 (0.93) |
-| Q x C x E; R is an autotetraploid from D | 4 of 6 (0.50) | 5 of 5 (0.77) |
+| Q x C x D; R also comes from C x D, at the same time | 3 of 6 (0.47) | 6 of 6 (0.83) |
+| Q x C x D; R also comes from C x D, but 0.8 coalescent units earlier | 6 of 6 (0.81) | 6 of 6 (0.94) |
+| Q x C x E; R is an autotetraploid from D | 4 of 6 (0.50) | 6 of 6 (0.80) |
 
 The rule finds true simple crosses, and its price are some origins in several steps. In the second line, Q x R was
 preferred three times (0.65 to 0.88), although R was not a parent: it is the simpler explanation of nearly the same gene trees. In
