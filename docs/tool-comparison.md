@@ -1,6 +1,6 @@
 # PolyploidNet and other programs for polyploid phylogenies
 
-2026-12-26. Six programs that start from gene trees were run on the same data:
+2026-12-29. Six programs that start from gene trees were run on the same data:
 simulated gene trees with known parents, and the data of the 2017 paper. The
 script is `inst/scripts/tool-comparison.R`. We wrote PolyploidNet, so please read
 the [limits of this comparison](#limits-of-this-comparison) as well.
@@ -75,7 +75,7 @@ tree only by incomplete lineage sorting. All programs got the same trees.
 
 | | 4x allo | 4x allo, close | 4x allo, very close | 4x auto | 4x auto, very close relative | 6x allo | 8x allo | **all** |
 |---|---|---|---|---|---|---|---|---|
-| **PolyploidNet, `parent_probabilities()`** | 49 | 48 | 38 | 50 | 41 | 50 | 50 | **93%** |
+| **PolyploidNet, `parent_probabilities()`** | 49 | 48 | 39 | 50 | 40 | 50 | 49 | **93%** |
 | **PolyploidNet, `infer_parents()`** | 49 | 47 | 37 | 50 | 43 | 50 | 50 | **93%** |
 | PolyploidNet, `compare_subgenomes()` | 49 | 48 | 36 | 48 | 34 | 50 | 49 | 90% |
 | Polyphest | 49 | 44 | 30 | 50 | 37 | 50 | 47 | 88% |
@@ -88,11 +88,11 @@ tree only by incomplete lineage sorting. All programs got the same trees.
 for each data set. "All" is the mean of the cases that a program was run with.
 
 - **`parent_probabilities()`** (the most probable tree; two chains of 400 cycles) and
-  `infer_parents()` use the same likelihood, and they agree in 689 of 700 data sets on whether
-  the parents are right: 7 times only the first one was right, 4 times only the second.
+  `infer_parents()` use the same likelihood, and they agree in 688 of 700 data sets on whether
+  the parents are right: 7 times only the first one was right, 5 times only the second.
 - **Is the difference more than chance?** With ML trees, `parent_probabilities()` was right
   and Polyphest wrong in 32 data sets, and the other way round in 5 (sign test:
-  p = 0.000007; true trees: 25 and 6, p = 0.0009). `infer_parents()` was right
+  p = 0.000007; true trees: 24 and 6, p = 0.001). `infer_parents()` was right
   and Polyphest wrong in 29 data sets, and the other way round in 5 (sign test:
   p = 0.00004; true trees: 26 and 7, p = 0.001). For `compare_subgenomes()` it was 17
   and 4 (p = 0.007), and for all other programs the difference was larger.
@@ -111,8 +111,8 @@ for each data set. "All" is the mean of the cases that a program was run with.
 
   | Probability | below 0.5 | 0.5 to 0.6 | 0.6 to 0.7 | 0.7 to 0.8 | 0.8 to 0.9 | 0.9 to 0.95 | above 0.95 |
   |---|---|---|---|---|---|---|---|
-  | Data sets | 57 | 52 | 48 | 56 | 100 | 75 | 312 |
-  | Right | 60% | 75% | 88% | 91% | 99% | 99% | 100% |
+  | Data sets | 54 | 50 | 52 | 52 | 106 | 78 | 308 |
+  | Right | 59% | 74% | 83% | 92% | 100% | 97% | 100% |
 
   They were right more often than the probabilities say, probably because the parents in these
   data are clearer than in the average tree of the prior, where branches can be very short.
@@ -129,7 +129,10 @@ for each data set. "All" is the mean of the cases that a program was run with.
   parent have more than two lineages in the tree, made two more of them right (both
   octoploids) and none wrong. The settings were not adjusted to these data.
   `parent_probabilities()` is newer than the data, so for this function the test is not
-  independent, but it has no settings that were chosen with these results.
+  independent, but it has no settings that were chosen with these results. We ran it twice on these
+  data: an earlier version, and the final one, which takes about five times longer because it changes the trees in more
+  ways in every cycle, so that independent runs agree better also for large data. Both were right in 93%, and they
+  differ in 5 of the 700 data sets.
 
 **Seconds per data set** (median of a few data sets for each case, ML trees, one
 processor core):
@@ -138,7 +141,7 @@ processor core):
 |---|---|---|---|
 | PolyploidNet, best MUL tree only | 0.05 | 0.3 | 0.5 |
 | PolyploidNet, `infer_parents()` | 0.2 | 0.6 | 0.8 |
-| PolyploidNet, `parent_probabilities()` | 6 | 14 | 8 |
+| PolyploidNet, `parent_probabilities()` | 42 | 52 | 57 |
 | PolyploidNet, `compare_subgenomes()` | 0.2 | 0.8 | 1.0 |
 | PADRE | 0.2 | 0.2 | 0.2 |
 | Polyphest | 0.5 | 0.6 | 0.6 |
