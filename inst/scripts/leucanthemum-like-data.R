@@ -5,13 +5,13 @@
 # The history of the species is drawn at random: it is NOT that of Leucanthemum.
 #
 # 19 diploid species (39 accessions), some of them hybrids; 38 polyploids from 4x to 22x (69 accessions);
-# nine nuclear loci (the tenth marker of the real data, the combined chloroplast regions, is not
-# simulated). Polyploids come from diploids and from other polyploids, by any cross that
+# nine nuclear loci and, with "cpDNA", the combined chloroplast regions as a tenth marker: one haplotype per
+# accession, inherited from the mother. Polyploids come from diploids and from other polyploids, by any cross that
 # the ploidies allow, or from another species of the same ploidy.
 #
 # Needs the packages ape and phangorn, and the program iqtree2 for the gene trees.
 #
-#   Rscript leucanthemum-like-data.R simulate <seed> <file.rds> [polyploids, for example 2,5,6,9,17,19,24,30,34]
+#   Rscript leucanthemum-like-data.R simulate <seed> <file.rds> [polyploids, for example 2,5,6,9,17,19,24,30,34, or all] [cpDNA]
 #   Rscript leucanthemum-like-data.R trees    <file.rds>
 #   Rscript leucanthemum-like-data.R analyse  <file.rds> <true|estimated> <result.rds> [cores]
 #   Rscript leucanthemum-like-data.R compare  <result.rds>
@@ -40,6 +40,7 @@ locus_table <- data.frame(
   shape = c(.545, .448, .544, .72, 1.144, 3.349, .301, .421, 2.765),
   informative = c(74, 122, 101, 104, 47, 97, 98, 77, 17)
 )
+chloroplast <- data.frame(name = "cpDNA", sites = 1600, shape = .271, informative = 43)
 
 # ---- a random history ----
 
@@ -122,7 +123,7 @@ lineages <- function(h, apart = 0.05) {
   known <- all <- list()
   for (p in h$plan) {
     new <- NULL
-    k <- 0
+    k <- mother <- 0
     for (f in p$from) {
       if (!is.null(known[[f$of]])) {
         q <- known[[f$of]]
@@ -138,6 +139,8 @@ lineages <- function(h, apart = 0.05) {
         use <- f$of
         n <- f$sets / 2
       }
+      # the first parent is the mother (the order is random). A polyploid mother has the chloroplast of its own mother
+      if (!k) mother <- if (is.null(known[[f$of]])) 1 else max(1, match(known[[f$of]]$tip[known[[f$of]]$mother], use, nomatch = 1))
       for (i in seq_along(use)) {
         k <- k + 1
         id <- sprintf("%s.1_%d", p$name, k)
@@ -145,11 +148,12 @@ lineages <- function(h, apart = 0.05) {
         new <- rbind(new, data.frame(tip = id, genomes = n[i]))
       }
     }
+    new$mother <- seq_len(nrow(new)) == mother
     known[[p$name]] <- new
     for (a in seq_len(max(h$acc))) {
       id <- sub("\\.1_", sprintf(".%d_", a), new$tip)
       if (a > 1) for (i in seq_along(id)) tr <- attach_tip(tr, new$tip[i], id[i], min(apart, 0.8 * p$age))
-      all[[paste0(p$name, ".", a)]] <- data.frame(species = p$name, accession = paste0(p$name, ".", a), ploidy = p$ploidy, tip = id, genomes = new$genomes)
+      all[[paste0(p$name, ".", a)]] <- data.frame(species = p$name, accession = paste0(p$name, ".", a), ploidy = p$ploidy, tip = id, genomes = new$genomes, mother = new$mother)
     }
   }
   L <- do.call(rbind, all)
@@ -161,7 +165,7 @@ lineages <- function(h, apart = 0.05) {
 
 # Two copies per genome. Identical copies of an accession are one allele, and a share `lost` of the alleles is
 # not found, but at least one per accession. `theta`: differences between two alleles of a species at an average locus.
-simulate_data <- function(h, seed, theta = 2.5, lost = 0.15) {
+simulate_data <- function(h, seed, theta = 2.5, lost = 0.15, cpDNA = FALSE) {
   force(h) # (drawing the history sets a seed, too)
   set.seed(seed)
   x <- lineages(h)
@@ -169,26 +173,38 @@ simulate_data <- function(h, seed, theta = 2.5, lost = 0.15) {
   D <- setdiff(x$tree$tip.label, c(L$tip, paste0(names(h$hybrids), "_h"), "OUT"))
   dip <- setNames(rep_len(diploid_accessions, length(D)), sort(D))
   tables <- sequences <- true <- list()
-  for (l in seq_len(nrow(locus_table))) {
-    loc <- locus_table[l, ]
+  loci <- rbind(locus_table, if (cpDNA) chloroplast)
+  for (l in seq_len(nrow(loci))) {
+    loc <- loci[l, ]
+    haploid <- loc$name == chloroplast$name
     n <- setNames(numeric(length(x$tree$tip.label)), x$tree$tip.label)
     n[names(dip)] <- 2 * dip
     n["OUT"] <- 4
     n[L$tip] <- 2 * L$genomes
+    if (haploid) {
+      n[names(dip)] <- dip
+      n["OUT"] <- 2
+      n[L$tip] <- as.integer(L$mother)
+    }
     second <- lapply(names(h$hybrids), function(s) rbinom(n[[s]], 1, h$hybrids[[s]]))
     names(second) <- names(h$hybrids)
     for (s in names(second)) {
       n[[paste0(s, "_h")]] <- sum(second[[s]])
       n[[s]] <- n[[s]] - sum(second[[s]])
     }
-    g <- simulate_gene_trees(x$tree, 1, n)[[1]]
+    # (only half as many copies of the chloroplast as of a nuclear gene are passed on: branches are twice as long
+    # in coalescent units)
+    st <- x$tree
+    if (haploid) st$edge.length <- 2 * st$edge.length
+    g <- simulate_gene_trees(st, 1, n)[[1]]
+    if (haploid) g$edge.length <- g$edge.length / 2
     from <- sub("_a[0-9]+$", "", g$tip.label)
     i <- match(from, L$tip)
     poly <- !is.na(i)
     species <- ifelse(poly, L$species[i], sub("_h$", "", from))
     accession <- ifelse(poly, L$accession[i], NA)
     j <- ave(seq_along(species), species, FUN = function(v) sample(length(v)))
-    accession[!poly] <- paste0(species[!poly], ".", (j[!poly] + 1) %/% 2)
+    accession[!poly] <- paste0(species[!poly], ".", if (haploid) j[!poly] else (j[!poly] + 1) %/% 2)
     # sequences: HKY model with four classes of sites
     t <- g
     t$edge.length <- t$edge.length * theta / 2 / loc$sites * loc$informative / mean(locus_table$informative)
@@ -200,7 +216,7 @@ simulate_data <- function(h, seed, theta = 2.5, lost = 0.15) {
     key <- apply(s, 1, paste, collapse = "")[g$tip.label]
     ok <- !duplicated(paste(accession, key))
     k <- which(ok & !accession %in% c("OUT.1", "OUT.2"))
-    k <- k[runif(length(k)) < lost]
+    k <- if (haploid) integer() else k[runif(length(k)) < lost]
     for (a in unique(accession[k])) {
       v <- which(ok & accession == a)
       w <- intersect(k, v)
@@ -260,8 +276,10 @@ compare <- function(x) {
 a <- commandArgs(TRUE)
 if (length(a)) switch(a[1],
   simulate = {
-    keep <- if (length(a) > 3) as.integer(strsplit(a[4], ",")[[1]]) else seq_len(nrow(polyploid_table))
-    saveRDS(simulate_data(random_history(as.integer(a[2]), keep), as.integer(a[2])), a[3])
+    cp <- "cpDNA" %in% a
+    b <- setdiff(a, c("cpDNA", "all"))
+    keep <- if (length(b) > 3) as.integer(strsplit(b[4], ",")[[1]]) else seq_len(nrow(polyploid_table))
+    saveRDS(simulate_data(random_history(as.integer(a[2]), keep), as.integer(a[2]), cpDNA = cp), a[3])
   },
   trees = {
     r <- readRDS(a[2])
