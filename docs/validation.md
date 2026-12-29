@@ -650,27 +650,46 @@ How does it work with many polyploids, high ploidies and few loci? We simulated 
 the *Leucanthemum* data of Konowalik (2015, <https://doi.org/10.5283/epub.30913>, chapters 1 and 2): nine loci with
 the published lengths and variability, 19 diploid species with 39 accessions, several accessions for most
 polyploids, and similar numbers of alleles. **The histories are random, not those of the real species.** Three
-of the diploids are hybrids, which the analysis was not told. The gene trees were estimated from the
+of the diploids are hybrids. The gene trees were estimated from the
 simulated sequences, and two thirds of their branches were unresolved. The script is
-`inst/scripts/leucanthemum-like-data.R`.
+`inst/scripts/leucanthemum-like-data.R`. The accessions of every polyploid were analysed together, which is the default
+for data of this size.
 
-**Nine polyploids from 4x to 10x**, about 120 alleles per locus, four chains of 600 cycles (2.2 hours on four
-cores):
+**Nine polyploids from 4x to 10x**, about 120 alleles per locus, two chains of 400 cycles, once with `hybrids = TRUE`
+(every diploid can be a hybrid) and once without. The probability of the true parents:
 
-| Polyploid | True origin | Probability of these parents | Exactly right? |
+| Polyploid | True origin | With `hybrids = TRUE` | Without |
 |---|---|---|---|
-| P4a, P4d (4x) | autotetraploid from D10, then two species | 1.00 | yes |
-| P4b, P4c (4x) | autotetraploid from D01, then two species | 1.00 | yes |
-| P6a, P6b, P6c (6x) | P4a x D06, then three species | D06: 1.00; P4a + P4d (their ancestor or a relative): 0.77 to 0.83 | yes |
-| P8a (8x) | P6c x D14 | D14: 1.00; P6c: 0.07, P6a: 0.25, P6b: 0.13, the ancestor of the three: 0.32 | the species of the 6x is not certain |
-| P10a (10x) | P8a x D11 | D11: 0.98; P8a: 0.38, or its parents D14 (0.59) and one of the 6x | the 8x is not certain |
+| P4a, P4d (4x) | autotetraploid from D10, then two species | 0.98, 0.97 | 1.00, 1.00 |
+| P4b, P4c (4x) | autotetraploid from D01, then two species | 1.00, 1.00 | 1.00, 1.00 |
+| P6a, P6b, P6c (6x) | P4a x D06, then three species | D06: 1.00; P4a, P4d or their ancestor: above 0.99 for all three | D06: 1.00; P4a, P4d or their ancestor: 0.57, 0.63, 0.87; **wrong:** D10 0.83, 0.84, 0.52 |
+| P8a (8x) | P6c x D14 | D14: 1.00; P6a, P6b, P6c or their ancestor: above 0.99 | the same |
+| P10a (10x) | P8a x D11 | D11: 0.94; P8a: 0.99 | D11: 0.97; P8a: 0.81 |
 
-- **All nine types** (auto- or allopolyploid) and the diploid ancestors of all genomes are right, with
-  probabilities of 0.98 or more.
-- **What stays uncertain** is which of several closely related polyploids was the parent. This is what the
-  probabilities say, too: all 12 parents with a probability above 0.7 are right, and the only wrong one above 0.5 has 0.59.
-- **The chains need a long time to agree on such questions.** The largest standard error was still 0.11 after 600
-  cycles. In a first analysis without the steps in which a polyploid changes its parent with all its
-  lineages at once, it was 0.21, the chains hardly changed between related parents, and four instead of seven
-  polyploids were exactly right.
-- The accessions of every polyploid were analysed together, which is the default for data of this size.
+- **Hybrids that the analysis does not know of lead to wrong parents.** Without `hybrids`, the chains found trees with a
+  log-likelihood 220 to 250 above that of the true history (which cannot fit alleles that come from two places). All three
+  hexaploids got one more parent, the diploid from which their tetraploid parent comes. The longer the chains
+  were, the worse it became: after 160 cycles only one of them had it. With `hybrids = TRUE`, no wrong parent had a
+  probability above 0.4. So use it whenever hybrids are possible. One cycle takes about twice the time.
+- **The hybrids themselves:** two of the three were recognised (1.00 each), with the right closest species and nearly the right shares.
+  Both lineages of the third one have the same closest species. This is not a hybrid in the
+  sense of the model, and no gene tree can show it. Of the other 16 diploids, 15 had a probability below 0.1; for the last one (0.56)
+  the chains did not agree (standard error 0.12), and a note says so.
+- **What stays uncertain** is which of several sister species was the parent, for example P4a (0.51) or the ancestor of P4a and P4d
+  (0.44). The table `polyploid_groups` and the printout give the sum for such groups.
+
+**What does the rule for one simple cross do?** (`cross_prior`) An octoploid P with a tetraploid parent Q (from A x B), and
+another tetraploid R in the data; eight loci, true gene trees, two chains of 200 cycles, five or six data sets each. In how many
+was the most probable origin right, and (in brackets) which probability had the right one on average?
+
+| True origin of P | `cross_prior = 0.75` (default) | `cross_prior = 0` |
+|---|---|---|
+| Q x R, one cross | 6 of 6 (0.95) | 2 of 6 (0.32) |
+| Q x C x D; R also comes from C x D, at the same time | 3 of 6 (0.47) | 5 of 5 (0.83) |
+| Q x C x D; R also comes from C x D, but 0.8 coalescent units earlier | 6 of 6 (0.81) | 5 of 5 (0.93) |
+| Q x C x E; R is an autotetraploid from D | 4 of 6 (0.50) | 5 of 5 (0.77) |
+
+The rule finds true simple crosses, and its price are some origins in several steps. In the second line, Q x R was
+preferred three times (0.65 to 0.88), although R was not a parent: it is the simpler explanation of nearly the same gene trees. In
+the last line, Q was twice replaced by its own parents, but R was never taken for a parent. If a result
+is important, compare it with `cross_prior = 0`.

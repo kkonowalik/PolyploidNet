@@ -1216,3 +1216,26 @@ test_that("the prior does not depend on the seed", {
   expect_identical(r[[1L]]$model$data$belief, r[[2L]]$model$data$belief)
   expect_false(identical(r[[1L]]$loglik, r[[2L]]$loglik))
 })
+
+test_that("related polyploids that cannot be told apart as parents have a common probability", {
+  # Q and R are sister species, and the 6x comes from their ancestor and C
+  set.seed(4)
+  x <- probability_data("((((A:1,((Q_1:.2,R_1:.2):.1,P_1:.3):.7):.5,B:1.5):.5,((C:.5,P_2:.5):.5,D:1):1):1,O:4);", c(Q = 4L, R = 4L, P = 6L), 6)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 60, chains = 2)
+  g <- r$polyploid_groups[r$polyploid_groups$polyploid == "P", ]
+  expect_identical(g$group, "Q + R")
+  l <- r$links[r$links$polyploid == "P" & r$links$parent %in% c("Q", "R", "Q + R"), ]
+  expect_gte(g$probability, max(l$probability))
+  expect_lte(g$probability, sum(l$probability) + 1e-9)
+  # the same from the samples: P has a direct parent among these
+  s <- r$model$samples
+  d <- r$model$data
+  t <- s$table[s$table$species == match("P", d$names), ]
+  q <- match(c("Q", "R"), d$taxa) - 1L
+  hit <- vapply(split_ids(t$direct), function(i) length(i) > 0 && all(i %in% q), TRUE)
+  expect_equal(g$probability, length(unique(t$sample[hit])) / s$n)
+  expect_output(print(r), "in total: one of Q, R, or their ancestor")
+  # groups with a common member are one group; rare ones do not count
+  l <- data.frame(parent = c("a + b", "b + c", "e + f", "a"), type = c(rep("polyploids", 3), "polyploid"), probability = c(0.3, 0.2, 0.04, 0.5))
+  expect_identical(polyploid_families(l, list("a + b" = 1:2, "b + c" = 2:3, "e + f" = 5:6), list(taxa = letters)), list(1:3))
+})

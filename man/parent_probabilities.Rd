@@ -111,6 +111,8 @@ species, another \code{"polyploid"}, or a relative of several \code{"polyploids"
 chromosome \code{sets} from them. If \code{leave_out = TRUE}, \code{lowest} and \code{highest} are the range
 without any one of the loci. For a relative of several species, the list \code{groups_of} has
 their names;
+\item \code{polyploid_groups}: the same for all members of a group of related polyploids and their ancestor together, if the
+data cannot tell which of them was the parent (empty if there is no such group);
 \item \code{polyploid_parents}, \code{taxa}, \code{accessions}, \code{taxon_parents}, \code{hybrids}, \code{hybrid_parents} and \code{leave_out}: see
 above. (\code{taxa}, \code{accessions} and \code{taxon_parents} have the species in the column \code{taxon},
 \code{hybrids} in the column \code{species});
