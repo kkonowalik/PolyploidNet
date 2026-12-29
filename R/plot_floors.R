@@ -431,10 +431,15 @@ draw_floors <- function(x, by, polyploid, min, numbers, main) {
   }
   several <- l$by == "species" && any(several)
   about <- c(if (any(L$floor0 > L$floor1)) "Arrow: the parent has the higher ploidy.", if (nrow(l$ghosts)) "? and dashed lines: a relative that was not sampled, or is extinct.",
+             if (any(L$type == "polyploids")) "Dotted lines join polyploids: the parent is their ancestor, or a relative that was not sampled.",
              if (nrow(H)) "Arcs above the names: parents of a possible hybrid.",
              if (numbers && any(!is.na(L$low) & round(L$low, 2) != round(L$high, 2))) paste0("In brackets: ", paste(c(if (several) "lowest and highest value of the accessions",
                 if (!is.null(x$leave_out)) "without any one of the loci"), collapse = ", or "), "."))
-  if (length(about)) graphics::text(x0, 1.3 * line, paste(about, collapse = "  "), adj = c(0, 0.5), cex = 0.78 * cex, col = soft)
+  if (length(about)) {
+    about <- paste(about, collapse = "  ")
+    fit <- min(1, (diff(xlim) * inch - 0.16) / wide(about, 0.78 * cex))      # (smaller, if it is wider than the chart)
+    graphics::text(x0, 1.3 * line, about, adj = c(0, 0.5), cex = 0.78 * cex * fit, col = soft)
+  }
   if (!is.null(main)) graphics::title(main = main, adj = 0, col.main = ink)
   invisible(l)
 }

@@ -228,6 +228,9 @@ test_that("the published example has the parents A and B", {
   expect_identical(.Random.seed, before)
   expect_identical(again$scenarios, r$scenarios)
   out <- paste(capture.output(print(r)), collapse = "\n")
+  more <- r
+  more$links <- rbind(r$links, transform(r$links[1L, ], parent = "X + Y", type = "polyploids", probability = 0.4))
+  expect_match(paste(capture.output(print(more)), collapse = "\n"), "polyploids as a parent:\n    0.40  X + Y  (their ancestor", fixed = TRUE)
   expect_match(out, "T (4x): allopolyploid", fixed = TRUE)
   expect_match(out, "A x B", fixed = TRUE)
   expect_match(out, "how it could have come about:\n    >?[0-9.]+ +2x x 2x, and doubling")

@@ -1452,13 +1452,14 @@ print.parent_probabilities <- function(x, ...) {
     cat("  closest to a parental genome:\n")
     cat(sprintf("    %-5s %s%s\n", pr(s$probability), trunc_line(s$closest_diploids, 70L),
                 ifelse(s$sampled, "", "  (their ancestor, or a relative that was not sampled)")), sep = "")
-    r <- x$polyploid_parents
-    r <- if (is.null(r)) r else of(r)
-    r <- r[!is.na(r$parent) & r$parent >= 0.05, , drop = FALSE]
-    if (NROW(r)) {
-      r <- r[order(-r$parent), ]
+    r <- of(x$links)
+    r <- r[r$type %in% c("polyploid", "polyploids") & r$probability >= 0.05, , drop = FALSE]
+    if (nrow(r)) {
+      r <- utils::head(r[order(-r$probability), ], 6L)
+      ploidy <- x$origin$ploidy[match(r$parent, x$origin$polyploid)]
       cat("  polyploids as a parent:\n")
-      cat(sprintf("    %-5s %s (%dx)\n", pr(r$parent), r$other, r$ploidy), sep = "")
+      cat(sprintf("    %-5s %s%s\n", pr(r$probability), trunc_line(r$parent, 70L),
+                  ifelse(r$type == "polyploid", sprintf(" (%dx)", as.integer(ploidy)), "  (their ancestor, or a relative that was not sampled)")), sep = "")
     }
     w <- of(x$crosses)
     w <- utils::head(w[w$probability >= 0.05, , drop = FALSE], 3L)
