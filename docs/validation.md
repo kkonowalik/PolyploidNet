@@ -610,3 +610,34 @@ one on average?
   two alleles per species: the old limit had refused nothing in the 108 of these data sets
   that we checked. Another independent review confirmed that the first part of the chains does not
   change the result, and led to notes for single species and a limit for the memory.
+
+### Data like those of *Leucanthemum*
+
+How does it work with many polyploids, high ploidies and few loci? We simulated data with the structure of
+the *Leucanthemum* data of Konowalik (2015, <https://doi.org/10.5283/epub.30913>, chapters 1 and 2): nine loci with
+the published lengths and variability, 19 diploid species with 39 accessions, several accessions for most
+polyploids, and similar numbers of alleles. **The histories are random, not those of the real species.** Three
+of the diploids are hybrids, which the analysis was not told. The gene trees were estimated from the
+simulated sequences, and two thirds of their branches were unresolved. The script is
+`inst/scripts/leucanthemum-like-data.R`.
+
+**Nine polyploids from 4x to 10x**, about 120 alleles per locus, four chains of 600 cycles (2.2 hours on four
+cores):
+
+| Polyploid | True origin | Probability of these parents | Exactly right? |
+|---|---|---|---|
+| P4a, P4d (4x) | autotetraploid from D10, then two species | 1.00 | yes |
+| P4b, P4c (4x) | autotetraploid from D01, then two species | 1.00 | yes |
+| P6a, P6b, P6c (6x) | P4a x D06, then three species | D06: 1.00; P4a + P4d (their ancestor or a relative): 0.77 to 0.83 | yes |
+| P8a (8x) | P6c x D14 | D14: 1.00; P6c: 0.07, P6a: 0.25, P6b: 0.13, the ancestor of the three: 0.32 | the species of the 6x is not certain |
+| P10a (10x) | P8a x D11 | D11: 0.98; P8a: 0.38, or its parents D14 (0.59) and one of the 6x | the 8x is not certain |
+
+- **All nine types** (auto- or allopolyploid) and the diploid ancestors of all genomes are right, with
+  probabilities of 0.98 or more.
+- **What stays uncertain** is which of several closely related polyploids was the parent. This is what the
+  probabilities say, too: all 12 parents with a probability above 0.7 are right, and the only wrong one above 0.5 has 0.59.
+- **The chains need a long time to agree on such questions.** The largest standard error was still 0.11 after 600
+  cycles. In a first analysis without the steps in which a polyploid changes its parent with all its
+  lineages at once, it was 0.21, the chains hardly changed between related parents, and four instead of seven
+  polyploids were exactly right.
+- The accessions of every polyploid were analysed together, which is the default for data of this size.
