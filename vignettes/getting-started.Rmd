@@ -314,7 +314,9 @@ compared.
 In simulations, the assignment from a sample of trees was not better than that
 from a good single tree per locus (a consensus tree, or a maximum likelihood
 tree without branches of zero length, see section 7). The gain is in the
-support values.
+support values. The same is true for `parent_probabilities()`: it found the right parents equally
+often with final trees, with the consensus of 100 posterior trees, and with all of them
+(`sets = "average"`). So if you have the posterior sample, use its consensus, which is the default.
 
 ## 5. High and odd ploidies
 

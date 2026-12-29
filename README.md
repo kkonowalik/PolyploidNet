@@ -118,7 +118,8 @@ res <- assign_homoeologs(trees, tab, outgroup = "Species1")
 
 Gene trees are estimates. Instead of one tree per locus you can use a sample
 from a Bayesian analysis or all equally parsimonious trees, with the same
-allele table. The best result is usually the same as with a consensus tree, but
+allele table. The best result is usually the same as with one good final tree per locus
+([comparison](docs/validation.md#6-gene-trees-estimated-from-sequences)), but
 the support values then include the uncertainty of the gene trees:
 
 ```r

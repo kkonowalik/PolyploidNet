@@ -439,6 +439,23 @@ for each parent) had this value (ML and MrBayes consensus trees)?
 | 0.8 to 0.95 | 114 of 114 | 110 of 110 |
 | above 0.95 | 111 of 111 | 117 of 117 |
 
+**`parent_probabilities()`: one final tree per locus, or a sample of trees?** (version 0.6.0) The same data, five loci,
+six data sets for each kind of polyploid, two chains of 200 cycles. "Probability" is that of the true origin, "log score" the
+mean of its logarithm (0 would be perfect):
+
+| Gene trees | 200 bp: right | probability | log score | 500 bp: right | probability | log score |
+|---|---|---|---|---|---|---|
+| True gene trees | 30 of 30 | 0.83 | -0.22 | 30 of 30 | 0.83 | -0.22 |
+| ML (branches without length removed, the default) | 27 | 0.72 | -0.42 | 29 | 0.82 | -0.24 |
+| ... and support < 50% removed | 27 | 0.71 | -0.42 | 29 | 0.82 | -0.24 |
+| Consensus of 100 posterior trees (MrBayes) | 28 | 0.72 | -0.40 | 29 | 0.80 | -0.27 |
+| All 100 posterior trees, `sets = "average"` | 26 | 0.71 | -0.52 | 29 | 0.82 | -0.24 |
+
+All kinds of estimated trees are equally good within the error of this test (differences of the log score between
+0.00 and 0.05, standard errors 0.00 to 0.05). When the best origin had a probability above 0.9, it was right in all 127 cases
+(93 of them with estimated trees). Using all posterior trees one by one was not better than their consensus, and
+slightly worse with the shortest sequences: the consensus keeps only what most trees agree on.
+
 **What to do.**
 
 - **MrBayes consensus trees**, as in the 2017 study, can be used as they are.
@@ -449,9 +466,9 @@ for each parent) had this value (ML and MrBayes consensus trees)?
   the information is lost.
 - **More loci help more than anything else**: ten loci of 200 bp were better
   than five of 500 bp.
-- **Tree samples** did not give better trees than one consensus tree per locus.
-  Their benefit is that the support values include the uncertainty of the gene
-  trees.
+- **Tree samples** (100 to 1000 trees after the burn-in) did not give better results than one good tree per locus.
+  Their consensus is a good default, `sets = "consensus"`. Their benefit in `homoeolog_support()` is that the support
+  values include the uncertainty of the gene trees.
 
 Limits: 20 data sets per setting, the same substitution model for simulation
 and inference, no rate variation, no recombination, no missing alleles. Real
