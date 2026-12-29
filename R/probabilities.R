@@ -149,6 +149,12 @@
 #' alleles of the diploid at several loci.
 #'
 #' @section Hybrids among the diploids:
+#' If hybrids are possible among your diploids, use `hybrids = TRUE`, even if you do not know which species they are.
+#' It takes about twice the time. A hybrid that the analysis is not told of does not fit any place in the tree, and then the
+#' polyploids can get wrong parents to make up for it. In a simulation like the *Leucanthemum* data (nine
+#' polyploids, three of 19 diploids hybrids), five of nine polyploids were exactly right without
+#' `hybrids`, and eight with it.
+#'
 #' With `hybrids = TRUE`, or with the names of some species, a diploid can have two
 #' parental lineages, too. Each of its alleles comes from one of them, with a share that
 #' is estimated. The table `hybrids` gives the probability that these two lineages have different closest

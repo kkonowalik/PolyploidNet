@@ -178,7 +178,8 @@ probable. It answers:
   compared, and the few crosses that cannot be recognised, such as a triploid bridge.
 - **Is a parent missing?** A parent that was not sampled or is extinct is recognised if
   its lineage branched off before several of the sampled species separated.
-- **Are there hybrids among the diploids?** With `hybrids = TRUE`. The charts show their
+- **Are there hybrids among the diploids?** With `hybrids = TRUE`, which is a good choice whenever hybrids are
+  possible: if the analysis does not know of them, polyploids can get wrong parents. The charts show their
   parents, too.
 - **How sure is this?** The calculation runs until the probabilities are precise enough
   (standard error 0.02), so that independent runs agree. With `leave_out = TRUE` there is also

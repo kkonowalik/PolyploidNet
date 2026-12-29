@@ -153,7 +153,8 @@ loci_needed(p)
 ```
 
 If diploid species could be hybrids themselves, add `hybrids = TRUE`, or the names of these
-species. They then can have two parental lineages, too. `p$hybrids` gives the probabilities, and
+species. They then can have two parental lineages, too. This matters: hybrids that the analysis does not
+know of can lead to wrong parents of the polyploids. `p$hybrids` gives the probabilities, and
 the charts connect every probable hybrid with its parents by lines in a colour of its own.
 
 ### Large data sets
