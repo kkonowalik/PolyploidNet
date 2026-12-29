@@ -486,6 +486,23 @@ statements in the half with possible hybrids). An earlier test with 390 other da
 before the last change of the sampler, had deviations of the same size (up to 2.7), but in
 other statements. So we take them for chance.
 
+**High ploidies.** The rule for polyploids with more than three genomes, that one cross which explains all of them counts as a
+simpler explanation (`cross_prior`), was tested in the same way: three diploids and an outgroup, two tetraploids
+and an octoploid, five loci, 260 data sets, one chain of 300 cycles for each:
+
+| Probability | all statements | polyploid parents of the octoploid | one cross explains all its genomes |
+|---|---|---|---|
+| 0 to 0.05 | 0.01 / 0.02 (1130) | 0.01 / 0.01 (246) | 0.01 / 0.01 (83) |
+| 0.05 to 0.2 | 0.11 / 0.13 (655) | 0.11 / 0.11 (143) | 0.12 / 0.06 (34) |
+| 0.2 to 0.4 | 0.30 / 0.30 (526) | 0.30 / 0.32 (133) | 0.29 / 0.27 (41) |
+| 0.4 to 0.6 | 0.50 / 0.51 (446) | 0.49 / 0.54 (85) | 0.49 / 0.58 (19) |
+| 0.6 to 0.8 | 0.70 / 0.63 (388) | 0.71 / 0.63 (116) | 0.71 / 0.55 (29) |
+| 0.8 to 0.95 | 0.88 / 0.87 (423) | 0.88 / 0.88 (172) | 0.87 / 0.86 (43) |
+| 0.95 to 1 | 0.98 / 0.98 (332) | 0.98 / 0.99 (145) | 0.97 / 0.91 (11) |
+
+The mean probability of the 15 single statements differed from the truth by at most 2.2 standard errors. The class
+0.6 to 0.8 is a little too high again. One reason is that a single short chain has a random error of its own.
+
 The probabilities can be taken literally, as long as the model is right. More checks:
 
 - **Hybrids among the diploids** (`hybrids = TRUE`, three diploids that may all be hybrids, a

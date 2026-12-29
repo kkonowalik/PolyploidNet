@@ -22,8 +22,9 @@
 // exponential with mean 1; 1, 2, ... sources are equally probable, and so are all
 // divisions of the genomes among them. A diploid is a hybrid with probability
 // `hybrid`, and its share from the first parent is uniform. This can be multiplied by
-// factors for every polyploid (Relations): for its number of different parents, and for
-// being a descendant of another polyploid. R chooses them.
+// factors for every polyploid (Relations): for its number of different parents, for
+// being a descendant of another polyploid, and for one cross that explains all its genomes (this
+// one is multiplied by the number of other trees, see Relations::rarity). R chooses them.
 #include "coal.h"
 #include "mdc.h"
 #include <R_ext/Random.h>
@@ -73,6 +74,14 @@ int any(const std::vector<int> &x) { return x[pick((int)x.size())]; }
 inline bool may_descend(int parent, int child) {
   return parent % 2 ? 2 * parent <= child : child % 2 ? parent < 2 * child : parent < child;
 }
+// Can a polyploid with `child` chromosome sets come from one cross of parents with p and q sets? Every parent
+// gives half of its sets, or all of them (an unreduced gamete, or the hybrid doubles its chromosomes); the same rules
+// as in possible_crosses() in R.
+inline bool one_cross(int p, int q, int child) {
+  if (p == q && p == child) return false;
+  return (p % 2 == 0 && q % 2 == 0 && p / 2 + q / 2 == child) || (q % 2 == 0 && p + q / 2 == child) ||
+         (p % 2 == 0 && p / 2 + q == child) || p + q == child;
+}
 typedef std::vector<uint64_t> Bits;
 inline int count_bits(uint64_t x) { int n = 0; for (; x; x &= x - 1) n++; return n; }
 
@@ -84,13 +93,15 @@ inline int count_bits(uint64_t x) { int n = 0; for (; x; x &= x - 1) n++; return
 //   the child must not have any other lineages.
 // ANY: does `child` descend from any polyploid, or from a relative of several of them? Like
 //   PARENT, for all possible parents together.
+// SINGLE: did one cross give all lineages of `child`? They come from one or two parents, at least one of them is
+//   another polyploid (or a relative of several with the same ploidy), and the ploidies fit (one_cross()).
 struct Relation {
   int kind, child, taxon;
   std::vector<int> of;                                 // accessions
   std::vector<double> no, yes;                         // factors of the prior (logarithms), by the number of lineages
   std::vector<uint64_t> among, same;                   // leaves that matter; those of the species
 };
-enum { PARENT = 0, ORIGIN = 1, ANY = 2 };
+enum { PARENT = 0, ORIGIN = 1, ANY = 2, SINGLE = 3 };
 
 // Relationships in the tree, and the factors of the prior that depend on them
 class Relations {
@@ -102,8 +113,10 @@ class Relations {
     W = (int)(owner.size() + 63) / 64;
     dip = Bits(W, 0);
     leaves.assign(sp.size(), Bits(W, 0));
-    taxon.clear();
-    for (size_t s = 0; s < sp.size(); s++) taxon.push_back(sp[s].taxon);
+    taxon.clear(); ploidy.clear();
+    for (size_t s = 0; s < sp.size(); s++) { taxon.push_back(sp[s].taxon); ploidy.push_back(sp[s].ploidy); }
+    single.assign(sp.size(), -1);
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == SINGLE) single[list[i].child] = (int)i;
     for (size_t k = 0; k < owner.size(); k++) {
       set(leaves[owner[k]], (int)k);
       if (sp[owner[k]].kind != POLYPLOID) set(dip, (int)k);
@@ -135,13 +148,114 @@ class Relations {
     std::vector<int> o;
     std::vector<uint64_t> below;
     leaves_below(T, o, below);
+    direct(T, o, below, whole, -1, out);
+    return out;
+  }
+  double prior(const Tree &T) const {
+    if (number.empty()) return 0;
+    std::vector<int> n, whole, size;
+    state(T, n, whole, size);
+    double x = 0;
+    for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) x += number[s][n[s] - 1];
+    for (size_t i = 0; i < list.size(); i++) if (!list[i].no.empty() && !explained(i, whole)) {
+      const std::vector<double> &t = whole[i] ? list[i].yes : list[i].no;
+      x += t[cell(i, size)];
+      if (list[i].kind == SINGLE && whole[i]) x += rarity(T, list[i].child);
+    }
+    return x;
+  }
+  // Does one cross explain all lineages of the child? Then only the factor for this counts. Those for
+  // its polyploid parents (PARENT, ANY) are for all other trees: otherwise, they would be added to it.
+  bool explained(size_t i, const std::vector<int> &whole) const {
+    const int j = single[list[i].child];
+    return (list[i].kind == PARENT || list[i].kind == ANY) && j >= 0 && !list[j].yes.empty() && whole[j];
+  }
+  bool has_single(int s) const { return s < (int)single.size() && single[s] >= 0; }
+  // All ways to add the lineages of polyploid `child` to the rest of the tree, divided by those in which they
+  // come from one cross (logarithm; the latter only roughly: every lineage of the parents has at least one next to it).
+  // With this factor, one cross is about as probable as all other trees together. For a 22x with 11
+  // lineages, it is more than 1e13. The factor in the list only has to correct this a little.
+  double rarity(const Tree &T, int child) const {
+    std::vector<int> have(leaves.size(), 0);
+    int rest = 0;
+    for (size_t v = 0; v < T.v.size(); v++) if (T.v[v].tip >= 0 && T.v[v].left < 0 && (T.v[v].parent >= 0 || (int)v == T.root)) have[owner[T.v[v].tip]]++;
+    const int n = have[child];
+    for (size_t s = 0; s < have.size(); s++) if ((int)s != child) rest += have[s];
+    double x = -std::lgamma(n + 1.0), ways = 0;
+    for (int k = 0; k < n; k++) x += std::log(2.0 * (rest + k) - 1);
+    // n lineages, at least one for each of k places
+    const auto count = [&](int k) { return k > n ? 0.0 : std::exp(std::lgamma((double)n) - std::lgamma((double)k) - std::lgamma(n - k + 1.0)); };
+    const std::vector<int> &of = list[single[child]].of;
+    for (size_t a = 0; a < of.size(); a++) {
+      const int p = ploidy[of[a]], k = have[of[a]];
+      if (!k) continue;
+      if (one_cross(p, 2, ploidy[child])) ways += (2.0 * rest - 1) * count(k + 1);
+      if (one_cross(p, p, ploidy[child])) ways += count(k);
+      for (size_t b = a + 1; b < of.size(); b++) if (have[of[b]] && one_cross(p, ploidy[of[b]], ploidy[child])) ways += count(k + have[of[b]]);
+    }
+    // (0 ways: a lineage can be next to a group of several of the parents, so that fewer are enough)
+    return std::max(0.0, x - std::log(std::max(1.0, ways)));
+  }
+  // Finds the factors that give the wanted probabilities (`aims`): in a chain without data, the factor
+  // of the present state becomes a little smaller, and all others larger, in steps
+  // that get shorter and shorter (stochastic approximation). The result is the mean of
+  // the second half. Numbers of parents that never occur may be impossible (the two lineages
+  // of a hybrid diploid count as one species), so the others share their probability.
+  std::vector<std::vector<double>> aims;               // [species][number of different parents - 1]
+  std::vector<double> aim;                             // [relation]: probability that it is true, or < 0
+  void learn(const Tree &T, int now, int cycles) {
+    std::vector<int> n, whole, size;
+    state(T, n, whole, size);
+    if (now == 1) {
+      visits.resize(list.size());
+      for (size_t i = 0; i < list.size(); i++) visits[i].assign(list[i].yes.size(), 0);
+      last = turns = visits;
+      seen.resize(number.size());
+      for (size_t s = 0; s < number.size(); s++) seen[s].assign(number[s].size(), 0);
+      mean.assign(factors().size(), 0.0);
+      added = 0;
+    }
+    const double most = 25, least = 4;
+    for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) {
+      seen[s][n[s] - 1] = 1;
+      double sum = 0;
+      for (size_t k = 0; k < number[s].size(); k++) if (seen[s][k]) sum += aims[s][k];
+      for (size_t k = 0; k < number[s].size(); k++) {
+        double &x = number[s][k];
+        const double want = seen[s][k] && sum > 0 ? aims[s][k] / sum : aims[s][k];
+        x = std::min(most, std::max(-most, x + gain(now) * (want - (n[s] == (int)k + 1))));
+      }
+    }
+    for (size_t i = 0; i < list.size(); i++) if (aim[i] >= 0) {
+      if (explained(i, whole)) continue;
+      const size_t z = cell(i, size);
+      if (list[i].kind == SINGLE) { learn_single(i, z, whole[i]); continue; }
+      double &x = list[i].yes[z];
+      // (Among many polyploids, one with many lineages is nearly always next to one of the others.
+      // The factor may only correct this to a limited degree: otherwise hardly any tree would be
+      // left. Then the probability is higher than the wanted one, and is reported as it is.)
+      x = std::min(most, std::max(-least, x + gain(++visits[i][z]) * (aim[i] - whole[i])));
+    }
+    if (2 * now <= cycles) return;
+    const std::vector<double> f = factors();
+    for (size_t i = 0; i < f.size(); i++) mean[i] += f[i];
+    added++;
+  }
+  std::vector<double> learned() const { std::vector<double> x = mean; for (size_t i = 0; i < x.size(); i++) x[i] /= added; return x; }
+
+ private:
+  int W;
+  std::vector<int> owner, twice, taxon, ploidy;        // species of a leaf; possible hybrids; taxon and ploidy of a species
+  std::vector<int> single;                             // [species]: its relation SINGLE, or -1
+  // (`only`: for this polyploid, or -1: for all)
+  void direct(const Tree &T, const std::vector<int> &o, const std::vector<uint64_t> &below, const std::vector<int> &whole, int only, std::vector<std::vector<int>> &out) const {
     const uint64_t *all = &below[T.root * W];
     Bits c;
-    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == PARENT && whole[i]) for (size_t k = 0; k < o.size(); k++) if (of_species(T, o[k], list[i].child)) {
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == PARENT && whole[i] && (only < 0 || list[i].child == only)) for (size_t k = 0; k < o.size(); k++) if (of_species(T, o[k], list[i].child)) {
       closest(T, below, o[k], list[i].among, c);
       if (!outside(c, list[i].same)) out[o[k]].assign(1, list[i].taxon);
     }
-    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == ANY && whole[i]) {
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == ANY && whole[i] && (only < 0 || list[i].child == only)) {
       const Relation &r = list[i];
       std::vector<int> nodes, taxa;                    // the best group: as few species as possible
       for (size_t a = 0; a < r.of.size(); a++) {
@@ -166,67 +280,41 @@ class Relations {
       }
       for (size_t k = 0; k < nodes.size(); k++) out[nodes[k]] = taxa;
     }
-    return out;
   }
-  double prior(const Tree &T) const {
-    if (number.empty()) return 0;
-    std::vector<int> n, whole, size;
-    state(T, n, whole, size);
-    double x = 0;
-    for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) x += number[s][n[s] - 1];
-    for (size_t i = 0; i < list.size(); i++) if (!list[i].no.empty()) {
-      const std::vector<double> &t = whole[i] ? list[i].yes : list[i].no;
-      x += t[cell(i, size)];
+  bool from_one_cross(const Tree &T, const std::vector<int> &o, const std::vector<uint64_t> &below, const std::vector<int> &whole, const Relation &r, const std::vector<int> &mine) const {
+    bool some = false;                                 // (quick: most trees have no polyploid parent as a whole)
+    for (size_t i = 0; i < list.size() && !some; i++) some = whole[i] && list[i].child == r.child && (list[i].kind == PARENT || list[i].kind == ANY);
+    if (!some) return false;
+    std::vector<std::vector<int>> from(T.v.size()), poly;
+    direct(T, o, below, whole, r.child, from);
+    std::vector<Bits> dips;
+    for (size_t k = 0; k < mine.size(); k++) {
+      const std::vector<int> &f = from[mine[k]];
+      if (!f.empty()) { if (std::find(poly.begin(), poly.end(), f) == poly.end()) poly.push_back(f); }
+      else {
+        const Bits d = closest_diploids(T, below, mine[k]);
+        if (std::find(dips.begin(), dips.end(), d) == dips.end()) dips.push_back(d);
+      }
+      if (poly.size() + dips.size() > 2) return false;
     }
+    if (poly.empty()) return false;
+    // (A relative of several polyploids is only a clear parent if all of them have the same ploidy. A
+    // single parent was crossed with its own species, or doubled.)
+    const std::vector<int> a = levels(poly[0]), b = poly.size() == 2 ? levels(poly[1]) : dips.empty() ? a : std::vector<int>(1, 2);
+    return a.size() == 1 && b.size() == 1 && one_cross(a[0], b[0], ploidy[r.child]);
+  }
+  std::vector<int> levels(const std::vector<int> &taxa) const {   // ploidies of these taxa
+    std::vector<int> x;
+    for (size_t s = 0; s < taxon.size(); s++) if (ploidy[s] > 2 && std::find(taxa.begin(), taxa.end(), taxon[s]) != taxa.end() && std::find(x.begin(), x.end(), ploidy[s]) == x.end()) x.push_back(ploidy[s]);
     return x;
   }
-  // Finds the factors that give the wanted probabilities (`aims`): in a chain without data, the factor
-  // of the present state becomes a little smaller, and all others larger, in steps
-  // that get shorter and shorter (stochastic approximation). The result is the mean of
-  // the second half. Numbers of parents that never occur may be impossible (the two lineages
-  // of a hybrid diploid count as one species), so the others share their probability.
-  std::vector<std::vector<double>> aims;               // [species][number of different parents - 1]
-  std::vector<double> aim;                             // [relation]: probability that it is true, or < 0
-  void learn(const Tree &T, int now, int cycles) {
-    std::vector<int> n, whole, size;
-    state(T, n, whole, size);
-    if (now == 1) {
-      visits.resize(list.size());
-      for (size_t i = 0; i < list.size(); i++) visits[i].assign(list[i].yes.size(), 0);
-      seen.resize(number.size());
-      for (size_t s = 0; s < number.size(); s++) seen[s].assign(number[s].size(), 0);
-      mean.assign(factors().size(), 0.0);
-      added = 0;
-    }
-    const double most = 25, least = 4;
-    for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) {
-      seen[s][n[s] - 1] = 1;
-      double sum = 0;
-      for (size_t k = 0; k < number[s].size(); k++) if (seen[s][k]) sum += aims[s][k];
-      for (size_t k = 0; k < number[s].size(); k++) {
-        double &x = number[s][k];
-        const double want = seen[s][k] && sum > 0 ? aims[s][k] / sum : aims[s][k];
-        x = std::min(most, std::max(-most, x + gain(now) * (want - (n[s] == (int)k + 1))));
-      }
-    }
-    for (size_t i = 0; i < list.size(); i++) if (aim[i] >= 0) {
-      const size_t z = cell(i, size);
-      double &x = list[i].yes[z];
-      // (Among many polyploids, one with many lineages is nearly always next to one of the others.
-      // The factor may only correct this to a limited degree: otherwise hardly any tree would be
-      // left. Then the probability is higher than the wanted one, and is reported as it is.)
-      x = std::min(most, std::max(-least, x + gain(++visits[i][z]) * (aim[i] - whole[i])));
-    }
-    if (2 * now <= cycles) return;
-    const std::vector<double> f = factors();
-    for (size_t i = 0; i < f.size(); i++) mean[i] += f[i];
-    added++;
+  // The closest diploids of leaf v (the two lineages of a hybrid diploid count as one species)
+  Bits closest_diploids(const Tree &T, const std::vector<uint64_t> &below, int v) const {
+    Bits d;
+    closest(T, below, v, dip, d);
+    for (size_t h = 0; h < twice.size(); h++) if (common(d, leaves[twice[h]])) add(d, leaves[twice[h]]);
+    return d;
   }
-  std::vector<double> learned() const { std::vector<double> x = mean; for (size_t i = 0; i < x.size(); i++) x[i] /= added; return x; }
-
- private:
-  int W;
-  std::vector<int> owner, twice, taxon;                // species of a leaf; possible hybrids; taxon of a species
   Bits dip;                                            // leaves of diploids
   std::vector<Bits> leaves;                            // of a species
   static void set(Bits &x, int k) { x[k / 64] |= (uint64_t)1 << (k % 64); }
@@ -253,7 +341,25 @@ class Relations {
     }
     return -1;
   }
-  std::vector<std::vector<int>> visits, seen;
+  // Only a correction of rarity(). The answer can stay the same for a long time, so the steps only get
+  // shorter each time it changes: with time alone, a factor that is much too high would stay so. The
+  // factors for similar numbers of lineages are similar, so a part of every step counts for them, too
+  // (not if one cross never occurs with this number: it can be impossible).
+  void learn_single(size_t i, size_t z, int now) {
+    const double most = 40;
+    int &old = last[i][z];                             // 0: never seen, 1: no, 2: yes
+    if (old && old != now + 1) turns[i][z]++;
+    old = now + 1;
+    if (now) visits[i][z]++;
+    const double step = std::min(0.5, 10.0 / (turns[i][z] + 1)) * (aim[i] - now);
+    std::vector<double> &x = list[i].yes;
+    for (size_t k = 0; k < x.size(); k++) {
+      const int d = std::abs((int)k - (int)z);
+      if (d && (d > 5 || !visits[i][z])) continue;
+      x[k] = std::min(most, std::max(-most, x[k] + step * std::pow(0.5, d)));
+    }
+  }
+  std::vector<std::vector<int>> visits, seen, last, turns;
   std::vector<double> mean;                            // sum of the factors in the second half
   int added;
   static double gain(int n) { return std::min(0.5, 30.0 / n); }
@@ -273,9 +379,7 @@ class Relations {
     for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) {
       const int s = owner[T.v[o[i]].tip];
       if (number[s].empty()) continue;
-      Bits d;
-      closest(T, below, o[i], dip, d);
-      for (size_t h = 0; h < twice.size(); h++) if (common(d, leaves[twice[h]])) add(d, leaves[twice[h]]);
+      const Bits d = closest_diploids(T, below, o[i]);
       if (std::find(parents[s].begin(), parents[s].end(), d) == parents[s].end()) parents[s].push_back(d);
     }
     n.assign(leaves.size(), 0);
@@ -295,7 +399,7 @@ class Relations {
     // group, so that most of the questions are answered at once.)
     std::vector<Bits> first;
     int child = -1, kind = -1;
-    for (size_t i = 0; i < list.size(); i++) {
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind != SINGLE) {
       const Relation &r = list[i];
       const std::vector<int> &mine = at[r.child];
       if (r.child != child || (r.kind == ORIGIN) != (kind == ORIGIN)) {
@@ -326,6 +430,11 @@ class Relations {
         if (part && n > 0) (*part)[i] = std::max((*part)[i], (double)found / n);
       }
       size[i] = std::max(fewest, 1);
+    }
+    for (size_t i = 0; i < list.size(); i++) if (list[i].kind == SINGLE) {
+      const std::vector<int> &mine = at[list[i].child];
+      size[i] = std::max((int)mine.size(), 1);         // (the lineages of the child: the more there are, the less often by chance)
+      whole[i] = from_one_cross(T, o, below, whole, list[i], mine);
     }
   }
 };
@@ -2035,6 +2144,116 @@ class Chain {
     moves[before ? leave : join].first--;                          // (accept_free() counts, too)
     accept_free(N, q, before ? leave : join, true);
   }
+  // All lineages of c go to the parents of one cross at once: every lineage of the parents gets at least one. Or they
+  // leave these places. (One after the other, this would need many steps, most of them through trees that are much
+  // less probable than both ends.) The parents are chosen at random, with the same probability in both directions: two polyploids, one
+  // polyploid, or one polyploid and a place anywhere in the tree (a diploid, or a relative of some of them).
+  // `far`: the lineages go to any place in the tree. Otherwise, mostly near.
+  void one_origin(int c, const std::vector<char> &with) {
+    static const char *const join = "to one cross", *const leave = "from one cross";
+    std::vector<Unit> units;
+    Rest r;
+    if (!take_units(c, with, units, r) || r.e.size() < 3) return;
+    const int n = (int)units.size();
+    std::vector<std::vector<int>> tips(sp.size());
+    double sum = 0;
+    for (size_t i = 0; i < r.o.size(); i++) if (r.X.v[r.o[i]].tip >= 0) { const int s = owner[r.X.v[r.o[i]].tip]; if (sp[s].kind == POLYPLOID && !with[s]) tips[s].push_back(r.o[i]); }
+    for (size_t i = 0; i < r.e.size(); i++) sum += r.X.v[r.e[i]].length;
+    std::vector<std::pair<int, int>> pairs;                        // (-1: any place)
+    for (int a = 0; a < (int)sp.size(); a++) if (!tips[a].empty()) {
+      if (one_cross(sp[a].ploidy, 2, sp[c].ploidy) && (int)tips[a].size() + 1 <= n) pairs.push_back(std::make_pair(a, -1));
+      for (int b = a; b < (int)sp.size(); b++) if (!tips[b].empty() && one_cross(sp[a].ploidy, sp[b].ploidy, sp[c].ploidy) && (int)(tips[a].size() + (a == b ? 0 : tips[b].size())) <= n) pairs.push_back(std::make_pair(a, b));
+    }
+    if (pairs.empty()) return;
+    const std::pair<int, int> both = pairs[pick((int)pairs.size())];
+    const bool far = pick(2) == 1, open = both.second < 0;
+    std::vector<int> to = tips[both.first];
+    if (!open && both.second != both.first) to.insert(to.end(), tips[both.second].begin(), tips[both.second].end());
+    // Is every lineage at one of these places (`open`: or at one other), and none of them free? -2: no, otherwise the other place, or -1
+    const auto there = [&]() {
+      std::vector<int> used(to.size(), 0);
+      int other = -1;
+      for (int k = 0; k < n; k++) {
+        const size_t j = std::find(to.begin(), to.end(), units[k].at) - to.begin();
+        if (j < to.size()) { used[j]++; continue; }
+        if (!open || (other >= 0 && other != units[k].at)) return -2;
+        other = units[k].at;
+      }
+      return (open && other < 0) || std::count(used.begin(), used.end(), 0) ? -2 : other;
+    };
+    // the other place: often one where some lineages already are
+    const auto others = [&]() {
+      std::vector<double> w(r.e.size(), 0.0);
+      double all = 0;
+      for (size_t i = 0; i < r.e.size(); i++) if (std::find(to.begin(), to.end(), r.e[i]) == to.end()) {
+        w[i] = r.X.v[r.e[i]].length / sum;
+        for (int k = 0; k < n; k++) if (units[k].at == r.e[i]) w[i] += 1.0 / n;
+        all += w[i];
+      }
+      for (size_t i = 0; i < w.size(); i++) w[i] /= all;
+      return w;
+    };
+    // Which lineage goes to which place? One after the other, near places more often. Returns the logarithm of the
+    // probability; `now`: draw it, or the probability of this one
+    const auto divide = [&](const std::vector<int> &places, std::vector<int> &now, bool draw) {
+      std::vector<char> used(places.size(), 0);
+      int free = (int)places.size();
+      double x = 0;
+      if (draw) now.assign(n, 0);
+      for (int k = 0; k < n; k++) {
+        const bool must = n - k == free;
+        std::vector<double> w(places.size(), 0.0);
+        double all = 0;
+        for (size_t j = 0; j < places.size(); j++) if (!must || !used[j]) { w[j] = far ? 1 : std::pow(3.0, -steps(r, units[k].at, places[j])); all += w[j]; }
+        for (size_t j = 0; j < w.size(); j++) w[j] /= all;
+        if (draw) now[k] = (int)choose_by(w);
+        x += std::log(w[now[k]]);
+        if (!used[now[k]]) { used[now[k]] = 1; free--; }
+      }
+      return x;
+    };
+    const auto away = [&](int j) {
+      if (!far) return departures(r, j);
+      std::vector<double> w;
+      for (size_t i = 0; i < r.e.size(); i++) w.push_back(r.X.v[r.e[i]].length / sum);
+      return w;
+    };
+    int other = there();
+    const bool before = other != -2;
+    const char *const what = before ? leave : join;
+    moves[what].first++;
+    double q = 0;
+    std::vector<int> now;
+    if (!before) {
+      if (open) { const std::vector<double> w = others(); const size_t i = choose_by(w); other = r.e[i]; q -= std::log(w[i]); to.push_back(other); }
+      q -= divide(to, now, true);
+      for (int k = 0; k < n; k++) {
+        Unit &u = units[k];
+        const int j = to[now[k]];
+        q += std::log(away(j)[where(r.e, u.at)]) + std::log(r.X.v[j].length / r.X.v[u.at].length);
+        if (far || u.at != j) u.share = u01();
+        u.at = j;
+      }
+    } else {
+      std::vector<int> places = to;
+      if (open) places.push_back(other);
+      for (int k = 0; k < n; k++) {
+        Unit &u = units[k];
+        now.push_back((int)(std::find(places.begin(), places.end(), u.at) - places.begin()));
+        const std::vector<double> w = away(u.at);
+        const size_t i = choose_by(w);
+        q += std::log(r.X.v[r.e[i]].length / r.X.v[u.at].length) - std::log(w[i]);
+        if (far || u.at != r.e[i]) u.share = u01();
+        u.at = r.e[i];
+      }
+      if (there() != -2) return;                                   // (still one cross)
+      if (open) q += std::log(others()[where(r.e, other)]);
+      q += divide(places, now, false);
+    }
+    Tree N = put_units(r, units);
+    moves[what].first--;                                           // (accept_free() counts, too)
+    accept_free(N, q, what, true);
+  }
   void change_parent(int c, int n) {
     std::vector<int> others;
     for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind == POLYPLOID && (int)s != c) others.push_back((int)s);
@@ -2045,6 +2264,7 @@ class Chain {
       const int kind = pick(3);                                    // alone, with possible descendants, or with all that are not lower
       with[c] = 1;
       for (size_t k = 0; k < others.size(); k++) if (kind && (may_descend(sp[c].ploidy, sp[others[k]].ploidy) || (kind == 2 && sp[others[k]].ploidy >= sp[c].ploidy))) with[others[k]] = 1;
+      if (relations.has_single(c) && u01() < 0.3) { one_origin(c, with); continue; }
       if (u01() < 0.5) { follow(c, with); continue; }
       std::vector<int> t;
       for (size_t k = 0; k < others.size(); k++) if (!with[others[k]] && may_descend(sp[others[k]].ploidy, sp[c].ploidy)) t.push_back(others[k]);
@@ -2647,7 +2867,7 @@ extern "C" {
 // loci: list(species, accession of the alleles; gene trees as list(parent of
 //   every node, allele of every leaf); weights of the gene trees)
 // species: list(kind, genomes, ploidy, sequences per genome, taxon, relations, factors); the
-//   last three can be missing. relations: list(kind, child, list of other polyploids).
+//   last three can be missing. relations: list(kind, child, list of other polyploids); kind: see struct Relation.
 //   factors of the prior, as logarithms: NULL or list(for every species the values for 1, 2, ...
 //   different parents; for every relation numeric() or a matrix with a row for each
 //   number of lineages of the other polyploid and the columns "no" and "yes"). With two more

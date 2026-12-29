@@ -157,7 +157,7 @@ test_that("a polyploid changes its parent with all its lineages, and the prior s
   # statistics f, g: mean(f(before) g(after)) = mean(g(before) f(after)).
   few <- function(cycles, focal, free, parents) c(0, 1e-6, 2e6, 8, 0.3, 1, cycles, cycles, focal, free, 0, 5, 0, 1, 0, 1, 1e-6, 2e6, 0, 0, 0, 0, 0, 1, 1, 0, 0, 12, 0, parents)
   tried <- c("another parent", "to a parent", "from a parent")
-  check <- function(ploidy, genomes, n, steps) {
+  check <- function(ploidy, genomes, n, steps, tried, least = 1000) {
     k <- as.integer(ploidy > 2)
     r <- joint_relations(list(kind = k, ploidy = as.integer(ploidy), taxon = seq_along(k)))
     sp <- c(mcmc_species(k, genomes, ploidy), list(seq_along(k) - 1L, engine_relations(r)))
@@ -166,14 +166,14 @@ test_that("a polyploid changes its parent with all its lineages, and the prior s
     look <- function(x) c(x$whole, x$part, vapply(pol, function(s) c(sum(x$own[x$species == s]), sum(x$species == s), length(unique(x$diploids[x$species == s]))), numeric(3)))
     set.seed(1)
     x <- go(NULL, few(100, 8, 10, 0))
-    taken <- numeric(3)
+    taken <- numeric(length(tried))
     s <- vapply(seq_len(n), function(i) {
       x <<- go(x, few(4, 8, 10, 0))
       y <- go(x, few(1, 0, 0, steps))
       taken <<- taken + ifelse(is.na(m <- match(tried, y$move)), 0, y$accepted[m])
       as.numeric(c(look(x), look(y)))
     }, numeric(2L * (2L * nrow(r) + 3L * length(pol))))
-    expect_true(all(taken > 1000))
+    expect_true(all(taken > least))
     p <- nrow(s) / 2
     a <- s[seq_len(p), ]
     b <- s[p + seq_len(p), ]
@@ -187,8 +187,12 @@ test_that("a polyploid changes its parent with all its lineages, and the prior s
     c(means = max(abs(each)), pairs = max(abs(both)))
   }
   # two tetraploids, a hexaploid and a triploid; then a tetraploid and two hexaploids
-  expect_lt(max(check(c(2, 2, 2, 4, 4, 6, 3), c(1, 1, 1, 2, 2, 3, 3), 6000, 30)), 4.5)
-  expect_lt(max(check(c(2, 2, 4, 6, 6), c(1, 1, 2, 3, 3), 6000, 30)), 4.5)
+  expect_lt(max(check(c(2, 2, 2, 4, 4, 6, 3), c(1, 1, 1, 2, 2, 3, 3), 6000, 30, tried)), 4.5)
+  expect_lt(max(check(c(2, 2, 4, 6, 6), c(1, 1, 2, 3, 3), 6000, 30, tried)), 4.5)
+  # an octoploid and a pentaploid can go to all parents of one cross at once
+  cross <- c(tried, "to one cross", "from one cross")
+  expect_lt(max(check(c(2, 2, 2, 4, 4, 8, 5), c(1, 1, 1, 2, 2, 4, 5), 6000, 60, cross, 200)), 4.5)
+  expect_lt(max(check(c(2, 2, 4, 6, 8), c(1, 1, 2, 3, 4), 6000, 60, cross, 200)), 4.5)
 })
 
 test_that("every allele has a lineage that is in the tree", {
@@ -495,7 +499,7 @@ test_that("the first tree is built step by step, and the result does not depend 
                         c(Q = 4L, P = 6L, R = 8L), 8, alleles = 1, more = 3)
   pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
   d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
-  d$belief <- joint_belief(d, joint_control(d, 10), .5, .5, 4000)
+  d$belief <- joint_belief(d, joint_control(d, 10), .5, .5, cycles = 4000)
   first <- function(grow, seed) { set.seed(seed); mean(joint_call(d, joint_control(d, 4, more = 0, warm = 0, grow = grow, attempts = 3))$loglik) }
   with <- vapply(1:3, function(i) first(1000, i), 0)
   expect_gt(min(with), first(0, 1) + 5)
@@ -740,6 +744,80 @@ test_that("relations between polyploids, and the prior for them", {
   expect_true(all(abs(share("parent", "X") - (1 - 0.5^(1 / 3))) < 0.07))
   expect_true(abs(share("parent", "Y") - 0.5) < 0.07)     # only T
   expect_true(all(abs(colMeans(s$whole[, r$what == "origin"]) - 0.4) < 0.08))
+})
+
+test_that("one cross that explains all genomes: recognised, and as probable as wanted", {
+  # the rules are the same as in possible_crosses()
+  p <- 2:12
+  key <- function(a, b) paste(pmax(a, b), pmin(a, b))
+  for (child in 3:22) {
+    x <- possible_crosses(p, child)
+    listed <- outer(p, p, key)
+    listed[] <- listed %in% key(x$parent_1, x$parent_2)
+    mode(listed) <- "logical"
+    expect_equal(outer(p, p, one_cross, child = child), listed)
+  }
+  set.seed(18)
+  x <- probability_data("(((A:1,(T:.5,(X:.3,Z:.3):.2):.5):1,(B:1,(Y:.5,U:.5):.5):1):2,O:4);", c(T = 4L, U = 4L, X = 6L, Y = 8L, Z = 5L), 2)
+  d <- joint_data(coal_prepare(x$trees, x$alleles, "O", run_options(list(cores = 1L)), "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
+  r <- d$relations
+  # (a tetraploid has no polyploid parent, and a hexaploid only three genomes)
+  expect_setequal(d$names[r$child[r$what == "single"]], c("Y", "Z"))
+  con <- joint_control(d, 100)
+  # the same answers from the tables of the parents
+  one <- function(s, j) {
+    t <- polyploid_draws(s, d, j)$table
+    poly <- t$type %in% c("polyploid", "polyploids")
+    t$parent <- ifelse(poly, t$label, t$diploids)
+    x <- possible_crosses(d$ploidy, d$ploidy[j])
+    fits <- key(x$parent_1, x$parent_2)
+    vapply(split(data.frame(parent = t$parent, poly = poly), factor(t$sample, seq_len(s$n))), function(y) {
+      y <- unique(y)
+      if (!any(y$poly) || nrow(y) > 2L) return(FALSE)
+      level <- Map(function(q, poly) if (poly) unique(d$ploidy[d$names %in% strsplit(q, " + ", fixed = TRUE)[[1L]]]) else 2L, y$parent, y$poly)
+      # (a relative of several polyploids is only a parent here if all have the same ploidy)
+      if (any(lengths(level) > 1L)) return(FALSE)
+      level <- unlist(level)
+      key(level[1L], level[length(level)]) %in% fits
+    }, NA)
+  }
+  s <- joint_samples(list(joint_prior(d, con, 4000)), 0)
+  for (j in match(c("Y", "Z"), d$names)) {
+    now <- s$whole[, r$what == "single" & r$child == j] == 1L
+    expect_equal(unname(one(s, j)), now)
+    expect_true(any(now) && !all(now))
+  }
+  # after tuning, the prior is what was asked for: 0.5 for a polyploid parent, and in 3 of 4 of these cases one cross
+  probability <- function(d, cross) {
+    d$belief <- joint_belief(d, con, 0.5, 0.5, cross)
+    s <- joint_samples(list(joint_prior(d, con, 40000)), 0.02)
+    r <- d$relations
+    t(vapply(unique(r$child[r$what == "single"]), function(j) {
+      c(any = mean(rowSums(s$whole[, r$child == j & r$what %in% c("any", "parent"), drop = FALSE]) > 0),
+        single = mean(s$whole[, r$child == j & r$what == "single"]))
+    }, numeric(2)))
+  }
+  new <- probability(d, 0.75)
+  expect_lt(max(abs(new[, "any"] - 0.5)), 0.05)
+  expect_lt(max(abs(new[, "single"] - 0.375)), 0.05)
+  # without the rule, it is rarer
+  old <- probability(d, 0)
+  expect_lt(max(abs(old[, "any"] - 0.5)), 0.05)
+  expect_true(all(old[, "single"] < new[, "single"] - 0.05))
+  # with a single candidate, and with high ploidies, where one cross is extremely rare among all trees
+  only <- function(ploidy) {
+    k <- as.integer(ploidy > 2)
+    d <- list(names = seq_along(k), taxa = seq_along(k), taxon = seq_along(k), kind = k, ploidy = as.integer(ploidy), genomes = genomes_of(as.integer(ploidy)),
+              per = rep(1L, length(k)), outgroup = 1L, loci = list(), start = mcmc_start(length(k)))
+    d$relations <- joint_relations(d)
+    d
+  }
+  one <- probability(only(c(2, 2, 2, 2, 4, 8)), 0.75)
+  expect_lt(max(abs(one[, "any"] - 0.5)), 0.05)
+  expect_lt(max(abs(one[, "single"] - 0.375)), 0.05)
+  high <- probability(only(c(2, 2, 2, 2, 2, 2, 10, 12, 22)), 0.75)
+  expect_lt(max(abs(high[, "any"] - 0.5)), 0.12)
+  expect_lt(max(abs(high[, "single"] - 0.375)), 0.15)
 })
 
 test_that("accessions of a species with one and with two origins", {

@@ -20,6 +20,7 @@ parent_probabilities(
   chains = 4,
   leave_out = FALSE,
   polyploid_prior = 0.5,
+  cross_prior = 0.75,
   origin_prior = 0.5,
   hybrid_prior = 0.1,
   cores = 1L,
@@ -67,6 +68,10 @@ reached. The first quarter of all cycles is not used.}
 \item{polyploid_prior}{Probability that a polyploid descends from at least one of the other polyploids
 that could be its parents, before the data are seen. (It can be higher for a polyploid with many
 possible parents, because each of them keeps a probability of at least a few percent.)}
+
+\item{cross_prior}{If a polyploid with more than three genomes (8x and higher, or uneven from 5x) descends from
+another one: probability that one cross explains all its lineages, before the data are seen. \code{0}: no such rule. See the
+section "What the probabilities mean".}
 
 \item{origin_prior}{Probability that an accession has the same origin as one of the
 other accessions of its species, before the data are seen.}
@@ -137,10 +142,23 @@ about each other, and it shows all alternatives with their probabilities.
 
 Before the data are seen, every number of parents is equally probable (from one up
 to the number of genomes), and so are all places of a parental lineage in the tree.
-Two more assumptions can be changed: that a polyploid descends from one
-of the other polyploids that could be its parents has the probability \code{polyploid_prior},
+Three more assumptions can be changed: that a polyploid descends from one
+of the other polyploids that could be its parents has the probability \code{polyploid_prior}; that in this case one
+cross explains all its lineages, if it has more than three genomes, has the probability \code{cross_prior};
 and that an accession has the same origin as another one of its species has
 the probability \code{origin_prior}.
+
+The assumption about one cross is a strong one, and only polyploids with many genomes need it. The eleven genomes of a 22x can have
+more than 1e13 times as many different origins as crosses such as 12x with 10x that explain all of them.
+If all origins were equally probable, a few loci could never show such a cross, even if it is the
+simplest explanation by far. With \code{cross_prior}, one cross as a whole competes with all other origins as a whole.
+Its price: if an octoploid comes from a tetraploid P and the diploids C and D, and another tetraploid R in the data also comes
+from C and D, then P x R is the simpler explanation, and it can be preferred although it is wrong. Only
+clearly different ages of the lineages (about one coalescent unit) or many loci show the difference. To see how much
+a result depends on this assumption, repeat the analysis with \code{cross_prior = 0}. How many chromosome sets
+came from each parent is not part of the rule: the table \code{crosses} shows whether they fit, too. The columns \code{prior}
+show what was assumed.
+
 The column \code{prior} of the tables shows the probability before the data. A
 probability that is not clearly higher than \code{prior} means that the data say
 nothing about it.
@@ -285,10 +303,20 @@ the polyploid can show the lineages of both parents of the diploid. The table
 \section{Time and large data sets}{
 
 One cycle changes the lineages of every polyploid and the rest of the tree. Its
-time grows with the number of alleles and species: with four polyploids up to 6x and five loci
-about three seconds, with 12 polyploids up to 22x, 20 diploids, ten loci and three
-accessions per polyploid almost a minute. In the latter case, the
-first trees and the search (see below) need one to two hours before, so plan a night for such data.
+time grows with the number of alleles and species. Four chains on four cores took
+\itemize{
+\item about 20 seconds for a complete analysis of one tetraploid with four diploid species, ten loci and one
+sequence per genome,
+\item a bit more than three hours for four polyploids up to 6x with 13 species, five loci and up to six
+alleles per polyploid (1900 cycles, standard errors below 0.02),
+\item about two hours for 600 cycles with nine polyploids from 4x to 10x, 20 diploid species, nine loci and 120 alleles
+per locus,
+\item about seven to eight hours for 600 cycles with 14 polyploids from 4x to 22x, 20 diploid species, nine loci and 190
+alleles per locus.
+}
+
+So plan a night or more for data with many polyploids. For a first impression, set a limit with
+\code{max_cycles}, or choose some of the \code{polyploids}.
 
 Nothing is excluded to save time: every place in the tree is possible for every parental
 lineage, whatever the size of the data. The first tree is built step by step, from the

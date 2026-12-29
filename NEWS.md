@@ -9,7 +9,10 @@
   cannot tell which of them it was.
 * **Polyploids as parents** are part of the same analysis: 4x + 2x, 4x + 4x or
   6x + 2x for an octoploid, uneven ploidies, and so on. No order has to be assumed.
-  A parent can also be a relative of several polyploids of the data set.
+  A parent can also be a relative of several polyploids of the data set. If only a part of the
+  genomes of a parent is found again, the column `part` says how much.
+* **High ploidies:** one cross that explains all genomes of an 8x to 22x, for example 12x with 10x, counts as a
+  simpler explanation than many different parents (`cross_prior`).
 * **Several accessions of a species** are analysed separately, but in the same tree.
   The result says how probable it is that they have a common origin, and that they have
   the same parents, for all of them and for every pair. There is also a summary for the
@@ -18,6 +21,8 @@
   branched off before several of the sampled species separated.
 * **Diploids that are hybrids** can be included with `hybrids = TRUE`. The charts show
   them with their parents.
+* **Sets of gene trees** (a posterior sample, or all most parsimonious trees) can be used as well as one final
+  tree per locus.
 * **The possible crosses follow from the ploidies by themselves**, for any ploidy: the table
   `crosses` gives the probability of each kind (for example 4x + 2x, or 6x + 6x), and
   `possible_crosses()` lists them before the analysis, also those that cannot be recognised

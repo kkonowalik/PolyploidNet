@@ -49,7 +49,8 @@ polyploids are autopolyploids and others are allopolyploids.
 This takes long: every simulated data set needs as much time as \code{cycles} cycles of the original
 analysis, or more with more loci. With many alleles it can take hours, and with more than 24 polyploid genomes
 the first trees, the search and the second chain are added for each data set. Fewer \code{replicates} and
-more \code{cores} help; for a first impression, 4 replicates with 200 cycles are enough.
+more \code{cores} help; for a first impression, 4 replicates with 200 cycles are enough. The calculation
+can also be divided: calls with other \code{seed}s give other data sets, so the mean of their results counts.
 }
 \examples{
 \donttest{

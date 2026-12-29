@@ -17,10 +17,23 @@
 #' @section What the probabilities mean:
 #' Before the data are seen, every number of parents is equally probable (from one up
 #' to the number of genomes), and so are all places of a parental lineage in the tree.
-#' Two more assumptions can be changed: that a polyploid descends from one
-#' of the other polyploids that could be its parents has the probability `polyploid_prior`,
+#' Three more assumptions can be changed: that a polyploid descends from one
+#' of the other polyploids that could be its parents has the probability `polyploid_prior`; that in this case one
+#' cross explains all its lineages, if it has more than three genomes, has the probability `cross_prior`;
 #' and that an accession has the same origin as another one of its species has
 #' the probability `origin_prior`.
+#'
+#' The assumption about one cross is a strong one, and only polyploids with many genomes need it. The eleven genomes of a 22x can have
+#' more than 1e13 times as many different origins as crosses such as 12x with 10x that explain all of them.
+#' If all origins were equally probable, a few loci could never show such a cross, even if it is the
+#' simplest explanation by far. With `cross_prior`, one cross as a whole competes with all other origins as a whole.
+#' Its price: if an octoploid comes from a tetraploid P and the diploids C and D, and another tetraploid R in the data also comes
+#' from C and D, then P x R is the simpler explanation, and it can be preferred although it is wrong. Only
+#' clearly different ages of the lineages (about one coalescent unit) or many loci show the difference. To see how much
+#' a result depends on this assumption, repeat the analysis with `cross_prior = 0`. How many chromosome sets
+#' came from each parent is not part of the rule: the table `crosses` shows whether they fit, too. The columns `prior`
+#' show what was assumed.
+#'
 #' The column `prior` of the tables shows the probability before the data. A
 #' probability that is not clearly higher than `prior` means that the data say
 #' nothing about it.
@@ -150,10 +163,19 @@
 #'
 #' @section Time and large data sets:
 #' One cycle changes the lineages of every polyploid and the rest of the tree. Its
-#' time grows with the number of alleles and species: with four polyploids up to 6x and five loci
-#' about three seconds, with 12 polyploids up to 22x, 20 diploids, ten loci and three
-#' accessions per polyploid almost a minute. In the latter case, the
-#' first trees and the search (see below) need one to two hours before, so plan a night for such data.
+#' time grows with the number of alleles and species. Four chains on four cores took
+#'
+#' * about 20 seconds for a complete analysis of one tetraploid with four diploid species, ten loci and one
+#'   sequence per genome,
+#' * a bit more than three hours for four polyploids up to 6x with 13 species, five loci and up to six
+#'   alleles per polyploid (1900 cycles, standard errors below 0.02),
+#' * about two hours for 600 cycles with nine polyploids from 4x to 10x, 20 diploid species, nine loci and 120 alleles
+#'   per locus,
+#' * about seven to eight hours for 600 cycles with 14 polyploids from 4x to 22x, 20 diploid species, nine loci and 190
+#'   alleles per locus.
+#'
+#' So plan a night or more for data with many polyploids. For a first impression, set a limit with
+#' `max_cycles`, or choose some of the `polyploids`.
 #'
 #' Nothing is excluded to save time: every place in the tree is possible for every parental
 #' lineage, whatever the size of the data. The first tree is built step by step, from the
@@ -201,6 +223,9 @@
 #' @param polyploid_prior Probability that a polyploid descends from at least one of the other polyploids
 #'   that could be its parents, before the data are seen. (It can be higher for a polyploid with many
 #'   possible parents, because each of them keeps a probability of at least a few percent.)
+#' @param cross_prior If a polyploid with more than three genomes (8x and higher, or uneven from 5x) descends from
+#'   another one: probability that one cross explains all its lineages, before the data are seen. `0`: no such rule. See the
+#'   section "What the probabilities mean".
 #' @param origin_prior Probability that an accession has the same origin as one of the
 #'   other accessions of its species, before the data are seen.
 #' @param hybrid_prior Probability that a diploid has two parental lineages, before the data are seen.
@@ -264,7 +289,7 @@
 #' @export
 parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hybrids = FALSE, sequences = NULL,
                                  pool_accessions = NULL, sets = c("consensus", "average"), min_length = 1e-5,
-                                 precision = 0.02, cycles = 300, max_cycles = 20 * cycles, chains = 4, leave_out = FALSE, polyploid_prior = 0.5, origin_prior = 0.5,
+                                 precision = 0.02, cycles = 300, max_cycles = 20 * cycles, chains = 4, leave_out = FALSE, polyploid_prior = 0.5, cross_prior = 0.75, origin_prior = 0.5,
                                  hybrid_prior = 0.1, cores = 1L, seed = 1L, file = NULL, progress = interactive()) {
   sets <- match.arg(sets)
   whole <- function(x, min) is.numeric(x) && length(x) == 1L && is.finite(x) && x >= min && x %% 1 == 0
@@ -278,6 +303,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   if (!is.logical(leave_out) || length(leave_out) != 1L || is.na(leave_out)) stop("`leave_out` must be TRUE or FALSE.", call. = FALSE)
   share <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x) && x > 0 && x < 1
   if (!share(polyploid_prior)) stop("`polyploid_prior` must be a number between 0 and 1.", call. = FALSE)
+  if (!share(cross_prior) && !identical(as.numeric(cross_prior), 0)) stop("`cross_prior` must be a number from 0 to below 1.", call. = FALSE)
   if (!share(origin_prior)) stop("`origin_prior` must be a number between 0 and 1.", call. = FALSE)
   if (!share(hybrid_prior)) stop("`hybrid_prior` must be a number between 0 and 1.", call. = FALSE)
   if (!(is.logical(hybrids) && length(hybrids) == 1L && !is.na(hybrids)) && !(is.character(hybrids) && !anyNA(hybrids))) {
@@ -295,7 +321,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   }
   dat <- joint_data(pre$ctx, polyploids, sequences, hybrids, sets == "consensus")
   con <- joint_control(dat, cycles, hybrid_prior)
-  dat$belief <- joint_belief(dat, con, polyploid_prior, origin_prior, cores = cores)
+  dat$belief <- joint_belief(dat, con, polyploid_prior, origin_prior, cross_prior, cores = cores)
   say <- function(...) if (isTRUE(progress)) message(...)
   run <- joint_run(dat, con, chains, cores, NULL, precision, max_cycles, file, say)
   res <- joint_result(run, dat, pre$ctx, precision)
@@ -308,7 +334,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   }
   res$near <- NULL
   res$notes <- c(pre$notes, res$notes, bridge_note(dat$ploidy[dat$kind == 1L]))
-  res$settings <- list(outgroup = outgroup, sets = sets, cycles = run$cycles, chains = chains, precision = precision, polyploid_prior = polyploid_prior, origin_prior = origin_prior, hybrid_prior = hybrid_prior,
+  res$settings <- list(outgroup = outgroup, sets = sets, cycles = run$cycles, chains = chains, precision = precision, polyploid_prior = polyploid_prior, cross_prior = cross_prior, origin_prior = origin_prior, hybrid_prior = hybrid_prior,
                        hybrids = dat$names[dat$kind == 2L], loci = pre$ctx$loci[dat$locus],
                        ploidy = stats::setNames(dat$ploidy, dat$names)[dat$kind == 1L],
                        sequences = stats::setNames(dat$per, dat$names)[dat$kind == 1L],
@@ -516,7 +542,7 @@ thin_chain <- function(x) {
 }
 
 # One cycle changes all polyploids, so with many of them, fewer cycles are enough
-prior_cycles <- function(d, cycles) ceiling(cycles / max(1, min(5, sum(d$kind != 0L) / 6)))
+prior_cycles <- function(d, cycles) ceiling(cycles / max(1, min(2, sum(d$kind != 0L) / 6)))
 
 # The same without data
 joint_prior <- function(d, control, cycles = 20000) {
@@ -535,16 +561,25 @@ joint_prior <- function(d, control, cycles = 20000) {
 # of the others with probability `origin`. The sampler finds the factors itself in a chain
 # without data (Relations::learn).
 # (The mean of four chains, always four, so that the result does not depend on `cores`.)
-joint_belief <- function(d, control, share, origin, cycles = 32000, cores = 1L) {
+#
+# A polyploid with many genomes needs one more factor. That all its lineages are next to those of two other polyploids is
+# extremely rare among all trees. But one cross is a simpler explanation than several crosses with parents
+# that nobody has found. So if a polyploid descends from another one, a single cross that explains all its genomes gets
+# the probability `cross` (relation "single"). The factors for the parents belong to all other trees. (The largest part of
+# the factor for one cross is calculated, see Relations::rarity in coal_mcmc.cpp.)
+joint_belief <- function(d, control, share, origin, cross = 0.75, cycles = 32000, cores = 1L) {
   r <- d$relations
   # (with several candidates, a relative of several of them is one more possibility)
   parents <- tabulate(r$child[r$what %in% c("parent", "any")], length(d$kind))[r$child]
-  aim <- c(parent = -1, any = share, origin = origin, pair = -1)[r$what]
-  aim[r$what == "parent"] <- (1 - (1 - share)^(1 / parents))[r$what == "parent"]
+  aim <- c(parent = -1, any = -1, origin = origin, pair = -1, single = if (cross > 0) cross * share else -1)[r$what]
+  # (in the trees without such a cross: so that the total is `share` again)
+  other <- ifelse(r$child %in% r$child[r$what == "single"] & cross > 0, (share - cross * share) / (1 - cross * share), share)
+  aim[r$what == "any"] <- other[r$what == "any"]
+  aim[r$what == "parent"] <- (1 - (1 - other)^(1 / parents))[r$what == "parent"]
   pol <- d$kind == 1L
   most <- possible_parents(d)
   number <- lapply(seq_along(d$kind), function(j) if (pol[j]) (seq_len(d$genomes[j]) <= most) / min(d$genomes[j], most) else numeric())
-  rows <- ifelse(aim >= 0, vapply(r$of, function(i) max(d$genomes[i]), 1), 0)
+  rows <- ifelse(aim >= 0, ifelse(r$what == "single", d$genomes[r$child], vapply(r$of, function(i) max(d$genomes[i]), 1)), 0)
   d$belief <- list(lapply(number, function(v) 0 * v), lapply(rows, function(n) if (n > 0) matrix(0, n, 2L) else numeric()), number, as.numeric(aim))
   # (always the same random numbers: so the same data have the same prior in every run, whatever `seed` is)
   f <- par_lapply(1:4, function(seed) {
@@ -751,6 +786,8 @@ species_text <- function(x, d) {
 # "any": does it descend from any polyploid, or from a relative of several of them?
 # "origin": does an accession have the same origin as one of the accessions of its
 #   species before it in the list? "pair": the same for each pair.
+# "single": did all its lineages come from one cross, with at least one polyploid parent? Only for
+#   polyploids with more than three genomes, and if the ploidies of the others allow it.
 joint_relations <- function(d) {
   pol <- which(d$kind == 1L)
   out <- list()
@@ -762,19 +799,32 @@ joint_relations <- function(d) {
     before <- pol[d$taxon[pol] == d$taxon[j] & pol < j]
     if (length(before)) out[[length(out) + 1L]] <- list(what = "origin", child = j, taxon = d$taxon[j], of = before)
     if (length(before) > 1L) for (b in before) out[[length(out) + 1L]] <- list(what = "pair", child = j, taxon = d$taxon[j], of = b)
+    # (up to three genomes, there is hardly anything left to explain after a polyploid parent)
+    if (length(can) && genomes_of(d$ploidy[j]) > 3L && any(outer(d$ploidy[can], c(2L, d$ploidy[can]), one_cross, child = d$ploidy[j]))) {
+      out[[length(out) + 1L]] <- list(what = "single", child = j, taxon = 0L, of = can)
+    }
   }
   get <- function(x, type) vapply(out, `[[`, type, x)
   r <- data.frame(what = get("what", ""), child = get("child", 1L), taxon = get("taxon", 1L), stringsAsFactors = FALSE)
   r$of <- lapply(out, `[[`, "of")
   r
 }
-engine_relations <- function(r) list(unname(c(parent = 0L, origin = 1L, pair = 1L, any = 2L)[r$what]), r$child - 1L, lapply(r$of, function(x) x - 1L))
+engine_relations <- function(r) list(unname(c(parent = 0L, origin = 1L, pair = 1L, any = 2L, single = 3L)[r$what]), r$child - 1L, lapply(r$of, function(x) x - 1L))
 
 # Can a polyploid be a parent of another one? (the same rule as in coal_mcmc.cpp)
 may_descend <- function(parent, child) {
   odd <- parent %% 2L == 1L
   uneven <- child %% 2L == 1L
   (odd & 2L * parent <= child) | (!odd & uneven & parent < 2L * child) | (!odd & !uneven & parent < child)
+}
+
+# What the engine analyses: pairs of chromosome sets, or single ones for an uneven ploidy
+genomes_of <- function(ploidy) ifelse(ploidy %% 2L == 0L, ploidy %/% 2L, ploidy)
+
+# One cross of parents with p and q chromosome sets? (the same rules as in coal_mcmc.cpp and possible_crosses())
+one_cross <- function(p, q, child) {
+  even <- function(x) x %% 2L == 0L
+  !(p == q & p == child) & ((even(p) & even(q) & p + q == 2L * child) | (even(q) & 2L * p + q == 2L * child) | (even(p) & p + 2L * q == 2L * child) | p + q == child)
 }
 
 # A parent with an odd ploidy that did not double its chromosomes cannot be recognised
@@ -1298,7 +1348,8 @@ joint_simulate <- function(d, s, i, n) {
 #' This takes long: every simulated data set needs as much time as `cycles` cycles of the original
 #' analysis, or more with more loci. With many alleles it can take hours, and with more than 24 polyploid genomes
 #' the first trees, the search and the second chain are added for each data set. Fewer `replicates` and
-#' more `cores` help; for a first impression, 4 replicates with 200 cycles are enough.
+#' more `cores` help; for a first impression, 4 replicates with 200 cycles are enough. The calculation
+#' can also be divided: calls with other `seed`s give other data sets, so the mean of their results counts.
 #'
 #' @param x A result of [parent_probabilities()].
 #' @param loci Numbers of loci to try.

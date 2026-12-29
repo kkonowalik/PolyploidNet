@@ -7,6 +7,8 @@
 #   Rscript estimated-trees.R analyse 20 4 out      the analyses of these trees
 #   Rscript estimated-trees.R infer 20 4 out        infer_parents() with these trees
 #   Rscript estimated-trees.R support 20 4 out      are the support values right?
+#   Rscript estimated-trees.R probabilities 20 4 out  parent_probabilities() with these trees
+#                                                   (every result is saved, so it can be started again)
 #
 # Needs iqtree2 and mb (MrBayes) in the search path and the R package phangorn.
 # "simulate" takes about one minute per data set.
@@ -229,6 +231,46 @@ if (part == "infer") {
   r$sure <- cut(r$support, c(0, 0.8, 0.95, 1), c("< 0.8", "0.8-0.95", "> 0.95"))
   print(stats::ftable(table(r[c("trees", "sure", "right")])))
   print(round(tapply(r$seconds, r[c("trees", "case")], stats::median), 2))
+}
+
+## parent_probabilities(): one final tree per locus, or a posterior sample? -------
+if (part == "probabilities") {
+  files <- file.path(out, paste0(settings$id, ".rds"))
+  dir.create(file.path(out, "probabilities"), showWarnings = FALSE)
+  kinds <- c("true trees", "ML", "ML, support < 50% removed", "consensus of 100 posterior trees", "average of 100 posterior trees")
+  jobs <- expand.grid(kind = seq_along(kinds), i = which(file.exists(files) & settings$sites < 1500), loci = 5, stringsAsFactors = FALSE)
+  jobs$file <- file.path(out, "probabilities", sprintf("%s_%d_%d.rds", settings$id[jobs$i], jobs$loci, jobs$kind))
+  todo <- which(!file.exists(jobs$file))
+  todo <- todo[order(settings$rep[jobs$i[todo]])]
+  bad <- unlist(parallel::mclapply(todo, function(j) tryCatch({
+    x <- settings[jobs$i[j], ]; case <- cases[[x$case]]; kind <- kinds[jobs$kind[j]]
+    d <- readRDS(files[jobs$i[j]])[seq_len(jobs$loci[j])]
+    tab <- table_for(d, case$ploidy)
+    get <- function(what) {
+      t <- lapply(d, `[[`, what)
+      suppressMessages(root_gene_trees(if (what == "posterior") tree_sets(t) else one(t), tab, "O"))
+    }
+    g <- switch(kind, "true trees" = get("true"), "ML" = get("ml"), "ML, support < 50% removed" = collapse_branches(get("ml"), support = 50), get("posterior"))
+    time <- system.time(q <- parent_probabilities(g, tab, "O", sets = if (grepl("average", kind)) "average" else "consensus",
+                                                 precision = NULL, cycles = 200, chains = 2))[[3]]
+    truth <- paste(sort(names(case$n)), collapse = " x ")
+    sc <- q$scenarios
+    p <- sum(sc$probability[sc$parents == truth])
+    saveRDS(data.frame(case = x$case, sites = x$sites, rep = x$rep, loci = jobs$loci[j], trees = kind, truth = p, best = sc$parents[1],
+                       p_best = sc$probability[1], right = sc$parents[1] == truth, seconds = time), jobs$file[j])
+    NULL
+  }, error = function(e) paste(jobs$file[j], conditionMessage(e))), mc.cores = cores, mc.preschedule = FALSE))
+  if (length(bad)) print(bad)
+  r <- do.call(rbind, lapply(jobs$file[file.exists(jobs$file)], readRDS))
+  # only data sets with all kinds of trees
+  id <- paste(r$case, r$sites, r$rep, r$loci)
+  r <- r[id %in% names(which(table(id) == length(kinds))), ]
+  r$trees <- factor(r$trees, levels = kinds)
+  saveRDS(r, file.path(out, "probabilities.rds"))
+  cat("parent_probabilities():", nrow(r) / length(kinds), "data sets\n")
+  print(do.call(rbind, lapply(split(r, list(r$trees, r$sites), drop = TRUE), function(z)
+    data.frame(trees = z$trees[1], sites = z$sites[1], n = nrow(z), right = mean(z$right), p_truth = mean(z$truth), log_score = mean(log(pmax(z$truth, 0.001))),
+               sure = sum(z$p_best > 0.9), sure_right = mean(z$right[z$p_best > 0.9]), seconds = stats::median(z$seconds)))), digits = 2, row.names = FALSE)
 }
 
 if (part %in% c("analyse", "show")) {
