@@ -70,6 +70,21 @@ The most probable tree with the origins, `plot(p, "network")`:
   their most probable parents.
 
   ![Flow chart of the origins, with possible hybrids among the diploids](figures/leucanthemopsis-hybrids.png)
+- **Would more loci help?** Only partly. `loci_needed()` took four species trees that are probable according to these
+  data, simulated gene trees for 5, 10 and 20 loci, and analysed them in the same way (12 data sets, 200 cycles each).
+  Mean probability of the truth, and in brackets in how many of the four data sets the most probable answer was right:
+
+  | Polyploid | True type: 5 loci | 10 loci | 20 loci | True parents: 5 loci | 10 loci | 20 loci |
+  |---|---|---|---|---|---|---|
+  | *longipectinata* | 1.00 (4) | 1.00 (4) | 1.00 (4) | 0.43 (2) | 0.47 (2) | 0.74 (3) |
+  | *cuneata* | 0.74 (3) | 0.81 (3) | 0.62 (2) | 0.45 (2) | 0.45 (2) | 0.52 (2) |
+  | *spathulifolia* | 0.66 (2) | 0.85 (3) | 0.64 (2) | 0.22 (1) | 0.25 (2) | 0.26 (1) |
+  | *alpina* (4x) | 0.98 (4) | 1.00 (4) | 1.00 (4) | 0.74 (3) | 0.82 (3) | 0.95 (4) |
+
+  More loci make the parents of *longipectinata* and *alpina* clearer. For *cuneata* and *spathulifolia*, even
+  20 loci without errors in the gene trees hardly help, because the diploids that are possible parents are so closely related.
+  For them, more accessions of the diploids or another kind of evidence is more promising. Four species trees
+  are few, so these numbers are rough, and the type of *cuneata* and *spathulifolia* did not really become less certain with 20 loci.
 - The polyploid alleles have only one code per species in the published
   data, so different accessions of a polyploid could not be compared.
 - Polytomies in the gene trees are taken into account, but errors in resolved branches are
