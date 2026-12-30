@@ -1351,7 +1351,8 @@ agreement_note <- function(origin, parents, hybrids, precision = NULL, links = N
   # (the closest diploids can be certain, but not whether they, or a polyploid that comes from them, are the direct parents)
   l <- links[which(links$probability >= 0.05 & links$error > aim), ]
   if (NROW(l)) l <- l[order(-l$error), ]
-  c(if (big > aim) sprintf("the chains do not agree well yet (standard error up to %.2f): %s", big, more),
+  direct <- if (NROW(l) && l$error[1L] > big) sprintf(", and up to %.2f for the direct parents, here %s as a parent of %s", l$error[1L], l$parent[1L], l$polyploid[1L]) else ""
+  c(if (big > aim) sprintf("the chains do not agree well yet (standard error up to %.2f%s): %s", big, direct, more),
     if (big <= aim && NROW(l)) sprintf("the closest diploids are clear, but the chains do not agree well yet on the direct parents of %s (standard error up to %.2f, for %s as a parent of %s). Do not take these probabilities literally: %s",
                                        paste(unique(l$polyploid), collapse = ", "), l$error[1L], l$parent[1L], l$polyploid[1L], more),
     if (NROW(h)) sprintf("hybrids: the chains do not agree well yet for %s (standard error up to %.2f): %s", paste(h$species, collapse = ", "), max(h$error), more))

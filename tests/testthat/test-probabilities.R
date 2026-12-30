@@ -1275,4 +1275,6 @@ test_that("a note says for which direct parents the chains do not agree", {
   expect_null(agreement_note(o, p, NULL, 0.02, l[0, ]))
   expect_null(agreement_note(o, p, NULL, 0.02, transform(l[1:2, ], error = NA_real_)))
   expect_match(agreement_note(data.frame(error = 0.2), p, NULL, NULL, l), "the chains do not agree well yet (standard error up to 0.20)", fixed = TRUE)
+  # (if both are uncertain, the larger error of the direct parents is not left out)
+  expect_match(agreement_note(data.frame(error = 0.1), p, NULL, NULL, l), "up to 0.10, and up to 0.20 for the direct parents, here S as a parent of P)", fixed = TRUE)
 })
