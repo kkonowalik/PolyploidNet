@@ -167,7 +167,8 @@
 #' species, the most probable
 #' parents and the shares. `hybrid_prior` is the probability of two lineages before the data are
 #' seen. By chance both can have the same closest species, so the column `prior` is lower. At least
-#' three diploid species are needed besides the outgroup. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
+#' three diploid species are needed besides the outgroup. If only few alleles come from the second parent (below
+#' about 15%), errors in the gene trees can be the reason, and a note says so. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 #' between species long ago. If a hybrid diploid was itself the parent of a polyploid,
 #' the polyploid can show the lineages of both parents of the diploid. The table
 #' `hybrid_parents` has the direct parents of every possible hybrid. Both charts of
@@ -1305,7 +1306,7 @@ joint_result <- function(run, d, ctx = NULL, precision = NULL) {
   if (isTRUE(run$search$moved > 0)) notes <- c(notes, sprintf("in the search for the first trees, %d time(s) a chain stayed in a clearly worse tree and continued from the best one. So that the chains agree does not prove that there is no better tree: another `seed` is a good test", run$search$moved))
   if (start >= 0.5) notes <- c(notes, sprintf("at least one chain needed long to find good trees: the first %.0f%% of the cycles were not used%s", 100 * start,
                                               if (is.null(precision)) "" else ". If the errors are still large, use a larger `max_cycles`"))
-  notes <- c(notes, skipped_note(lost_changes(run$chains, d$names)))
+  notes <- c(notes, small_share_note(hybrids), skipped_note(lost_changes(run$chains, d$names)))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), crosses = part("crosses"), links = part("links"), polyploid_groups = part("families"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
@@ -1338,6 +1339,15 @@ skipped_note <- function(x) {
   x <- x[x$lost > 0.05, ]
   if (nrow(x)) sprintf("%s: %.0f%% of the changes were too large to calculate, because there are many alleles. Origins with more parents can seem less probable than they are: use fewer alleles per species",
                        x$what, 100 * x$lost)
+}
+
+# Wrong branches in the gene trees can make a species a hybrid that has only few alleles from its second parent
+small_share_note <- function(hybrids, least = 0.15) {
+  if (!NROW(hybrids)) return(NULL)
+  share <- vapply(strsplit(hybrids$share, " : ", fixed = TRUE), function(x) if (length(x) == 2L) min(as.numeric(x)) else NA_real_, 0)
+  i <- which(hybrids$hybrid >= 0.5 & share < least)
+  if (length(i)) sprintf("hybrids: only few alleles come from the second parent of %s. Errors in the gene trees can cause this, too, so do not take it for a hybrid without other evidence",
+                         paste(sprintf("%s (%.0f%%)", hybrids$species[i], 100 * share[i]), collapse = ", "))
 }
 
 # The largest standard error
