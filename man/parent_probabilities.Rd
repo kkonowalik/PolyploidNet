@@ -311,7 +311,8 @@ species, the most probable
 parents and the shares. \code{hybrid_prior} is the probability of two lineages before the data are
 seen. By chance both can have the same closest species, so the column \code{prior} is lower. At least
 three diploid species are needed besides the outgroup. If only few alleles come from the second parent (below
-about 15\%), errors in the gene trees can be the reason, and a note says so. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
+about 15\%), errors in the gene trees can be the reason. If two species are hybrids and each is a parent of the
+other, perhaps only one of them is a hybrid. Notes name both cases. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 between species long ago. If a hybrid diploid was itself the parent of a polyploid,
 the polyploid can show the lineages of both parents of the diploid. The table
 \code{hybrid_parents} has the direct parents of every possible hybrid. Both charts of

@@ -1279,9 +1279,14 @@ test_that("a note says for which direct parents the chains do not agree", {
   expect_match(agreement_note(data.frame(error = 0.1), p, NULL, NULL, l), "up to 0.10, and up to 0.20 for the direct parents, here S as a parent of P)", fixed = TRUE)
 })
 
-test_that("a note warns of hybrids with few alleles from one parent", {
+test_that("notes name doubtful hybrids: few alleles from one parent, or parents of each other", {
   h <- data.frame(species = c("A", "B", "C", "D"), hybrid = c(1, 0.9, 0.2, 0), share = c("0.89 : 0.11", "0.40 : 0.60", "0.05 : 0.95", ""))
-  expect_match(small_share_note(h), "second parent of A (11%). Errors", fixed = TRUE)
-  expect_null(small_share_note(h[2:4, ]))
-  expect_null(small_share_note(NULL))
+  expect_match(doubtful_hybrids_note(h), "second parent of A (11%). Errors", fixed = TRUE)
+  expect_null(doubtful_hybrids_note(h[2:4, ]))
+  expect_null(doubtful_hybrids_note(NULL))
+  l <- data.frame(species = c("A", "B", "B", "C"), parent = c("B", "A", "C", "B"), type = "species", probability = c(1, 0.9, 0.9, 0.2))
+  n <- doubtful_hybrids_note(h[2:1, ], l)
+  expect_length(n, 2)
+  expect_match(n[2], "(A and B). Perhaps", fixed = TRUE)
+  expect_null(doubtful_hybrids_note(h[2:4, ], l[2:4, ]))
 })

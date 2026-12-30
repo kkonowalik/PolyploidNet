@@ -708,7 +708,8 @@ Species with the same origin count as one:
   cannot tell apart. Three are wrong: P4c and P4e, with a relative of the true diploid, and P6d, for which the program shows the diploids
   instead of the tetraploid that comes from them.
 - **Hybrids:** all three were found (1.00 each) with the right partners. One other diploid, D18, was also called a hybrid (1.00), with only
-  11% of its genes from the second parent. **So do not trust a hybrid with such a small share** (a note now warns of it below 15%). This error probably adds to the uncertainty between D17 and
+  11% of its alleles from the second parent. It is the closest relative of one of the true hybrids, D16, and the result shows each of the two as a parent of the other.
+  **In such a pair, perhaps only one is a hybrid,** and a note says so. This error probably adds to the uncertainty between D17 and
   D18 above.
 - **The chains did not agree completely:** the standard error is up to 0.10, for the parents of P4e. The program says so.
 
