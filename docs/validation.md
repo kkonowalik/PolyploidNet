@@ -729,6 +729,13 @@ preferred three times (0.65 to 0.88), although R was not a parent: it is the sim
 the last line, Q was twice replaced by its own parents, but R was never taken for a parent. If a result
 is important, compare it with `cross_prior = 0`.
 
+**Why is there no such rule for hexaploids?** They do not need it. We tried it with a hexaploid P and a tetraploid Q in the data (eight loci, true
+gene trees, two chains of 200 cycles, four data sets each). Without the rule, a true cross of Q with a diploid was the most
+probable origin in 8 of 8 data sets (mean probability 0.83; with the rule 8 of 8, 0.80). If P came from three diploids
+instead, and Q was only a relative, the right origin was found in 8 of 12 data sets (with the rule in 7 of 12). The errors are the cases in
+which the parents of Q and P are the same and the two branched off at the same time (1 of 4), or in which Q is an
+autotetraploid of one of them (3 of 4): Q is then taken for a parent, with or without the rule.
+
 **A chloroplast tree as an additional locus.** The real data have one. A polyploid has only one haplotype there, from its
 mother, and because of the smaller effective population size (about half) this gene tree follows the species tree more
 closely. The model treats it like a nuclear locus. Does this matter? 24 data sets with six closely related diploids and one
