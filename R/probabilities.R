@@ -413,7 +413,8 @@ search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / su
 # succeed, but one takes less than a millisecond. (Without data, few are enough.)
 # `groups`: attempts per cycle to give several related polyploids a lineage at the same time in a group of lineages
 # where only their descendants are. Few of them succeed, but without it, a chain can stay in a much worse tree for long.
-# `daring`: only for the first trees (joint_search()): this change may be worse by so many log units at first.
+# `roles`: attempts per cycle to make a relative of a hybrid the hybrid instead.
+# `daring`: only for the first trees (joint_search()): these two changes may be worse by so many log units at first.
 joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = max(10, min(30, round(150 / sum(d$kind != 0L)))),
                           eps = if (many_genomes(d)) 0.2 else 0.1, max_states = if (many_genomes(d)) 300 else 2000,
                           rough_eps = if (many_genomes(d)) 0.5 else 0.3, rough_states = if (many_genomes(d)) 20 else 300,
@@ -421,12 +422,12 @@ joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, 
                           grow = 4000, attempts = 2, warm = floor(0.15 * cycles), first = 0.2, quick_eps = 0, quick_states = 0, revise = 1, keep = 4,
                           pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) max(3, min(10, round(120 / sum(d$kind == 1L)))) else 3,
                           two = if (many_genomes(d)) 8 else 12, blend = 4, parents = if (many_genomes(d)) 300 else 40,
-                          visits = if (many_genomes(d)) 0.3 else 1, groups = if (many_genomes(d)) 100 else 12) {
+                          visits = if (many_genomes(d)) 0.3 else 1, groups = if (many_genomes(d)) 100 else 12, roles = if (many_genomes(d)) 6 else 2) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
     cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first,
     more = more, part = part, rough_eps = rough_eps, rough_states = rough_states, joint = joint,
     grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals,
-    two = two, blend = blend, parents = parents, visits = visits, groups = groups, daring = 0)
+    two = two, blend = blend, parents = parents, visits = visits, groups = groups, daring = 0, roles = roles)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -648,7 +649,7 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
   }
   quick <- function(i, round, from) {
     local_seed(as.integer((seeds[i] + 700001 * round) %% .Machine$integer.max))
-    joint_call(d, replace(control, c("cycles", "every", "shake", "eps", "max_states", "daring"), c(search, 1, i > 1L, control[c("rough_eps", "rough_states")], 10)), from)
+    joint_call(d, replace(control, c("cycles", "every", "shake", "eps", "max_states", "daring", "roles"), c(search, 1, i > 1L, control[c("rough_eps", "rough_states")], 10, 2 * control[["roles"]])), from)
   }
   # (the length of the chains can be changed later, for example to see the result so far)
   id <- list(d[c("names", "kind", "ploidy", "per", "loci", "belief")], control[setdiff(names(control), c("cycles", "warm"))], seeds)

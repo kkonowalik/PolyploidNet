@@ -472,7 +472,8 @@ class Chain {
   double times;                                        // so many chances per cycle for every allele to change its source alone
   int joint_moves;                                     // changes of several polyploids together in every cycle
   int group_moves;                                     // attempts per cycle to complete a group of lineages
-  double daring;                                       // in the search for the first trees: `complete` may be worse by this, because the gain comes later
+  int role_moves;                                      // attempts per cycle to make a relative of a hybrid the hybrid
+  double daring;                                       // in the search for the first trees: these two may be worse by this, because the gain comes later
   bool some_fixed;                                     // there are others
   int most_two;                                        // the same as `block`, for couples()
   int blends;                                          // changes of the second lineage of a hybrid with all its alleles, per cycle
@@ -491,7 +492,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) { group_moves = 0; daring = 0; }
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) { group_moves = role_moves = 0; daring = 0; }
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -839,13 +840,13 @@ class Chain {
   // same time, so they can be taken out and placed anew, one after the other. The advice is always that of
   // look(). `q`: the logarithm of the ratio of the prior and the proposals, without the shares and the alleles.
   struct Offer { Tree T; bool in[2]; double q; const char *what; };
-  Offer offer(const Tree &now, bool zero, bool one) const {
+  Offer offer(const Tree &now, bool zero, bool one, double most = 1) const {      // most = 0.7: always another number of lineages
     Offer x;
     x.T = now; x.in[0] = zero; x.in[1] = one; x.q = 0; x.what = 0;
     Tree &N = x.T;
     const int first = sp[f].slot;
     const bool both = zero && one;
-    const double strict = strictness(), u = u01(), odds = std::log(hybrid / (1 - hybrid));
+    const double strict = strictness(), u = most * u01(), odds = std::log(hybrid / (1 - hybrid));
     std::vector<int> e;
     std::vector<double> w;
     const auto advice = [&](int other) { e = places(N); w = options(N, e, 1, other < 0 ? -1 : leaf(N, first + other), 1, strict); };
@@ -2156,10 +2157,20 @@ class Chain {
     for (int i = 0; i < n && !ISNAN(total()); i++) { check_interrupt(); blend(s); }
     two.clear(); aim.rows.clear();
   }
+  struct Mixed { Tree T; std::vector<std::vector<int>> g, z; std::vector<std::vector<double>> h; double q; std::string what; };     // tree, genomes, sources, shares
   void blend(int s) {
+    Mixed x;
+    const bool good = remix(s, 1, x);
+    std::pair<double, double> &m = moves[x.what];
+    m.first++;
+    if (good) accept_clade(x.T, x.g, x.z, x.q, m, &x.h);
+  }
+  // Such a change of hybrid s (after look()), and q for accept_clade(); false: it cannot be calculated
+  bool remix(int s, double most, Mixed &r) {
     const std::vector<std::pair<int, int>> sides(1, std::make_pair(sp[s].slot, sp[s].slot + 1));
-    std::vector<std::vector<int>> g = genomes, z = assignments();
-    std::vector<std::vector<double>> h = share;
+    std::vector<std::vector<int>> &g = r.g, &z = r.z;
+    std::vector<std::vector<double>> &h = r.h;
+    g = genomes; z = assignments(); h = share;
     // the alleles of both lineages
     const auto numbers = [&](const std::vector<std::vector<int>> &y) {
       std::vector<int> n(2, 0);
@@ -2182,10 +2193,8 @@ class Chain {
       for (int k = 0; k < 2; k++) if (n[k]) x -= n[k] * std::log(p[k]);
       return x;
     };
-    Offer x = offer(T, genomes[s][0] > 0, genomes[s][1] > 0);
-    static const std::string all = ", all alleles";
-    std::pair<double, double> &m = moves[x.what + all];
-    m.first++;
+    Offer x = offer(T, genomes[s][0] > 0, genomes[s][1] > 0, most);
+    r.what = std::string(x.what) + ", all alleles";
     try {
       if (genomes[s][0] && genomes[s][1]) x.q += divide_all(T, z, false) - mean(numbers(z), share[s]);
       for (int k = 0; k < 2; k++) { g[s][k] = x.in[k]; h[s][k] = x.in[k]; }
@@ -2200,9 +2209,57 @@ class Chain {
       } else for (size_t l = 0; l < loci.size(); l++) for (size_t i = 0; i < z[l].size(); i++) if (loci[l].sp[i] == s) z[l][i] = x.in[0] ? 0 : 1;
     } catch (std::runtime_error &y) {
       if (!std::strstr(y.what(), "too many states") && !std::strstr(y.what(), "impossible")) throw;
-      return;
+      return false;
     }
-    accept_clade(x.T, g, z, x.q, m, &h);
+    r.T = x.T; r.q = x.q;
+    renumber(r.T);
+    return true;
+  }
+  // Two close relatives, and the wrong one is the hybrid: neither of them can change alone. So the hybrid loses its second
+  // lineage, and then its relative gets one, with a single decision for both. The way back goes through
+  // the same tree in between, in which none of the two is a hybrid; there, close relatives are chosen more often.
+  std::vector<double> kin(const Tree &X, int s, const std::vector<int> &others) const {
+    std::vector<double> up(X.v.size(), -1.0), w;                    // distance of the ancestors
+    double d = 0, all = 0;
+    for (int v = leaf(X, only(s)); v >= 0; v = X.v[v].parent) { up[v] = d; d += std::min(X.v[v].length, longest); }
+    for (size_t i = 0; i < others.size(); i++) {
+      double x = 0;
+      int v = leaf(X, only(others[i]));
+      while (up[v] < 0) { x += std::min(X.v[v].length, longest); v = X.v[v].parent; }
+      w.push_back(std::exp(-(x + up[v])));
+      all += w.back();
+    }
+    for (size_t i = 0; i < w.size(); i++) w[i] /= all;
+    return w;
+  }
+  int only(int s) const { return sp[s].slot + (genomes[s][0] ? 0 : 1); }
+  void exchange_roles() {
+    if (!prior_only && (each[last].size() != loci.size() || ISNAN(total()))) return;
+    std::vector<int> mixed, pure;
+    for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind == HYBRID) (genomes[s][0] && genomes[s][1] ? mixed : pure).push_back((int)s);
+    if (mixed.empty() || pure.empty()) return;
+    std::pair<double, double> &m = moves["another hybrid"];
+    m.first++;
+    const int a = any(mixed);
+    const auto swap_in = [&](Mixed &x) { std::swap(T, x.T); std::swap(genomes, x.g); std::swap(share, x.h); for (size_t l = 0; l < loci.size(); l++) std::swap(loci[l].z, x.z[l]); };
+    const auto advised = [&](int s, Mixed &x) { f = s; two.assign(1, 0); two.push_back(1); if (!prior_only) look(); const bool good = remix(s, 0.7, x); two.clear(); aim.rows.clear(); return good; };
+    Mixed x, y;
+    if (!advised(a, x)) return;
+    swap_in(x);                                                     // (x: now the state before)
+    bool good = false;
+    double q = x.q;
+    try {
+      const std::vector<double> w = kin(T, a, pure);
+      const int b = pure[choose_by(w)];
+      std::vector<int> back;                                        // from b, a is chosen among these
+      size_t k = 0;
+      for (size_t i = 0; i < pure.size(); i++) if (pure[i] != b) back.push_back(pure[i]); else k = i;
+      back.push_back(a);
+      q += std::log(kin(T, b, back).back() / w[k]);
+      good = advised(b, y);
+    } catch (...) { swap_in(x); two.clear(); aim.rows.clear(); throw; }
+    swap_in(x);
+    if (good) accept_clade(y.T, y.g, y.z, q + y.q + daring, m, &y.h);
   }
   // ---- a descendant changes its parent ----
   // A descendant has a lineage next to every lineage of its parent. To change to another parent (often a close
@@ -2591,6 +2648,7 @@ class Chain {
     }
     if (!ISNAN(total())) for (int i = 0; i < joint_moves; i++) { check_interrupt(); together(); }
     if (!ISNAN(total())) for (int i = 0; i < group_moves; i++) { check_interrupt(); complete(); }
+    if (!ISNAN(total())) for (int i = 0; i < role_moves; i++) { check_interrupt(); exchange_roles(); }
   }
   // The log-likelihoods of the loci that this chain would calculate for the state of another one
   std::vector<double> of_state(const Chain &o) const {
@@ -3049,6 +3107,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 30) C.visits = c[30];
     if (Rf_length(control) > 31) C.group_moves = (int)c[31];
     if (Rf_length(control) > 32) C.daring = c[32];
+    if (Rf_length(control) > 33) C.role_moves = (int)c[33];
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;

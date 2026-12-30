@@ -63,6 +63,13 @@ test_that("without data, hybrids and the numbers of genomes follow the prior", {
   expect_equal(as.numeric(table(sets)[c("3", "1+2", "1+1+1")]) / n, rep(1 / 3, 3), tolerance = 0.06)
   share <- x$amount[x$species == 3 & x$amount < 1]
   expect_equal(mean(share < 0.25), 0.25, tolerance = 0.08)
+  # with many exchanges of the roles of a hybrid and its relatives
+  set.seed(11)
+  x <- .Call(C_coal_mcmc, list(), mcmc_species(c(0, 0, 2, 2, 2), rep(1, 5), rep(2, 5)), mcmc_start(5L),
+             c(mcmc_control(4 * n, 1, every = 4), 0, 1, 0, 1, 0.5, 50, 0, 0, 0, 0, 0, 1, 1, 0, 0, 12, 0, 0, 1, 0, 0, 10))
+  expect_gt(x$accepted[x$move == "another hybrid"], 10000)
+  h <- vapply(2:4, function(s) tabulate(x$sample[x$species == s], n) == 2, logical(n))
+  expect_lt(max(abs(c(colMeans(h) - 0.3, mean(h[, 1] & h[, 2]) - 0.09, mean(rowSums(h) == 3) - 0.027))), 0.015)
 })
 
 # The posterior by a second way: trees from the prior, weighted by the likelihood
