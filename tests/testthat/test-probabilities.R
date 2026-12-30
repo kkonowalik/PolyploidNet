@@ -133,9 +133,9 @@ test_that("changes of several polyploids at once keep the prior and the result",
   }
   n <- 30000
   set.seed(1)
-  a <- .Call(C_coal_mcmc, list(), sp, mcmc_start(6L), c(mcmc_control(n, 1), 0, 1, 0, 1, 0.5, 50, 6))
+  a <- .Call(C_coal_mcmc, list(), sp, mcmc_start(6L), c(mcmc_control(n, 1), 0, 1, 0, 1, 0.5, 50, 6, 0, 0, 0, 0, 1, 1, 0, 0, 12, 0, 0, 1, 6, 0))
   b <- .Call(C_coal_mcmc, list(), sp, mcmc_start(6L), mcmc_control(n, 1))
-  expect_true(all(a$accepted[match(c("copy", "merge", "move"), a$move)] > 1000))
+  expect_true(all(a$accepted[match(c("copy", "merge", "move", "complete", "reduce"), a$move)] > 1000))
   expect_lt(max(abs(value(a, n)[-(1:3)] - value(b, n)[-(1:3)])), 0.02)
   expect_equal(unname(value(a, n)[1:3]), c(1.5, 2, 2.5), tolerance = 0.02)
   # with data: P comes from Q
@@ -145,7 +145,7 @@ test_that("changes of several polyploids at once keep the prior and the result",
   d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
   p <- lapply(c(0, 8), function(k) {
     set.seed(2)
-    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k, parents = k))))
+    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k, parents = k, groups = k))))
     c(allo = vapply(which(d$kind == 1L), function(j) mean(different_parents(s, j) > 1L), 0), loglik = mean(s$loglik) / 10)
   })
   expect_lt(max(abs(p[[1L]] - p[[2L]])), 0.12)

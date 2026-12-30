@@ -471,6 +471,8 @@ class Chain {
   int new_deals;                                       // the same for deal()
   double times;                                        // so many chances per cycle for every allele to change its source alone
   int joint_moves;                                     // changes of several polyploids together in every cycle
+  int group_moves;                                     // attempts per cycle to complete a group of lineages
+  double daring;                                       // in the search for the first trees: `complete` may be worse by this, because the gain comes later
   bool some_fixed;                                     // there are others
   int most_two;                                        // the same as `block`, for couples()
   int blends;                                          // changes of the second lineage of a hybrid with all its alleles, per cycle
@@ -489,7 +491,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) {}
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) { group_moves = 0; daring = 0; }
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -675,9 +677,10 @@ class Chain {
   // of its alleles take the places. So all alleles of two sources (one of them may be not in use) are summed
   // over all ways to divide them between these two. The two numbers are chosen at random, whatever
   // the state is, and the alleles of the two together stay the same, so every change can be undone.
-  // The same for the two possible lineages of a hybrid: a random place would hardly ever be a good one for the second.
+  // The same for the two possible lineages of a hybrid, and for a polyploid with few alleles: a random place would
+  // hardly ever be a good one for the second.
   void couples(int s, int times_, int n) {
-    if (sp[s].kind == PLAIN || sp[s].slots < 2 || !(sp[s].kind == HYBRID || prior_only || many(s))) return;
+    if (sp[s].kind == PLAIN || sp[s].slots < 2) return;
     for (int i = 0; i < times_; i++) {
       const int a = pick(sp[s].slots), b = pick(sp[s].slots - 1), c = b + (b >= a);
       if (sp[s].kind == POLYPLOID && genomes[s][a] + genomes[s][c] < 2) continue;
@@ -687,6 +690,10 @@ class Chain {
       two.clear(); aim.rows.clear();
     }
   }
+  // The length of the branch of a new source. Relatives of a polyploid are often very young, so short lengths are
+  // proposed more often than the prior has them. extra(): the logarithm of the ratio of the two densities.
+  static double new_length() { return exp_rand() / (u01() < 0.5 ? 1 : 6); }
+  static double extra(double t) { return std::log(0.5 + 3 * std::exp(-5 * t)); }
   // The branches that are not far from that of v (three steps)
   std::vector<int> around(const Tree &X, int v) const {
     std::vector<int> e(1, v), now = e;
@@ -814,16 +821,16 @@ class Chain {
       const std::vector<int> e = places(N.T);
       const std::vector<double> w = options(N.T, e, n, leaf(N.T, first + a), g - n, strict);
       const size_t i = choose_by(w);
-      const double te = put(N.T, e[i], first + b, exp_rand());
+      const double len = new_length(), te = put(N.T, e[i], first + b, len);
       N.genomes[a] = g - n; N.genomes[b] = n;
-      accept_focal(S, N, lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K) + std::log((K + 1.0) / (G - K) * (g - 1) * te / (2 * w[i] * e.size())), "one source to two");
+      accept_focal(S, N, -extra(len) + lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K) + std::log((K + 1.0) / (G - K) * (g - 1) * te / (2 * w[i] * e.size())), "one source to two");
     } else {
       const int b = two[pick(2)], a = b == two[0] ? two[1] : two[0], l = leaf(N.T, first + b), old = sibling(N.T, l);
-      const double tm = take(N.T, l);
+      const double len = N.T.v[l].length, tm = take(N.T, l);
       const std::vector<int> e = places(N.T);
       const std::vector<double> w = options(N.T, e, S.genomes[b], leaf(N.T, first + a), S.genomes[a], strict);
       N.genomes[a] = g; N.genomes[b] = 0;
-      accept_focal(S, N, lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K - 2) - std::log((double)K / (G - K + 1) * (g - 1) * tm / (2 * w[where(e, old)] * e.size())), "two sources to one");
+      accept_focal(S, N, extra(len) + lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K - 2) - std::log((double)K / (G - K + 1) * (g - 1) * tm / (2 * w[where(e, old)] * e.size())), "two sources to one");
     }
   }
   // ---- the lineages of a hybrid ----
@@ -845,14 +852,15 @@ class Chain {
     // lineage k is taken out or put in, if the other one (-1: none) is in the tree: probability of its place
     const auto out = [&](int k, int other) {
       const int v = leaf(N, first + k), old = sibling(N, v);
-      const double t = take(N, v);
+      const double len = N.v[v].length, t = take(N, v);
       advice(other);
-      return std::log(w[where(e, old)] / t);
+      return std::log(w[where(e, old)] / t) + extra(len);
     };
     const auto in = [&](int k, int other) {
       advice(other);
       const size_t i = choose_by(w);
-      return std::log(w[i] / put(N, e[i], first + k, exp_rand()));
+      const double len = new_length();
+      return std::log(w[i] / put(N, e[i], first + k, len)) + extra(len);
     };
     // (these probabilities do not depend on the number of lineages)
     if (u < 0.7) {
@@ -947,20 +955,21 @@ class Chain {
       for (int i = 0; i < K; i++) if (S.genomes[k[i]] > 1) s.push_back(k[i]);
       const int a = any(s), b = any(S.unused()), g = S.genomes[a], n = 1 + pick(g - 1);
       const std::vector<int> e = places(N.T);
-      const double te = put(N.T, any(e), first + b, exp_rand());
+      const double len = new_length(), te = put(N.T, any(e), first + b, len);
       N.genomes[a] -= n; N.genomes[b] = n;
-      accept_focal(S, N, lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K) +
+      accept_focal(S, N, -extra(len) + lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K) +
                    std::log((1 - more(K + 1)) / more(K) / K * s.size() * (g - 1) * te), "more sources");
     } else {
       const int M = K - 1, i = pick(K), b = k[i];
       k.erase(k.begin() + i);
       const int a = any(k);
-      const double tm = take(N.T, leaf(N.T, first + b));
+      const int l = leaf(N.T, first + b);
+      const double len = N.T.v[l].length, tm = take(N.T, l);
       N.genomes[a] += N.genomes[b]; N.genomes[b] = 0;
       const int g = N.genomes[a];
       int s = 0;
       for (int j = 0; j < M; j++) s += N.genomes[k[j]] > 1;
-      accept_focal(S, N, lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, M - 1) -
+      accept_focal(S, N, extra(len) + lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, M - 1) -
                    std::log((1 - more(K)) / more(M) / M * s * (g - 1) * tm), "fewer sources");
     }
   }
@@ -1466,6 +1475,7 @@ class Chain {
   // more lineage at the same time: with only one of them, the alleles that they share do
   // not fit. So a whole clade of lineages of polyploids gets a copy somewhere else
   // in the tree (`copy`), or one of two such clades is removed (`merge`), or moved (`move`).
+  // Both clades have the same species, but not always the same topology (see Form).
   struct Clade { int node; std::vector<int> slots; std::string name; };
   // Has this species more alleles at a locus than are summed at the same time? Then focus() cannot add or
   // remove a source with all its alleles, and single lineages have to be copied and merged, too.
@@ -1486,7 +1496,7 @@ class Chain {
       if (X.v[v].left < 0) {
         const int s = owner[X.v[v].tip];
         good[v] = sp[s].kind == POLYPLOID;
-        c.slots.push_back(X.v[v].tip); c.name = std::to_string(s);
+        c.slots.push_back(X.v[v].tip); c.name = std::to_string(s) + ",";
         if (good[v] && many(s)) out.push_back(c);
         continue;
       }
@@ -1497,7 +1507,7 @@ class Chain {
       for (size_t k = 0; k < c.slots.size(); k++) who.insert(owner[c.slots[k]]);
       if (who.size() < c.slots.size()) continue;
       good[v] = 1;
-      c.name = below[l].name < below[r].name ? "(" + below[l].name + "," + below[r].name + ")" : "(" + below[r].name + "," + below[l].name + ")";
+      for (std::set<int>::const_iterator k = who.begin(); k != who.end(); ++k) c.name += std::to_string(*k) + ",";
       out.push_back(c);
     }
     return out;
@@ -1535,18 +1545,87 @@ class Chain {
     for (size_t i = 0; i < o.size(); i++) X.v[o[i]].tip = -1;
     return X.v[s].length;
   }
-  // Puts a copy of clade v at a random point of the branch above e. Its lengths are new.
-  static int copy_nodes(Tree &X, const Tree &from, int v, const std::map<int, int> &slot) {
-    const Node x = from.v[v];
+  // The topology of a clade. The leaves 0, 1, ... are its species, sorted.
+  struct Form {
+    std::vector<int> left, right, up, leaf;                         // nodes; leaf: number, or -1
+    std::vector<int> at;                                            // node of every leaf
+    int root;
+    int add(int l, int r, int k) {
+      const int n = (int)left.size();
+      left.push_back(l); right.push_back(r); up.push_back(-1); leaf.push_back(k);
+      if (l >= 0) up[l] = up[r] = n; else { if ((int)at.size() <= k) at.resize(k + 1, -1); at[k] = n; }
+      return n;
+    }
+    void below(int v, int k, std::vector<int> &out) const {        // the leaves below v with numbers less than k
+      if (left[v] < 0) { if (leaf[v] < k) out.push_back(leaf[v]); return; }
+      below(left[v], k, out); below(right[v], k, out);
+    }
+    // The sister group of leaf k, if there were only the leaves 0 ... k
+    std::vector<int> sisters(int k) const {
+      std::vector<int> out;
+      for (int v = at[k]; out.empty(); v = up[v]) below(left[up[v]] == v ? right[up[v]] : left[up[v]], k, out);
+      std::sort(out.begin(), out.end());
+      return out;
+    }
+    int ancestor(const std::vector<int> &x) const {                 // the last common one
+      std::vector<int> path, step(left.size(), -1);                 // from the first leaf to the root
+      for (int v = at[x[0]]; v >= 0; v = up[v]) { step[v] = (int)path.size(); path.push_back(v); }
+      int top = 0;
+      for (size_t i = 1; i < x.size(); i++) {
+        int v = at[x[i]];
+        while (step[v] < 0) v = up[v];
+        top = std::max(top, step[v]);
+      }
+      return path[top];
+    }
+  };
+  int form_of(const Tree &X, int v, const std::vector<int> &species, Form &f) const {
+    if (X.v[v].left < 0) return f.root = f.add(-1, -1, (int)(std::lower_bound(species.begin(), species.end(), owner[X.v[v].tip]) - species.begin()));
+    const int l = form_of(X, X.v[v].left, species, f), r = form_of(X, X.v[v].right, species, f);
+    return f.root = f.add(l, r, -1);
+  }
+  std::vector<int> species_of(const Clade &c) const {
+    std::vector<int> x;
+    for (size_t k = 0; k < c.slots.size(); k++) x.push_back(owner[c.slots[k]]);
+    std::sort(x.begin(), x.end());
+    return x;
+  }
+  // A copy has a similar topology: its leaves come one after the other, in a fixed order. Each one goes to the same place as in the
+  // original (the smallest clade with all its sisters there), or, with this probability, to any place.
+  static constexpr double other_place = 0.3;
+  static Form similar(const Form &from) {
+    Form f;
+    f.root = f.add(-1, -1, 0);
+    for (int k = 1; k < (int)from.at.size(); k++) {
+      const int e = u01() < other_place ? pick((int)f.left.size()) : f.ancestor(from.sisters(k)), p = f.up[e];
+      const int q = f.add(e, f.add(-1, -1, k), -1);
+      f.up[q] = p;
+      if (p < 0) f.root = q; else if (f.left[p] == e) f.left[p] = q; else f.right[p] = q;
+    }
+    return f;
+  }
+  // The logarithm of the probability that similar(from) gives `to`
+  static double similar(const Form &from, const Form &to) {
+    double q = 0;
+    for (int k = 1; k < (int)from.at.size(); k++) {
+      std::vector<int> same;
+      to.below(to.ancestor(from.sisters(k)), k, same);
+      std::sort(same.begin(), same.end());
+      q += std::log((same == to.sisters(k) ? 1 - other_place : 0) + other_place / (2 * k - 1));
+    }
+    return q;
+  }
+  // Puts a clade with the topology f and new lengths at a random point of the branch above e.
+  static int new_nodes(Tree &X, const Form &f, int v, const std::vector<int> &slot) {
     int l = -1, r = -1;
-    if (x.left >= 0) { l = copy_nodes(X, from, x.left, slot); r = copy_nodes(X, from, x.right, slot); }
+    if (f.left[v] >= 0) { l = new_nodes(X, f, f.left[v], slot); r = new_nodes(X, f, f.right[v], slot); }
     const int n = (int)X.v.size();
-    X.v.push_back(Node{l, r, -1, x.left < 0 ? slot.at(x.tip) : -1, exp_rand()});
+    X.v.push_back(Node{l, r, -1, l < 0 ? slot[f.leaf[v]] : -1, exp_rand()});
     if (l >= 0) X.v[l].parent = X.v[r].parent = n;
     return n;
   }
-  static double put_clade(Tree &X, int e, const Tree &from, int v, const std::map<int, int> &slot) {
-    const int c = copy_nodes(X, from, v, slot), q = (int)X.v.size(), p = X.v[e].parent;
+  static double put_clade(Tree &X, int e, const Form &f, const std::vector<int> &slot) {
+    const int c = new_nodes(X, f, f.root, slot), q = (int)X.v.size(), p = X.v[e].parent;
     const double te = X.v[e].length, a = u01() * te;
     X.v.push_back(Node{e, c, p, -1, te - a});
     X.v[e].length = a; X.v[e].parent = q; X.v[c].parent = q;
@@ -1805,21 +1884,25 @@ class Chain {
         const std::vector<Clade> c = to_copy(T);
         if (c.empty()) return;
         const Clade &x = c[pick((int)c.size())];
-        std::map<int, int> slot;
+        const std::vector<int> species = species_of(x);
+        std::vector<int> slot(species.size());
         for (size_t k = 0; k < x.slots.size(); k++) {
           const int s = owner[x.slots[k]], a = x.slots[k] - sp[s].slot;
           std::vector<int> free_;
           for (size_t i = 0; i < g[s].size(); i++) if (!g[s][i]) free_.push_back((int)i);
           const int b = any(free_), n = 1 + pick(g[s][a] - 1);
           g[s][a] -= n; g[s][b] = n;
-          slot[x.slots[k]] = sp[s].slot + b;
+          slot[std::lower_bound(species.begin(), species.end(), s) - species.begin()] = sp[s].slot + b;
           two.push_back(std::make_pair(x.slots[k], sp[s].slot + b));
         }
         const std::vector<int> e = places_outside(N, x.node);
         const std::vector<double> w = homes(T, x.slots, e, how_many());
         const size_t to = choose_by(w);
-        const double te = put_clade(N, e[to], T, x.node, slot);
-        q = copy_ratio(T, genomes, x, te, N, c.size()) - std::log(w[to]);
+        Form old;
+        form_of(T, x.node, species, old);
+        const Form f = similar(old);
+        const double te = put_clade(N, e[to], f, slot);
+        q = copy_ratio(T, genomes, x, te, N, c.size()) - std::log(w[to]) - similar(old, f);
         std::swap(genomes, g);
         try { q -= divide_all(N, z, true); } catch (...) { std::swap(genomes, g); throw; }
         std::swap(genomes, g);
@@ -1831,11 +1914,15 @@ class Chain {
         const std::vector<std::pair<Clade, Clade>> c = twins(T);
         if (c.empty()) return;
         const std::pair<Clade, Clade> &x = c[pick((int)c.size())];
-        std::map<int, int> slot;
+        const std::vector<int> species = species_of(x.first);
+        std::vector<int> slot(species.size());
+        Form old, second;
+        form_of(T, x.first.node, species, old);
+        form_of(T, x.second.node, species, second);
         for (size_t k = 0; k < x.first.slots.size(); k++) for (size_t j = 0; j < x.second.slots.size(); j++) if (owner[x.first.slots[k]] == owner[x.second.slots[j]]) {
           const int s = owner[x.first.slots[k]], a = x.first.slots[k] - sp[s].slot, b = x.second.slots[j] - sp[s].slot;
           two.push_back(std::make_pair(x.first.slots[k], x.second.slots[j]));
-          slot[x.first.slots[k]] = x.second.slots[j];
+          slot[std::lower_bound(species.begin(), species.end(), s) - species.begin()] = x.second.slots[j];
           if (back) continue;
           g[s][a] += g[s][b]; g[s][b] = 0;
           for (size_t l = 0; l < loci.size(); l++) for (size_t i = 0; i < z[l].size(); i++) if (loci[l].sp[i] == s && z[l][i] == b) z[l][i] = a;
@@ -1849,7 +1936,7 @@ class Chain {
         std::vector<int> both = x.first.slots;
         both.insert(both.end(), x.second.slots.begin(), x.second.slots.end());
         const std::vector<double> w = homes(N, both, e, how_many());
-        q += std::log(w[where(e, place)]);
+        q += std::log(w[where(e, place)]) + similar(old, second);
         if (!back) {
           std::swap(genomes, g);
           const size_t choices = to_copy(N).size();
@@ -1857,15 +1944,206 @@ class Chain {
           accept_clade(N, g, z, q - copy_ratio(N, g, x.first, te, T, choices), m);
           return;
         }
-        const Tree S = N;
+        const Form f = similar(old);
         const size_t i = choose_by(w);
-        const double to = put_clade(N, e[i], S, x.first.node, slot);
-        q -= std::log(w[i]) + divide_all(N, z, true);
+        const double to = put_clade(N, e[i], f, slot);
+        q -= std::log(w[i]) + similar(old, f) + divide_all(N, z, true);
         accept_clade(N, g, z, q + std::log(to / te) + std::log((double)c.size() / twins(N).size()), m);
       }
     } catch (std::runtime_error &e) {                               // (an assignment that cannot be calculated, see possible())
       if (!std::strstr(e.what(), "too many states") && !std::strstr(e.what(), "impossible")) throw;
     }
+  }
+  // ---- the parents get a lineage where their descendants already have one ----
+  // A 4x with two different lineages has descendants with both. If they are related, one of the two groups of lineages is
+  // often complete, but in the other one some species are missing, and all their alleles are in the first one. This
+  // holds the two groups together, and one species alone cannot change it. So all missing species get a lineage in the second
+  // group at the same time (`complete`), one after the other, mostly at the same place as in the first
+  // group. The way back is `reduce`.
+  struct Pair { int first, second; };                               // clades: all species of the second one are in the first one, too
+  struct Group { std::vector<int> species; int size; };             // size: nodes below, or 0: not a clade of polyploids with every species once
+  std::vector<Group> groups(const Tree &X, std::vector<int> &o) const {
+    postorder(X, X.root, o);
+    std::vector<Group> g(X.v.size());
+    for (size_t i = 0; i < o.size(); i++) {
+      const Node &n = X.v[o[i]];
+      Group &x = g[o[i]];
+      x.size = 0;
+      if (n.left < 0) { if (sp[owner[n.tip]].kind == POLYPLOID) { x.species.assign(1, owner[n.tip]); x.size = 1; } continue; }
+      const Group &l = g[n.left], &r = g[n.right];
+      if (!l.size || !r.size || o[i] == X.root) continue;
+      std::merge(l.species.begin(), l.species.end(), r.species.begin(), r.species.end(), std::back_inserter(x.species));
+      if (std::adjacent_find(x.species.begin(), x.species.end()) == x.species.end()) x.size = l.size + r.size + 1; else x.species.clear();
+    }
+    return g;
+  }
+  // All pairs that can be completed (with the genomes g), or, with `equal`, all pairs with the same two or more species
+  std::vector<Pair> couples_of_groups(const Tree &X, const std::vector<std::vector<int>> &g, bool equal) const {
+    std::vector<int> o;
+    const std::vector<Group> x = groups(X, o);
+    std::vector<int> slot(sp.size());
+    std::vector<Pair> out;
+    for (size_t i = 0; i < o.size(); i++) {
+      const Group &a = x[o[i]];
+      if (a.size < 3) continue;
+      for (int k = (int)i - a.size + 1; k <= (int)i; k++) if (X.v[o[k]].left < 0) slot[owner[X.v[o[k]].tip]] = X.v[o[k]].tip;
+      for (size_t j = 0; j < o.size(); j++) {
+        const Group &b = x[o[j]];
+        if (!b.size || (equal ? b.species.size() != a.species.size() : b.species.size() >= a.species.size())) continue;
+        if (((int)j > (int)i - a.size && j <= i) || ((int)i > (int)j - b.size && i <= j)) continue;              // (one is a part of the other)
+        if (!std::includes(a.species.begin(), a.species.end(), b.species.begin(), b.species.end())) continue;
+        bool good = true;
+        if (!equal) for (size_t k = 0; k < a.species.size() && good; k++) {
+          const int s = a.species[k];
+          if (!std::binary_search(b.species.begin(), b.species.end(), s)) good = g[s][slot[s] - sp[s].slot] > 1;
+        }
+        if (good) out.push_back(Pair{o[i], o[j]});
+      }
+    }
+    return out;
+  }
+  // The species that leave the second group in `reduce`: all with a low ploidy (mostly the parents), or any. With
+  // `chosen`: the probability of this choice. (Some always stay.)
+  std::vector<int> leaving(const std::vector<int> &species) const {
+    const int n = (int)species.size();
+    std::vector<int> x = species, out;
+    std::vector<int> level;
+    for (int k = 0; k < n; k++) level.push_back(sp[species[k]].ploidy);
+    std::sort(level.begin(), level.end());
+    level.erase(std::unique(level.begin(), level.end()), level.end());
+    if (level.size() > 1 && u01() < 0.5) {
+      const int most = level[pick((int)level.size() - 1)];
+      for (int k = 0; k < n; k++) if (sp[species[k]].ploidy <= most) out.push_back(species[k]);
+      return out;
+    }
+    const int m = 1 + pick(n - 1);
+    for (int k = 0; k < m; k++) std::swap(x[k], x[k + pick(n - k)]);
+    out.assign(x.begin(), x.begin() + m);
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  double leaving(const std::vector<int> &species, const std::vector<int> &chosen) const {
+    const int n = (int)species.size(), m = (int)chosen.size();
+    const double any_ = std::exp(-lchoose_int(n, m)) / (n - 1);
+    std::set<int> level;
+    int most = 0, below = 0;
+    for (int k = 0; k < n; k++) level.insert(sp[species[k]].ploidy);
+    for (int k = 0; k < m; k++) most = std::max(most, sp[chosen[k]].ploidy);
+    for (int k = 0; k < n; k++) below += sp[species[k]].ploidy <= most;
+    if (level.size() < 2) return std::log(any_);
+    return std::log(0.5 * any_ + (below == m ? 0.5 / (level.size() - 1) : 0));
+  }
+  // Leaves of a clade, by species
+  std::map<int, int> leaves_of(const Tree &X, int v) const {
+    std::vector<int> o;
+    std::map<int, int> x;
+    postorder(X, v, o);
+    for (size_t i = 0; i < o.size(); i++) if (X.v[o[i]].left < 0) x[owner[X.v[o[i]].tip]] = o[i];
+    return x;
+  }
+  // The branches of the clade with the leaves `in` (with the one above it): where species s goes if its place is like that
+  // in the clade with the leaves `from` (first), and all
+  std::vector<int> places_like(const Tree &X, const std::map<int, int> &from, const std::map<int, int> &in, int s) const {
+    std::vector<int> o, same;
+    for (int v = from.at(s); same.empty(); v = X.v[v].parent) {
+      o.clear();
+      postorder(X, sibling(X, v), o);
+      for (size_t i = 0; i < o.size(); i++) if (X.v[o[i]].left < 0) { const std::map<int, int>::const_iterator k = in.find(owner[X.v[o[i]].tip]); if (k != in.end()) same.push_back(k->second); }
+    }
+    const auto ancestor = [&X](const std::vector<int> &x) {
+      std::vector<int> path;
+      for (int v = x[0]; v >= 0; v = X.v[v].parent) path.push_back(v);
+      size_t top = 0;
+      for (size_t i = 1; i < x.size(); i++) for (int v = x[i]; v >= 0; v = X.v[v].parent) {
+        const size_t k = std::find(path.begin(), path.end(), v) - path.begin();
+        if (k < path.size()) { top = std::max(top, k); break; }
+      }
+      return path[top];
+    };
+    std::vector<int> all, out(1, ancestor(same));
+    for (std::map<int, int>::const_iterator k = in.begin(); k != in.end(); ++k) all.push_back(k->second);
+    o.clear();
+    postorder(X, ancestor(all), o);
+    out.insert(out.end(), o.begin(), o.end());
+    return out;
+  }
+  static double place_like(const std::vector<int> &e, int v) {      // probability of the branch v
+    return (e[0] == v ? 1 - other_place : 0) + other_place / (e.size() - 1.0);
+  }
+  static int top_of(const Tree &X, const std::map<int, int> &in) {
+    int v = in.begin()->second;
+    std::vector<int> o;
+    for (;; v = X.v[v].parent) { o.clear(); postorder(X, v, o); if (o.size() >= 2 * in.size() - 1) return v; }
+  }
+  void complete() {
+    const bool add = u01() < 0.5;
+    std::pair<double, double> &m = moves[add ? "complete" : "reduce"];
+    m.first++;
+    const std::vector<Pair> c = couples_of_groups(T, genomes, !add);
+    if (c.empty()) return;
+    const Pair x = c[pick((int)c.size())];
+    Tree N = T;
+    std::vector<std::vector<int>> g = genomes, z = assignments();
+    const std::map<int, int> from = leaves_of(T, x.first);
+    std::map<int, int> in = leaves_of(T, x.second);
+    std::vector<int> all, some;                                     // species of the first group, and those that come or go
+    for (std::map<int, int>::const_iterator k = from.begin(); k != from.end(); ++k) { all.push_back(k->first); if (add && !in.count(k->first)) some.push_back(k->first); }
+    if (!add) some = leaving(all);
+    const bool stretch = u01() < 0.5;                               // a new length of the branch above the complete second group (from the prior)
+    std::vector<std::pair<int, int>> two;
+    double q = leaving(all, some) * (add ? 1 : -1);
+    // the prior of the numbers of genomes, and the choice of these numbers; few: without the new lineages
+    const auto numbers = [&](const std::vector<std::vector<int>> &few, int s, int a) {
+      const int G = sp[s].genomes, K = (int)std::count_if(few[s].begin(), few[s].end(), [](int y) { return y > 0; });
+      return lchoose_int(G - 1, K - 1) - lchoose_int(G - 1, K) + std::log((double)(K + 1) * (few[s][a] - 1));
+    };
+    const auto divide_all = [&](const Tree &X, std::vector<std::vector<int>> &y, bool draw) {
+      double d = 0;
+      for (size_t l = 0; l < loci.size() && !ISNAN(d); l++) d += divide(X, two, loci[l], y[l], draw);
+      return d;
+    };
+    try {
+      if (add) {
+        for (size_t k = 0; k < some.size(); k++) {
+          const int s = some[k], a = T.v[from.at(s)].tip - sp[s].slot;
+          std::vector<int> free_;
+          for (size_t i = 0; i < g[s].size(); i++) if (!g[s][i]) free_.push_back((int)i);
+          const int b = any(free_), n = 1 + pick(g[s][a] - 1);
+          q += numbers(genomes, s, a) - std::log((double)places(N).size());
+          g[s][a] -= n; g[s][b] = n;
+          two.push_back(std::make_pair(sp[s].slot + a, sp[s].slot + b));
+          const std::vector<int> e = places_like(N, from, in, s);
+          const int v = u01() < other_place ? e[1 + pick((int)e.size() - 1)] : e[0];
+          const double len = new_length(), te = put(N, v, sp[s].slot + b, len);
+          q += std::log(te / place_like(e, v)) - extra(len);
+          in[s] = leaf(N, sp[s].slot + b);
+        }
+        if (stretch) N.v[top_of(N, in)].length = exp_rand();
+        q += std::log((double)c.size()) - std::log((double)couples_of_groups(N, g, true).size());
+        std::swap(genomes, g);
+        try { q -= divide_all(N, z, true); } catch (...) { std::swap(genomes, g); throw; }
+        std::swap(genomes, g);
+      } else {
+        for (size_t k = 0; k < some.size(); k++) two.push_back(std::make_pair(T.v[from.at(some[k])].tip, T.v[in.at(some[k])].tip));
+        std::vector<std::vector<int>> now = z;
+        q += divide_all(T, now, false);
+        if (stretch) N.v[top_of(N, in)].length = exp_rand();
+        for (size_t k = some.size(); k-- > 0;) {                    // (backwards, so that the places are the same)
+          const int s = some[k], a = two[k].first - sp[s].slot, b = two[k].second - sp[s].slot, l = in.at(s), v = sibling(N, l);
+          const double len = N.v[l].length, te = take(N, l);
+          in.erase(s);
+          g[s][a] += g[s][b]; g[s][b] = 0;
+          for (size_t i = 0; i < loci.size(); i++) for (size_t j = 0; j < z[i].size(); j++) if (loci[i].sp[j] == s && z[i][j] == b) z[i][j] = a;
+          q += extra(len) - std::log(te / place_like(places_like(N, from, in, s), v)) + std::log((double)places(N).size());
+        }
+        for (size_t k = 0; k < some.size(); k++) q -= numbers(g, some[k], two[k].first - sp[some[k]].slot);
+        q += std::log((double)c.size()) - std::log((double)couples_of_groups(N, g, false).size());
+      }
+    } catch (std::runtime_error &e) {
+      if (!std::strstr(e.what(), "too many states") && !std::strstr(e.what(), "impossible")) throw;
+      return;
+    }
+    accept_clade(N, g, z, q + (add ? daring : 0), m);
   }
   // As long as some alleles of a hybrid keep their source, it can hardly get or lose its second lineage. So here all of
   // them are divided anew at the same time, with the probabilities of divide() for equal shares. The shares are not
@@ -2312,6 +2590,7 @@ class Chain {
       if (!ISNAN(total())) change_parent(o[i], new_parents);
     }
     if (!ISNAN(total())) for (int i = 0; i < joint_moves; i++) { check_interrupt(); together(); }
+    if (!ISNAN(total())) for (int i = 0; i < group_moves; i++) { check_interrupt(); complete(); }
   }
   // The log-likelihoods of the loci that this chain would calculate for the state of another one
   std::vector<double> of_state(const Chain &o) const {
@@ -2768,6 +3047,8 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 28) C.blends = (int)c[28];
     if (Rf_length(control) > 29) C.new_parents = (int)c[29];
     if (Rf_length(control) > 30) C.visits = c[30];
+    if (Rf_length(control) > 31) C.group_moves = (int)c[31];
+    if (Rf_length(control) > 32) C.daring = c[32];
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;
