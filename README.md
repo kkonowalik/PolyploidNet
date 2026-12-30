@@ -218,8 +218,8 @@ The same result as a network, `plot(p, "network")`:
 ![Network of four polyploids of Leucanthemopsis, with one column for each ploidy](man/figures/leucanthemopsis-network.png)
 
 In our tests the probabilities could be taken literally: when the parents had a
-probability above 0.98, they were right in 233 of 233 simulated data sets, and between 0.5 and 0.7
-in 14 of 20 ([`docs/validation.md`](docs/validation.md), section 7). Wrong gene trees
+probability above 0.98, they were right in 249 of 249 simulated data sets, and between 0.5 and 0.7
+in 7 of 12 ([`docs/validation.md`](docs/validation.md), section 7). Wrong gene trees
 make them too high, so with real data look at the range as well.
 
 ## Polyploids as parents of polyploids

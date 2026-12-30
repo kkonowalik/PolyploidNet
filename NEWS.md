@@ -35,6 +35,8 @@
   the loci.
 * **Large data sets**, for example 20 diploids and 12 polyploids from 4x to 22x. No possible parent is
   excluded to save time. With a `file`, a long calculation can be interrupted and continued.
+* **Chains that find the good trees late** do not blur the result: the program finds out from where on every chain
+  counts (after 25% to 70% of its cycles). If the chains do not agree on the direct parents of a polyploid, a note names it.
 * **`loci_needed()`** estimates how many loci would give a clear answer.
 
 ## New charts

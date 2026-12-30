@@ -1239,3 +1239,40 @@ test_that("related polyploids that cannot be told apart as parents have a common
   l <- data.frame(parent = c("a + b", "b + c", "e + f", "a"), type = c(rep("polyploids", 3), "polyploid"), probability = c(0.3, 0.2, 0.04, 0.5))
   expect_identical(polyploid_families(l, list("a + b" = 1:2, "b + c" = 2:3, "e + f" = 5:6), list(taxa = letters)), list(1:3))
 })
+
+test_that("the way of a chain to good trees is not used", {
+  set.seed(1)
+  noise <- function(n) as.numeric(stats::arima.sim(list(ar = 0.5), n))
+  # chains that were good from the start: only the first quarter
+  expect_identical(chain_start(list(noise(400), noise(400))), 0.25)
+  # one of two arrives after 55%, or both change until then
+  expect_equal(chain_start(list(noise(400), noise(400) - 50 * (1:400 <= 220))), 0.55)
+  expect_equal(chain_start(list(noise(400) - pmax(0, 220 - 1:400), noise(400) - pmax(0, 220 - 1:400))), 0.55)
+  # chains that never agree do not become better if less is used
+  expect_identical(chain_start(list(noise(400), noise(400) - 50)), 0.25)
+  # without likelihoods (prior only), and in very short chains
+  expect_identical(chain_start(list(rep(0, 400))), 0.25)
+  expect_identical(chain_start(list(noise(20))), 0.25)
+  # every sample is used once, with the right numbers
+  d <- list(sample = rep(1:40, each = 2), species = rep(3:4, 40), source = rep(0L, 80), amount = rep(1, 80), own = rep(1, 80), other = rep(NA_real_, 80),
+            diploids = rep("0", 80), direct = rep("", 80), any = rep("", 80), tree = as.character(1:40), backbone = rep("", 40), loglik = c(rep(-500, 24), noise(16)),
+            origin = rep(1L, 40), whole = 1:40, size = 1:40, part = 1:40)
+  s <- joint_samples(list(d), 0.6)
+  expect_identical(s$tree, as.character(25:40))
+  expect_equal(s$table$sample, rep(1:16, each = 2))
+  expect_identical(as.integer(s$whole[, 1]), 25:40)
+})
+
+test_that("a note says for which direct parents the chains do not agree", {
+  o <- data.frame(error = 0.01)
+  p <- data.frame(error = 0.02)
+  l <- data.frame(polyploid = c("P", "P", "Q", "R"), parent = c("A", "S", "S", "B"), probability = c(0.5, 0.4, 0.3, 0.01), error = c(0.1, 0.2, 0.15, 0.3))
+  n <- agreement_note(o, p, NULL, 0.02, l)
+  expect_length(n, 1)
+  expect_match(n, "direct parents of P, Q (standard error up to 0.20, for S as a parent of P)", fixed = TRUE)
+  expect_match(n, "max_cycles", fixed = TRUE)
+  expect_null(agreement_note(o, p, NULL, 0.02, l[4, ]))
+  expect_null(agreement_note(o, p, NULL, 0.02, l[0, ]))
+  expect_null(agreement_note(o, p, NULL, 0.02, transform(l[1:2, ], error = NA_real_)))
+  expect_match(agreement_note(data.frame(error = 0.2), p, NULL, NULL, l), "the chains do not agree well yet (standard error up to 0.20)", fixed = TRUE)
+})

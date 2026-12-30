@@ -589,10 +589,10 @@ one on average?
 | Allotetraploid | 10 of 10 (1.00) | 10 of 10 (1.00) |
 | 6x from 4x and 2x | 10 of 10 (0.99) | 10 of 10 (0.98) |
 | 6x and 4x with common diploid parents (the 4x is *not* a parent) | 9 of 10 (0.87) | 10 of 10 (0.97) |
-| 8x from 4x and 4x | 8 of 10 (0.72) | 9 of 10 (0.83) |
-| 8x from 6x and 2x | 10 of 10 (0.94) | 10 of 10 (1.00) |
+| 8x from 4x and 4x | 10 of 10 (0.99) | 10 of 10 (0.98) |
+| 8x from 6x and 2x | 10 of 10 (0.95) | 10 of 10 (1.00) |
 | 3x from 4x and 2x | 10 of 10 (0.95) | 10 of 10 (1.00) |
-| 5x from 6x and 4x | 10 of 10 (0.79) | 10 of 10 (0.93) |
+| 5x from 6x and 4x | 10 of 10 (0.91) | 10 of 10 (0.97) |
 | 4x, one parent an extinct sister of species C (found: C) | 10 of 10 (1.00) | 10 of 10 (0.99) |
 | 4x, one parent an extinct sister of species A (found: A) | 10 of 10 (0.98) | 10 of 10 (1.00) |
 | 4x, one parent an extinct sister of A + B | 9 of 10 (0.85) | 9 of 10 (0.88) |
@@ -605,7 +605,11 @@ one on average?
 
   | Probability of the best combination | below 0.5 | 0.5 to 0.7 | 0.7 to 0.9 | 0.9 to 0.98 | above 0.98 |
   |---|---|---|---|---|---|
-  | Right | 3 of 9 | 14 of 20 | 36 of 37 | 60 of 61 | 233 of 233 |
+  | Right | 3 of 8 | 7 of 12 | 33 of 34 | 57 of 57 | 249 of 249 |
+
+- **The octoploids and pentaploids come from one simple cross here,** which is what the rule for simple crosses
+  (`cross_prior`) expects. Without it, 8 and 9 of 10 octoploids from two tetraploids were right (0.72 and 0.83 on
+  average). What the rule costs if there was no such cross is shown at the end of this section.
 
 - **Unsampled parents:** if the lineage of the parent had branched off before two sampled species
   separated, it was recognised as not sampled in 18 of 20 data sets. The extinct sister of a
@@ -694,3 +698,21 @@ The rule finds true simple crosses, and its price are some origins in several st
 preferred three times (0.65 to 0.88), although R was not a parent: it is the simpler explanation of nearly the same gene trees. In
 the last line, Q was twice replaced by its own parents, but R was never taken for a parent. If a result
 is important, compare it with `cross_prior = 0`.
+
+**A chloroplast tree as an additional locus.** The real data have one. A polyploid has only one haplotype there, from its
+mother, and because of the smaller effective population size (about half) this gene tree follows the species tree more
+closely. The model treats it like a nuclear locus. Does this matter? 24 data sets with six closely related diploids and one
+allotetraploid, one maternal haplotype per polyploid, branches twice as long for this locus, true gene trees, two chains of 100
+cycles. The mean probability of the true parents:
+
+| Gene trees | 4 nuclear loci | 9 nuclear loci |
+|---|---|---|
+| nuclear loci only | 0.39 | 0.50 |
+| with the chloroplast tree, as an ordinary locus | 0.42 | 0.50 |
+| the same, with its true effective population size in the model | 0.44 | 0.50 |
+| with a captured chloroplast (from a species that is not a parent) | 0.35 | 0.50 |
+
+With nine other loci, one chloroplast tree changes hardly anything, neither a right one nor a captured one. With four, the true
+population size may help a little (0.025 more than as an ordinary locus, standard error 0.012), and a captured chloroplast may do some
+harm (0.038 less than without it, standard error 0.022). The gain is so small that the package has no option for the population size of a locus. If the chloroplast
+tree contradicts the other loci, compare the results with and without it.

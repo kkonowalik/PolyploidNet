@@ -57,7 +57,8 @@ the error needs four times the time. \code{NULL}: no goal, the chains have \code
 \code{leave_out} stop at twice this error, because only their range is of interest.)}
 
 \item{cycles}{Length of each chain in the first round. Later rounds follow if \code{precision} is not
-reached. The first quarter of all cycles is not used.}
+reached. The first quarter of all cycles is not used, or more (up to 70\%) if the chains needed
+longer to find good trees (see \code{settings$start}).}
 
 \item{max_cycles}{Stop after so many cycles, even if \code{precision} is not reached.}
 
@@ -237,6 +238,14 @@ the same signal appears. Read "parent" as "this polyploid or a relative with the
 same subgenomes".
 }
 
+\section{Chloroplast trees}{
+
+A chloroplast tree can be one of the loci: give every polyploid its one allele. It is
+treated like a nuclear locus, although its effective population size is smaller. In simulations with
+nine other loci, this made no difference. A captured chloroplast can point to a species that is not a parent: if the
+tree contradicts the others, compare the results with and without it.
+}
+
 \section{Several accessions of a species}{
 
 Accessions of a polyploid species can have different origins, or the species can
@@ -292,8 +301,8 @@ alleles of the diploid at several loci.
 If hybrids are possible among your diploids, use \code{hybrids = TRUE}, even if you do not know which species they are.
 It takes about twice the time. A hybrid that the analysis is not told of does not fit any place in the tree, and then the
 polyploids can get wrong parents to make up for it. In a simulation like the \emph{Leucanthemum} data (nine
-polyploids, three of 19 diploids hybrids), five of nine polyploids were exactly right without
-\code{hybrids}, and eight with it.
+polyploids, three of 19 diploids hybrids), the most probable origin was right for seven of nine polyploids without
+\code{hybrids}, and for all nine with it (sister species of the same origin count as one parent).
 
 With \code{hybrids = TRUE}, or with the names of some species, a diploid can have two
 parental lineages, too. Each of its alleles comes from one of them, with a share that

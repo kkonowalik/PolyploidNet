@@ -103,6 +103,12 @@
 #' the same signal appears. Read "parent" as "this polyploid or a relative with the
 #' same subgenomes".
 #'
+#' @section Chloroplast trees:
+#' A chloroplast tree can be one of the loci: give every polyploid its one allele. It is
+#' treated like a nuclear locus, although its effective population size is smaller. In simulations with
+#' nine other loci, this made no difference. A captured chloroplast can point to a species that is not a parent: if the
+#' tree contradicts the others, compare the results with and without it.
+#'
 #' @section Several accessions of a species:
 #' Accessions of a polyploid species can have different origins, or the species can
 #' be more complicated than its name suggests. Therefore every accession is a
@@ -152,8 +158,8 @@
 #' If hybrids are possible among your diploids, use `hybrids = TRUE`, even if you do not know which species they are.
 #' It takes about twice the time. A hybrid that the analysis is not told of does not fit any place in the tree, and then the
 #' polyploids can get wrong parents to make up for it. In a simulation like the *Leucanthemum* data (nine
-#' polyploids, three of 19 diploids hybrids), five of nine polyploids were exactly right without
-#' `hybrids`, and eight with it.
+#' polyploids, three of 19 diploids hybrids), the most probable origin was right for seven of nine polyploids without
+#' `hybrids`, and for all nine with it (sister species of the same origin count as one parent).
 #'
 #' With `hybrids = TRUE`, or with the names of some species, a diploid can have two
 #' parental lineages, too. Each of its alleles comes from one of them, with a share that
@@ -222,7 +228,8 @@
 #'   the error needs four times the time. `NULL`: no goal, the chains have `cycles` cycles. (The runs of
 #'   `leave_out` stop at twice this error, because only their range is of interest.)
 #' @param cycles Length of each chain in the first round. Later rounds follow if `precision` is not
-#'   reached. The first quarter of all cycles is not used.
+#'   reached. The first quarter of all cycles is not used, or more (up to 70%) if the chains needed
+#'   longer to find good trees (see `settings$start`).
 #' @param max_cycles Stop after so many cycles, even if `precision` is not reached.
 #' @param chains Number of independent chains, with different first trees.
 #' @param leave_out Repeat the analysis without each of the loci? See above.
@@ -342,7 +349,9 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   }
   res$near <- NULL
   res$notes <- c(pre$notes, res$notes, bridge_note(dat$ploidy[dat$kind == 1L]))
-  res$settings <- list(outgroup = outgroup, sets = sets, cycles = run$cycles, chains = chains, precision = precision, polyploid_prior = polyploid_prior, cross_prior = cross_prior, origin_prior = origin_prior, hybrid_prior = hybrid_prior,
+  begin <- res$start
+  res$start <- NULL
+  res$settings <- list(outgroup = outgroup, sets = sets, cycles = run$cycles, start = begin, chains = chains, precision = precision, polyploid_prior = polyploid_prior, cross_prior = cross_prior, origin_prior = origin_prior, hybrid_prior = hybrid_prior,
                        hybrids = dat$names[dat$kind == 2L], loci = pre$ctx$loci[dat$locus],
                        ploidy = stats::setNames(dat$ploidy, dat$names)[dat$kind == 1L],
                        sequences = stats::setNames(dat$per, dat$names)[dat$kind == 1L],
@@ -406,12 +415,13 @@ joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, 
                           block = if (many_genomes(d)) 3 else 5, more = if (many_genomes(d)) 0 else 3, part = 1, joint = if (many_genomes(d)) 10 else 12,
                           grow = 4000, attempts = 2, warm = floor(0.15 * cycles), first = 0.2, quick_eps = 0, quick_states = 0, revise = 1, keep = 4,
                           pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) max(3, min(10, round(120 / sum(d$kind == 1L)))) else 3,
-                          two = if (many_genomes(d)) 8 else 12, blend = 4, parents = if (many_genomes(d)) 300 else 40) {
+                          two = if (many_genomes(d)) 8 else 12, blend = 4, parents = if (many_genomes(d)) 300 else 40,
+                          visits = if (many_genomes(d)) 0.3 else 1) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
     cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first,
     more = more, part = part, rough_eps = rough_eps, rough_states = rough_states, joint = joint,
     grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals,
-    two = two, blend = blend, parents = parents)
+    two = two, blend = blend, parents = parents, visits = visits)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -755,7 +765,7 @@ largest_error <- function(chains, d) {
 
 # One table of all lineages of all samples. `burnin`: share of every chain that
 # is left out.
-joint_samples <- function(chains, burnin = 0.25) {
+joint_samples <- function(chains, burnin = chain_start(lapply(chains, `[[`, "loglik"))) {
   n <- length(chains[[1L]]$loglik)
   skip <- floor(n * burnin)
   rows <- lapply(seq_along(chains), function(i) {
@@ -778,6 +788,19 @@ joint_samples <- function(chains, burnin = 0.25) {
          m[, seq_len(n) > skip, drop = FALSE]
        })) + 1L,
        whole = pairs_matrix("whole"), size = pairs_matrix("size"), part = pairs_matrix("part"))
+}
+
+# Which share of the chains is only the way to good trees? At least a quarter. But if a chain needed longer, its
+# log-likelihoods change with the time, or differ from those of the others, and all together are worth fewer independent draws.
+# So this is the earliest start for which they are worth almost as many as for the best one (as in Chodera 2016).
+chain_start <- function(loglik, try = seq(0.25, 0.7, 0.05), most = 1.5) {
+  n <- length(loglik[[1L]])
+  if (n < 40L || anyNA(unlist(loglik))) return(try[1L])
+  worth <- vapply(try, function(b) {
+    keep <- seq_len(n) > floor(n * b)
+    independent_draws(unlist(lapply(loglik, function(y) y[keep])), rep(seq_along(loglik), each = sum(keep)))
+  }, 0)
+  try[which(worth * most >= max(worth))[1L]]
 }
 
 split_ids <- function(x) lapply(strsplit(x, "+", fixed = TRUE), as.integer)
@@ -1252,7 +1275,8 @@ accession_tables <- function(s, prior, d, results, pol) {
 }
 
 joint_result <- function(run, d, ctx = NULL, precision = NULL) {
-  s <- joint_samples(run$chains)
+  start <- chain_start(lapply(run$chains, `[[`, "loglik"))
+  s <- joint_samples(run$chains, start)
   prior <- joint_samples(list(run$prior), 0.01)
   clades <- backbone_clades(s, d)
   pol <- which(d$kind == 1L)
@@ -1276,16 +1300,18 @@ joint_result <- function(run, d, ctx = NULL, precision = NULL) {
   rownames(acc$taxon_parents) <- NULL
   notes <- character()
   if (length(run$chains) > 1L) {
-    notes <- c(notes, agreement_note(origin, part("parents"), hybrids, precision))
+    notes <- c(notes, agreement_note(origin, part("parents"), hybrids, precision, part("links")))
   } else notes <- "only one chain: nothing is known about the sampling error"
   if (isTRUE(run$search$moved > 0)) notes <- c(notes, sprintf("in the search for the first trees, %d time(s) a chain stayed in a clearly worse tree and continued from the best one. So that the chains agree does not prove that there is no better tree: another `seed` is a good test", run$search$moved))
+  if (start >= 0.5) notes <- c(notes, sprintf("at least one chain needed long to find good trees: the first %.0f%% of the cycles were not used%s", 100 * start,
+                                              if (is.null(precision)) "" else ". If the errors are still large, use a larger `max_cycles`"))
   notes <- c(notes, skipped_note(lost_changes(run$chains, d$names)))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), crosses = part("crosses"), links = part("links"), polyploid_groups = part("families"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
               groups_of = members[!duplicated(names(members))], hybrids = hybrids, hybrid_parents = hybrid_parents,
               alleles = if (!is.null(ctx)) joint_alleles(s, d, ctx, out, pol), tree = summary_tree(s, d, out), notes = notes,
-              loglik = split(s$loglik, s$chain), near = lapply(out, `[[`, "near"))
+              start = start, loglik = split(s$loglik, s$chain), near = lapply(out, `[[`, "near"))
   if (!is.null(ctx)) res$model <- list(data = d, samples = thin_samples(s, 500L))
   res
 }
@@ -1317,12 +1343,17 @@ skipped_note <- function(x) {
 # The largest standard error
 chain_error <- function(origin, parents) max(origin$error, parents$error, na.rm = TRUE)
 
-agreement_note <- function(origin, parents, hybrids, precision = NULL) {
+agreement_note <- function(origin, parents, hybrids, precision = NULL, links = NULL) {
   big <- chain_error(origin, parents)
   aim <- max(0.05, 1.5 * precision)
   more <- if (is.null(precision)) "use more `cycles`" else "use a larger `max_cycles`"
   h <- hybrids[!is.na(hybrids$error) & hybrids$error > aim, ]
+  # (the closest diploids can be certain, but not whether they, or a polyploid that comes from them, are the direct parents)
+  l <- links[which(links$probability >= 0.05 & links$error > aim), ]
+  if (NROW(l)) l <- l[order(-l$error), ]
   c(if (big > aim) sprintf("the chains do not agree well yet (standard error up to %.2f): %s", big, more),
+    if (big <= aim && NROW(l)) sprintf("the closest diploids are clear, but the chains do not agree well yet on the direct parents of %s (standard error up to %.2f, for %s as a parent of %s). Do not take these probabilities literally: %s",
+                                       paste(unique(l$polyploid), collapse = ", "), l$error[1L], l$parent[1L], l$polyploid[1L], more),
     if (NROW(h)) sprintf("hybrids: the chains do not agree well yet for %s (standard error up to %.2f): %s", paste(h$species, collapse = ", "), max(h$error), more))
 }
 
@@ -1468,7 +1499,7 @@ chain_without <- function(x, l, n) {
 
 # How much does the result depend on a single locus?
 # `ended`: the chains of the complete analysis. With large data, the search for good trees takes long, so
-# the chains start from the trees at their end. (The first quarter of the cycles is not used here either.)
+# the chains start from the trees at their end. (The first part of the cycles is not used here either.)
 joint_leave_out <- function(d, control, chains, cores, all, prior, precision = NULL, most = control[["cycles"]], file = NULL, say = function(...) NULL, ended = NULL) {
   n <- length(d$loci)
   if (n < 2L) stop("`leave_out = TRUE` needs at least two loci.", call. = FALSE)

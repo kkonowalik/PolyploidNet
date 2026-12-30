@@ -474,6 +474,7 @@ class Chain {
   bool some_fixed;                                     // there are others
   int most_two;                                        // the same as `block`, for couples()
   int blends;                                          // changes of the second lineage of a hybrid with all its alleles, per cycle
+  double visits;                                       // the slow steps for a possible hybrid are done in this share of the cycles
   int new_parents;                                     // per cycle and polyploid: its lineages go to or from another polyploid together
   std::vector<double> Lf[2];                           // the log-likelihoods of the loci with these alleles
   std::vector<double> each[2];                         // log-likelihoods of the loci with all alleles assigned
@@ -488,7 +489,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), new_parents(0) {}
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) {}
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -2300,7 +2301,16 @@ class Chain {
       return;
     }
     if (!possible([&] { ready(); })) each[last].assign(loci.size(), NA_REAL);
-    for (size_t i = 0; i < o.size(); i++) { focus(o[i], focal_moves); couples(o[i], pairs, 6); if (sp[o[i]].kind == HYBRID) blend(o[i], blends); revise(o[i], times); deal(new_deals); free(free_moves); if (!ISNAN(total())) change_parent(o[i], new_parents); }
+    for (size_t i = 0; i < o.size(); i++) {
+      const bool hybrid_ = sp[o[i]].kind == HYBRID, slow = !hybrid_ || visits >= 1 || u01() < visits;
+      focus(o[i], focal_moves);
+      if (slow) couples(o[i], pairs, 6);
+      if (slow && hybrid_) blend(o[i], blends);
+      revise(o[i], times);
+      if (slow) deal(new_deals);
+      free(free_moves);
+      if (!ISNAN(total())) change_parent(o[i], new_parents);
+    }
     if (!ISNAN(total())) for (int i = 0; i < joint_moves; i++) { check_interrupt(); together(); }
   }
   // The log-likelihoods of the loci that this chain would calculate for the state of another one
@@ -2757,6 +2767,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 27) C.most_two = std::max(2, (int)c[27]);
     if (Rf_length(control) > 28) C.blends = (int)c[28];
     if (Rf_length(control) > 29) C.new_parents = (int)c[29];
+    if (Rf_length(control) > 30) C.visits = c[30];
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;
