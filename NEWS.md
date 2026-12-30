@@ -37,6 +37,9 @@
   excluded to save time. With a `file`, a long calculation can be interrupted and continued.
 * **Chains that find the good trees late** do not blur the result: the program finds out from where on every chain
   counts (after 25% to 70% of its cycles). If the chains do not agree on the direct parents of a polyploid, a note names it.
+* **Related polyploids and hybrids change together:** several related polyploids can get or lose a parent in one step, and a
+  hybrid and its closest relative can exchange their roles. One species alone could hardly make such changes, and chains stayed
+  in worse trees. Notes name the hybrids that remain doubtful.
 * **`loci_needed()`** estimates how many loci would give a clear answer.
 
 ## New charts
