@@ -165,10 +165,10 @@
 #' parental lineages, too. Each of its alleles comes from one of them, with a share that
 #' is estimated. The table `hybrids` gives the probability that these two lineages have different closest
 #' species, the most probable
-#' parents and the shares. `hybrid_prior` is the probability of two lineages before the data are
+#' parents, the shares, and at how many loci alleles come from each of the two. `hybrid_prior` is the probability of two lineages before the data are
 #' seen. By chance both can have the same closest species, so the column `prior` is lower. At least
 #' three diploid species are needed besides the outgroup. If only few alleles come from the second parent (below
-#' about 15%), errors in the gene trees can be the reason. If two species are hybrids and each is a parent of the
+#' about 15%), or alleles at only one or two loci, errors in the gene trees can be the reason: a single wrong branch can move a few alleles to another species. If two species are hybrids and each is a parent of the
 #' other, perhaps only one of them is a hybrid. Notes name both cases. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 #' between species long ago. If a hybrid diploid was itself the parent of a polyploid,
 #' the polyploid can show the lineages of both parents of the diploid. The table
@@ -1135,7 +1135,7 @@ hybrid_tables <- function(s, prior, d, j) {
   }
   two <- lineages(s)
   q <- share_of(unique(two$sample), s$chain)
-  out <- data.frame(species = d$names[j], hybrid = q[1L], error = q[2L], prior = length(unique(lineages(prior)$sample)) / prior$n, parents = "", probability = NA_real_, share = "", stringsAsFactors = FALSE)
+  out <- data.frame(species = d$names[j], hybrid = q[1L], error = q[2L], prior = length(unique(lineages(prior)$sample)) / prior$n, parents = "", probability = NA_real_, share = "", loci = "", stringsAsFactors = FALSE)
   if (!nrow(two)) return(list(table = out))
   two$text <- species_text(two$diploids, d)
   # every probable parent: closest to one of the two lineages, if it is a hybrid
@@ -1156,7 +1156,18 @@ hybrid_tables <- function(s, prior, d, j) {
   out$parents <- paste0(a$text[i][1L], " x ", b$text[i][1L])
   out$probability <- sum(i) / s$n
   out$share <- sprintf("%.2f : %.2f", mean(a$amount[i]), mean(b$amount[i]))
+  out$loci <- sprintf("%.0f : %.0f", loci_from(s, d, j, a[i, ]), loci_from(s, d, j, b[i, ]))
   list(table = out, links = links, members = members)
+}
+
+# At how many loci does at least one allele of species j come from this lineage (`t`: its rows of the table), on average?
+loci_from <- function(s, d, j, t) {
+  sp <- unlist(lapply(d$loci, `[[`, 1L)) + 1L
+  locus <- rep(seq_along(d$loci), lengths(d$alleles))
+  k <- d$kind[sp] != 0L                             # (`origin` has no plain diploids)
+  own <- which(sp[k] == j)
+  from <- s$origin[own, t$sample, drop = FALSE] == rep(t$source, each = length(own))
+  sum(rowsum(from + 0L, locus[k][own]) > 0) / nrow(t)
 }
 
 # For every allele of a polyploid: from which parent does it come?
@@ -1331,7 +1342,7 @@ joint_result <- function(run, d, ctx = NULL, precision = NULL) {
   if (isTRUE(run$search$moved > 0)) notes <- c(notes, sprintf("in the search for the first trees, %d time(s) a chain stayed in a clearly worse tree and continued from the best one. So that the chains agree does not prove that there is no better tree: another `seed` is a good test", run$search$moved))
   if (start >= 0.5) notes <- c(notes, sprintf("at least one chain needed long to find good trees: the first %.0f%% of the cycles were not used%s", 100 * start,
                                               if (is.null(precision)) "" else ". If the errors are still large, use a larger `max_cycles`"))
-  notes <- c(notes, doubtful_hybrids_note(hybrids, hybrid_parents, diploids = sum(d$kind != 1L) - 1), skipped_note(lost_changes(run$chains, d$names)))
+  notes <- c(notes, doubtful_hybrids_note(hybrids, hybrid_parents, diploids = sum(d$kind != 1L) - 1, loci = length(d$loci)), skipped_note(lost_changes(run$chains, d$names)))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), crosses = part("crosses"), links = part("links"), polyploid_groups = part("families"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
@@ -1366,20 +1377,22 @@ skipped_note <- function(x) {
                        x$what, 100 * x$lost)
 }
 
-# Doubtful hybrids: few alleles from the second parent (wrong branches in the gene trees can cause this); a parent that is
+# Doubtful hybrids: few alleles from the second parent, or alleles at one or two of at least five loci (wrong branches in the gene trees can cause this); a parent that is
 # only the ancestor of most of the `diploids` species (in simulations, a few old alleles at two of nine loci did this); and
 # pairs of species that are parents of each other (often only one of them was a hybrid)
-doubtful_hybrids_note <- function(hybrids, parents = NULL, least = 0.15, diploids = Inf) {
+doubtful_hybrids_note <- function(hybrids, parents = NULL, least = 0.15, diploids = Inf, loci = 0L) {
   if (!NROW(hybrids)) return(NULL)
   share <- vapply(strsplit(hybrids$share, " : ", fixed = TRUE), function(x) if (length(x) == 2L) min(as.numeric(x)) else NA_real_, 0)
   yes <- hybrids$hybrid >= 0.5
-  i <- which(yes & share < least)
+  at <- lapply(strsplit(hybrids$loci, " : ", fixed = TRUE), as.numeric)
+  at <- vapply(at, function(x) if (length(x) == 2L) min(x) else NA_real_, 0)
+  i <- which(yes & (share < least | (loci >= 5L & at <= 2)))
   size <- vapply(strsplit(hybrids$parents, " x ", fixed = TRUE), function(x) max(0L, lengths(strsplit(x, " + ", fixed = TRUE))), 1L)
   deep <- setdiff(which(yes & size > diploids / 2), i)
   k <- parents[parents$type == "species" & parents$probability >= 0.5 & parents$species %in% hybrids$species[yes], c("species", "parent")]
   both <- paste(k$species, k$parent) %in% paste(k$parent, k$species) & k$species < k$parent
-  c(if (length(i)) sprintf("hybrids: only few alleles come from the second parent of %s. Errors in the gene trees can cause this, so this parent is uncertain, and also whether it is a hybrid",
-                           paste(sprintf("%s (%.0f%%)", hybrids$species[i], 100 * share[i]), collapse = ", ")),
+  c(if (length(i)) sprintf("hybrids: only few alleles come from the second parent of %s. Errors in the gene trees can cause this, so this parent is uncertain, and also whether it is a hybrid. Such an error can also give polyploids a wrong parent: compare with an analysis without it in `hybrids`",
+                           paste(sprintf("%s (%.0f%%, at %.0f of %d loci)", hybrids$species[i], 100 * share[i], at[i], loci), collapse = ", ")),
     if (length(deep)) sprintf("hybrids: one parent of %s is no particular species, only an ancestor of most diploids. This can be a species that was not sampled. But a few old alleles look the same, so perhaps %s no hybrid",
                               paste(hybrids$species[deep], collapse = ", "), if (length(deep) > 1L) "they are" else "it is"),
     if (any(both)) sprintf("hybrids: each of the two is a parent of the other (%s). Perhaps only one of them is a hybrid, and the other one its parent",
@@ -1656,7 +1669,7 @@ print.parent_probabilities <- function(x, ...) {
   if (!is.null(x$hybrids)) {
     cat("\nDiploids that may be hybrids:\n")
     h <- x$hybrids[order(-x$hybrids$hybrid), ]
-    cat(sprintf("  %-5s %s%s\n", pr(h$hybrid), h$species, ifelse(h$hybrid >= 0.1, paste0(": ", h$parents, " (shares ", h$share, ")"), "")), sep = "")
+    cat(sprintf("  %-5s %s%s\n", pr(h$hybrid), h$species, ifelse(h$hybrid >= 0.1, paste0(": ", h$parents, " (shares ", h$share, "; loci ", h$loci, ")"), "")), sep = "")
   }
   if (length(x$notes)) cat("\n", paste0("Note: ", utils::head(x$notes, 5L), "\n"),
                            if (length(x$notes) > 5L) paste0("... and ", length(x$notes) - 5L, " more notes ($notes)\n"), sep = "")

@@ -346,6 +346,10 @@ test_that("a diploid hybrid is found, and others are not taken for one", {
   expect_gt(h$hybrid[h$species == "H"], 0.9)
   expect_true(all(h$hybrid[h$species != "H"] < 0.5))
   expect_match(h$parents[h$species == "H"], "A x C")
+  # (12 loci with two alleles each: about nine loci have alleles from each parent)
+  at <- as.numeric(strsplit(h$loci[h$species == "H"], " : ", fixed = TRUE)[[1L]])
+  expect_true(all(at >= 6 & at <= 12))
+  expect_gte(sum(at), 12)
   expect_match(paste(capture.output(print(r)), collapse = "\n"), "Diploids that may be hybrids")
 })
 
@@ -1323,8 +1327,11 @@ test_that("a note says for which direct parents the chains do not agree", {
 
 test_that("notes name doubtful hybrids: few alleles from one parent, or parents of each other", {
   h <- data.frame(species = c("A", "B", "C", "D"), hybrid = c(1, 0.9, 0.2, 0), share = c("0.89 : 0.11", "0.40 : 0.60", "0.05 : 0.95", ""),
+                  loci = c("9 : 3", "7 : 2", "2 : 9", ""),
                   parents = c("B x E", "A x C + E", "B x D", ""))
-  expect_match(doubtful_hybrids_note(h), "second parent of A (11%). Errors", fixed = TRUE)
+  expect_match(doubtful_hybrids_note(h, loci = 9L), "second parent of A (11%, at 3 of 9 loci), B (40%, at 2 of 9 loci). Errors", fixed = TRUE)
+  # (with few loci, two of them are not a small number)
+  expect_match(doubtful_hybrids_note(h, loci = 4L), "second parent of A (11%, at 3 of 4 loci). Errors", fixed = TRUE)
   expect_null(doubtful_hybrids_note(h[2:4, ]))
   expect_null(doubtful_hybrids_note(NULL))
   l <- data.frame(species = c("A", "B", "B", "C"), parent = c("B", "A", "C", "B"), type = "species", probability = c(1, 0.9, 0.9, 0.2))

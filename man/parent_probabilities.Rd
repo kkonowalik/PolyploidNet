@@ -308,10 +308,10 @@ With \code{hybrids = TRUE}, or with the names of some species, a diploid can hav
 parental lineages, too. Each of its alleles comes from one of them, with a share that
 is estimated. The table \code{hybrids} gives the probability that these two lineages have different closest
 species, the most probable
-parents and the shares. \code{hybrid_prior} is the probability of two lineages before the data are
+parents, the shares, and at how many loci alleles come from each of the two. \code{hybrid_prior} is the probability of two lineages before the data are
 seen. By chance both can have the same closest species, so the column \code{prior} is lower. At least
 three diploid species are needed besides the outgroup. If only few alleles come from the second parent (below
-about 15\%), errors in the gene trees can be the reason. If two species are hybrids and each is a parent of the
+about 15\%), or alleles at only one or two loci, errors in the gene trees can be the reason: a single wrong branch can move a few alleles to another species. If two species are hybrids and each is a parent of the
 other, perhaps only one of them is a hybrid. Notes name both cases. This covers hybrid species and strong recent introgression. It does not cover a single gene that moved
 between species long ago. If a hybrid diploid was itself the parent of a polyploid,
 the polyploid can show the lineages of both parents of the diploid. The table
