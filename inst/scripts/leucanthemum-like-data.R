@@ -258,19 +258,60 @@ estimate_trees <- function(r) {
 
 # ---- comparison with the true history ----
 
-# A parent is right if it is one of the true parents. A species that separated from another one of the same ploidy
-# has the parents of this one, or their relatives.
+# The closest diploids of some tips in the true tree. (A lineage that split off before two diploids separated has both
+# as its closest: "D03 + D08" is right then, and D03 alone is not. The two tips of a hybrid count as one species.)
+closest_diploids <- function(tree, tips) {
+  vapply(tips, function(t) {
+    v <- match(t, tree$tip.label)
+    repeat {
+      v <- tree$edge[tree$edge[, 2] == v, 1]
+      d <- grep("^D[0-9]+(_h)?$", extract.clade(tree, v)$tip.label, value = TRUE)
+      if (length(d)) return(paste(sort(unique(sub("_h$", "", d))), collapse = " + "))
+    }
+  }, "", USE.NAMES = FALSE)
+}
+
+# For every polyploid the probabilities of all closest diploids in the true tree, and of the polyploid parents of its
+# history. An origin is right if each of them has a probability above 0.5, and nothing else has. (A species that
+# separated from another one of the same ploidy has the same origin: both are the same parent for others.)
 compare <- function(x) {
   r <- x$data
-  l <- x$result$links
-  for (p in names(r$plan)) {
-    t <- l[l$polyploid == p & l$probability >= 0.1, ]
-    t <- t[order(-t$probability), ]
-    cat(sprintf("%-6s true: %-14s allo %.2f; found: %s\n", p, paste(r$plan[[p]], collapse = " + "), x$result$origin$allo[x$result$origin$polyploid == p],
-                paste(sprintf("%s%s %.2f", ifelse(t$type == "unsampled", "unsampled, near ", ""), t$parent, t$probability), collapse = "; ")))
+  y <- x$result
+  origin_of <- function(p) {
+    while (p %in% names(r$plan) && length(r$plan[[p]]) == 1L && startsWith(r$plan[[p]], "=")) p <- sub("^=", "", r$plan[[p]])
+    p
   }
-  cat("hybrids among the diploids:", names(r$hybrids), "\n")
-  if (!is.null(x$result$hybrids)) print(x$result$hybrids)
+  origins <- vapply(names(r$plan), origin_of, "")
+  sorted <- function(v) vapply(strsplit(v, " + ", fixed = TRUE), function(z) paste(sort(z), collapse = " + "), "")
+  species <- function(v) lapply(strsplit(v, " + ", fixed = TRUE), sub, pattern = "[.][0-9]+$", replacement = "")
+  out <- do.call(rbind, lapply(y$origin$polyploid, function(p) {
+    s <- species(p)[[1L]]
+    tips <- r$truth$lineages$tip[r$truth$lineages$species == s & (p == s | r$truth$lineages$accession == p)]
+    diploids <- unique(closest_diploids(r$truth$tree, unique(tips)))
+    parents <- setdiff(intersect(r$plan[[origins[[s]]]], names(r$plan)), s)
+    alike <- lapply(parents, function(q) names(origins)[origins == origins[[q]]])
+    d <- y$parents[y$parents$polyploid == p, ]
+    l <- y$links[y$links$polyploid == p & !grepl("^D[0-9]", y$links$parent), ]
+    found <- c(vapply(diploids, function(g) sum(d$probability[sorted(d$closest_diploids) == g]), 0),
+               vapply(alike, function(g) min(1, sum(l$probability[vapply(species(l$parent), function(z) all(z %in% g), NA)])), 0))
+    wrong <- c(setdiff(sorted(d$closest_diploids[d$probability > 0.5]), diploids),
+               l$parent[l$probability > 0.5 & !vapply(species(l$parent), function(z) any(z %in% unlist(alike)), NA)])
+    o <- y$origin[y$origin$polyploid == p, ]
+    data.frame(polyploid = p, ploidy = o$ploidy, true = paste(c(diploids, parents), sprintf("%.2f", found), collapse = "; "), lowest = min(found),
+               type = if (length(diploids) > 1L) o$allo else o$auto, wrong = paste(wrong, collapse = "; "), right = all(found > 0.5) && !length(wrong))
+  }))
+  old <- options(width = 250L)
+  on.exit(options(old))
+  print(out, digits = 2, row.names = FALSE, right = FALSE)
+  cat(sprintf("\nright: %d of %d; auto- or allopolyploid right: %d; mean of the lowest probabilities %.2f\n", sum(out$right), nrow(out), sum(out$type > 0.5), mean(out$lowest)))
+  h <- y$hybrids
+  if (!is.null(h)) {
+    true <- names(r$hybrids)
+    cat("true hybrids among the diploids:", paste(true, sprintf("%.2f", h$hybrid[match(true, h$species)]), collapse = ", "), "\n")
+    more <- h[!h$species %in% true & h$hybrid > 0.1, ]
+    cat("others:", if (nrow(more)) paste(more$species, sprintf("%.2f", more$hybrid), collapse = ", ") else "none above 0.10", "\n")
+  }
+  invisible(out)
 }
 
 a <- commandArgs(TRUE)
@@ -288,7 +329,7 @@ if (length(a)) switch(a[1],
   },
   analyse = {
     r <- readRDS(a[2])
-    x <- parent_probabilities(if (a[3] == "true") r$true_trees else r$est, r$alleles[1:5], outgroup = "OUT", hybrids = FALSE, precision = 0.05,
+    x <- parent_probabilities(if (a[3] == "true") r$true_trees else r$est, r$alleles[1:5], outgroup = "OUT", hybrids = TRUE, precision = 0.05,
                               cores = if (length(a) > 4) as.integer(a[5]) else 4L, progress = TRUE, file = paste0(a[4], ".state"))
     saveRDS(list(result = x, data = r), a[4])
   },
