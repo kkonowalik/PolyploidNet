@@ -9,10 +9,10 @@
 # accession, inherited from the mother. Polyploids come from diploids and from other polyploids, by any cross that
 # the ploidies allow, or from another species of the same ploidy.
 #
-# Needs the packages ape and phangorn, and the program iqtree2 for the gene trees.
+# Needs the packages ape and phangorn, and for the gene trees the program iqtree2 (fast) or MrBayes (mb; better support values).
 #
 #   Rscript leucanthemum-like-data.R simulate <seed> <file.rds> [polyploids, for example 2,5,6,9,17,19,24,30,34, or all] [cpDNA]
-#   Rscript leucanthemum-like-data.R trees    <file.rds>
+#   Rscript leucanthemum-like-data.R trees    <file.rds> [mrbayes] [cores]
 #   Rscript leucanthemum-like-data.R analyse  <file.rds> <true|estimated> <result.rds> [cores]
 #   Rscript leucanthemum-like-data.R compare  <result.rds>
 
@@ -256,6 +256,30 @@ estimate_trees <- function(r) {
   collapse_branches(root_gene_trees(g, r$alleles[1:5], "OUT"), support = 0.5, length = 1e-5)
 }
 
+# Gene trees from MrBayes: 200 trees per locus from the second half of two runs, rooted. The analysis uses their majority consensus.
+posterior_trees <- function(r, cores = 1L, generations = 1e6) {
+  sets <- parallel::mclapply(names(r$sequences), function(l) {
+    m <- toupper(r$sequences[[l]])
+    d <- tempfile("mb")
+    dir.create(d)
+    on.exit(unlink(d, recursive = TRUE))
+    old <- setwd(d)
+    on.exit(setwd(old), add = TRUE, after = FALSE)
+    id <- sprintf("t%03d", seq_len(nrow(m)))
+    writeLines(c("#NEXUS", "begin data;", sprintf("dimensions ntax=%d nchar=%d;", nrow(m), ncol(m)), "format datatype=dna missing=? gap=-;", "matrix",
+                 paste(id, apply(m, 1, paste, collapse = "")), ";", "end;", "begin mrbayes;", "set autoclose=yes nowarn=yes seed=1 swapseed=1;",
+                 "lset nst=2 rates=gamma;", sprintf("mcmcp ngen=%.0f nruns=2 nchains=3 temp=0.05 samplefreq=%.0f printfreq=%.0f diagnfreq=%.0f relburnin=yes burninfrac=0.5 filename=a;",
+                                                    generations, generations / 500, generations / 20, generations / 10), "mcmc;", "end;"), "a.nex")
+    system2("mb", "a.nex", stdout = "a.log")
+    last <- strsplit(utils::tail(readLines("a.mcmc"), 1L), "[[:space:]]+")[[1L]]
+    message(l, ": difference between the two runs (average standard deviation of the split frequencies) ", last[length(last)])
+    s <- read_tree_sets(stats::setNames(list(c("a.run1.t", "a.run2.t")), l), burnin = 0.5, n = 200)
+    structure(lapply(unclass(s[[1L]]), function(t) { t$tip.label <- rownames(m)[match(t$tip.label, id)]; t }), class = "multiPhylo")
+  }, mc.cores = cores)
+  names(sets) <- names(r$sequences)
+  root_gene_trees(tree_sets(sets), r$alleles[1:5], outgroup = "OUT")
+}
+
 # ---- comparison with the true history ----
 
 # The closest diploids of some tips in the true tree. (A lineage that split off before two diploids separated has both
@@ -324,7 +348,7 @@ if (length(a)) switch(a[1],
   },
   trees = {
     r <- readRDS(a[2])
-    r$est <- estimate_trees(r)
+    r$est <- if ("mrbayes" %in% a) posterior_trees(r, if (length(a) > 3L) as.integer(a[4]) else 1L) else estimate_trees(r)
     saveRDS(r, a[2])
   },
   analyse = {

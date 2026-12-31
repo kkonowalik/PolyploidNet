@@ -113,6 +113,9 @@ res <- assign_homoeologs(trees, tab, outgroup = "Species1")
   Consensus trees of MrBayes do not have them. Do not collapse much more:
   `support = 50` does no harm, but without all branches below 95% most of the
   information is gone.
+- **Support values**: posterior probabilities (MrBayes, BEAST) are more reliable
+  than quick approximate values such as those of `iqtree2 --abayes`, which were a
+  bit too high in our [simulations](docs/validation.md#data-like-those-of-leucanthemum).
 
 ## Several gene trees per locus
 

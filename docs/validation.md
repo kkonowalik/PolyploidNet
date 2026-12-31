@@ -681,6 +681,18 @@ same origin count as one):
   1.00 and 1.00 with the posterior samples, and of 1.00 and 0.81 with the final trees. Two other diploids were doubtful with the final trees (D15 0.57,
   D08 0.45; the others at most 0.20), but only one with the posterior samples (D15 0.40; the others at most 0.06). D15 is the closest relative of a true hybrid, and at two of the nine loci some of its alleles are
   very old in the true gene trees too. This looks like a second parent, so more calculation cannot clear it up.
+- **The support values matter.** The final trees come from a quick search with IQ-TREE and approximate Bayes support (`--abayes`), the posterior
+  samples from MrBayes. How many of the branches with some support are in the true gene trees (all nine loci of these data)?
+
+  | Support | IQ-TREE, approximate Bayes | MrBayes |
+  |---|---|---|
+  | 0.80 to 0.90 | 0.68 (19 branches) | 0.89 (27) |
+  | 0.90 to 0.95 | 0.91 (22) | 0.98 (40) |
+  | 0.95 to 0.99 | 0.89 (90) | 0.97 (115) |
+  | above 0.99 | 1.00 (232) | 1.00 (164) |
+
+  The quick values are a bit too high, and one wrong branch can be enough for a false second parent of a diploid. **So use posterior
+  probabilities if you can.** A consensus tree of MrBayes is as good as the sample, because the default (`sets = "consensus"`) makes such a tree from the sample.
 - **Hybrids that the analysis does not know of lead to wrong parents.** We saw this with an earlier version (two chains of 400 cycles). Without `hybrids`, the true
   history cannot explain alleles of a diploid that come from two places, and all three
   hexaploids got D10 as one more parent (0.83, 0.84 and 0.52). So use `hybrids = TRUE` whenever hybrids are possible. One cycle takes about twice the time.
