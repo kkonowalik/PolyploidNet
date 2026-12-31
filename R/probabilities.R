@@ -384,8 +384,12 @@ many_lineages <- function(alleles, polyploids = NULL, most = 40) {
 # about the same amount for all probable trees. The differences between trees have an error of 1.6.)
 many_genomes <- function(d) sum(d$genomes[d$kind == 1L]) > 24
 # Cycles until the state is saved, and per round of the search: one cycle changes all polyploids, and each of these
-# changes takes longer with more of them
-part_cycles <- function(d) if (many_genomes(d)) max(5, min(30, round(1200 / sum(d$genomes[d$kind == 1L])))) else 100
+# changes takes longer with more of them, and with more alleles
+part_cycles <- function(d) {
+  genomes <- sum(d$genomes[d$kind == 1L])
+  if (many_genomes(d)) return(max(5, min(30, round(1200 / genomes))))
+  if (genomes * mean(vapply(d$loci, function(x) length(x[[1L]]), 1L)) > 500) 25 else 100
+}
 search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / sum(d$kind == 1L)))) else 0
 
 # `grow`: the first tree is built step by step (class Chain, grow()): first the diploids alone, with so many
@@ -1311,7 +1315,7 @@ joint_result <- function(run, d, ctx = NULL, precision = NULL) {
   if (isTRUE(run$search$moved > 0)) notes <- c(notes, sprintf("in the search for the first trees, %d time(s) a chain stayed in a clearly worse tree and continued from the best one. So that the chains agree does not prove that there is no better tree: another `seed` is a good test", run$search$moved))
   if (start >= 0.5) notes <- c(notes, sprintf("at least one chain needed long to find good trees: the first %.0f%% of the cycles were not used%s", 100 * start,
                                               if (is.null(precision)) "" else ". If the errors are still large, use a larger `max_cycles`"))
-  notes <- c(notes, doubtful_hybrids_note(hybrids, hybrid_parents), skipped_note(lost_changes(run$chains, d$names)))
+  notes <- c(notes, doubtful_hybrids_note(hybrids, hybrid_parents, diploids = sum(d$kind != 1L) - 1), skipped_note(lost_changes(run$chains, d$names)))
   res <- list(origin = origin, n_parents = models, parents = part("parents"), groups = part("groups"), where = part("where"),
               scenarios = part("scenarios"), crosses = part("crosses"), links = part("links"), polyploid_groups = part("families"), polyploid_parents = part("related"),
               taxa = acc$taxa, accessions = acc$accessions, taxon_parents = acc$taxon_parents,
@@ -1346,17 +1350,22 @@ skipped_note <- function(x) {
                        x$what, 100 * x$lost)
 }
 
-# Doubtful hybrids: few alleles from the second parent (wrong branches in the gene trees can cause this), and pairs
-# of species that are parents of each other (in simulations, often only one of them was a hybrid)
-doubtful_hybrids_note <- function(hybrids, parents = NULL, least = 0.15) {
+# Doubtful hybrids: few alleles from the second parent (wrong branches in the gene trees can cause this); a parent that is
+# only the ancestor of most of the `diploids` species (in simulations, a few old alleles at two of nine loci did this); and
+# pairs of species that are parents of each other (often only one of them was a hybrid)
+doubtful_hybrids_note <- function(hybrids, parents = NULL, least = 0.15, diploids = Inf) {
   if (!NROW(hybrids)) return(NULL)
   share <- vapply(strsplit(hybrids$share, " : ", fixed = TRUE), function(x) if (length(x) == 2L) min(as.numeric(x)) else NA_real_, 0)
   yes <- hybrids$hybrid >= 0.5
   i <- which(yes & share < least)
+  size <- vapply(strsplit(hybrids$parents, " x ", fixed = TRUE), function(x) max(0L, lengths(strsplit(x, " + ", fixed = TRUE))), 1L)
+  deep <- setdiff(which(yes & size > diploids / 2), i)
   k <- parents[parents$type == "species" & parents$probability >= 0.5 & parents$species %in% hybrids$species[yes], c("species", "parent")]
   both <- paste(k$species, k$parent) %in% paste(k$parent, k$species) & k$species < k$parent
   c(if (length(i)) sprintf("hybrids: only few alleles come from the second parent of %s. Errors in the gene trees can cause this, so this parent is uncertain, and also whether it is a hybrid",
                            paste(sprintf("%s (%.0f%%)", hybrids$species[i], 100 * share[i]), collapse = ", ")),
+    if (length(deep)) sprintf("hybrids: one parent of %s is no particular species, only an ancestor of most diploids. This can be a species that was not sampled. But a few old alleles look the same, so perhaps %s no hybrid",
+                              paste(hybrids$species[deep], collapse = ", "), if (length(deep) > 1L) "they are" else "it is"),
     if (any(both)) sprintf("hybrids: each of the two is a parent of the other (%s). Perhaps only one of them is a hybrid, and the other one its parent",
                            paste(k$species[both], "and", k$parent[both], collapse = "; ")))
 }

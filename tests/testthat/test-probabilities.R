@@ -497,7 +497,8 @@ test_that("long runs are saved in parts, and can be looked at before the end", {
   expect_equal(lapply(b$chains, function(x) x[setdiff(names(x), time)]), lapply(a$chains, function(x) x[setdiff(names(x), time)]))
   # a shorter length later: nothing is lost
   expect_equal(run(20, f)$cycles, 50)
-  expect_equal(run(20, f, precision = 1e-6)$cycles, 60)
+  # (never precise enough: up to the end; an error of 0 is possible here, if every sample has the same parents)
+  expect_equal(run(20, f, precision = -1)$cycles, 60)
 })
 
 test_that("the first tree is built step by step, and the result does not depend on it", {
@@ -1031,9 +1032,10 @@ test_that("no tree is refused for its size, and few states are nearly enough", {
     a <- matrix(joint_call(d, joint_control(d, 40, max_states = states))$limits, 4L)
     expect_identical(dim(a), c(4L, length(d$names) + 1L))
     expect_identical(sum(a[c(2, 4), ]), 0)
-    # without the first quarter: 30 cycles with 10 changes of the polyploid (some are impossible anyway)
-    expect_identical(a[1, i], 30)
-    expect_true(a[3, i] > 150 && a[3, i] <= 300)
+    # without the first quarter: 30 cycles, in each of them twice 10 changes of the polyploid (focus() for all its
+    # lineages, and for two of them in couples(); some changes are impossible anyway)
+    expect_identical(a[1, i], 60)
+    expect_true(a[3, i] > 300 && a[3, i] <= 600)
     expect_true(all(a[, which(d$kind == 0L)] == 0))
   }
   # likelihoods of the last trees: nearly exact, few states, very few
@@ -1287,7 +1289,8 @@ test_that("a note says for which direct parents the chains do not agree", {
 })
 
 test_that("notes name doubtful hybrids: few alleles from one parent, or parents of each other", {
-  h <- data.frame(species = c("A", "B", "C", "D"), hybrid = c(1, 0.9, 0.2, 0), share = c("0.89 : 0.11", "0.40 : 0.60", "0.05 : 0.95", ""))
+  h <- data.frame(species = c("A", "B", "C", "D"), hybrid = c(1, 0.9, 0.2, 0), share = c("0.89 : 0.11", "0.40 : 0.60", "0.05 : 0.95", ""),
+                  parents = c("B x E", "A x C + E", "B x D", ""))
   expect_match(doubtful_hybrids_note(h), "second parent of A (11%). Errors", fixed = TRUE)
   expect_null(doubtful_hybrids_note(h[2:4, ]))
   expect_null(doubtful_hybrids_note(NULL))
@@ -1296,4 +1299,9 @@ test_that("notes name doubtful hybrids: few alleles from one parent, or parents 
   expect_length(n, 2)
   expect_match(n[2], "(A and B). Perhaps", fixed = TRUE)
   expect_null(doubtful_hybrids_note(h[2:4, ], l[2:4, ]))
+  # a parent that is an ancestor of most species
+  h$parents[2:3] <- "A x A + C + D + E"
+  expect_match(doubtful_hybrids_note(h, diploids = 6), "one parent of B is no particular species", fixed = TRUE, all = FALSE)
+  expect_length(doubtful_hybrids_note(h, diploids = 6), 2)
+  expect_null(doubtful_hybrids_note(h[2:4, ], diploids = 8))
 })
