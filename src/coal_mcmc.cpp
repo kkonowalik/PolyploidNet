@@ -153,7 +153,7 @@ class Relations {
   }
   double prior(const Tree &T) const {
     if (number.empty()) return 0;
-    std::vector<int> n, whole, size;
+    std::vector<int> &n = W_n, &whole = W_whole, &size = W_size;
     state(T, n, whole, size);
     double x = 0;
     for (size_t s = 0; s < number.size(); s++) if (!number[s].empty()) x += number[s][n[s] - 1];
@@ -176,15 +176,16 @@ class Relations {
   // With this factor, one cross is about as probable as all other trees together. For a 22x with 11
   // lineages, it is more than 1e13. The factor in the list only has to correct this a little.
   double rarity(const Tree &T, int child) const {
-    std::vector<int> have(leaves.size(), 0);
+    std::vector<int> &have = W_have;
+    have.assign(leaves.size(), 0);
     int rest = 0;
     for (size_t v = 0; v < T.v.size(); v++) if (T.v[v].tip >= 0 && T.v[v].left < 0 && (T.v[v].parent >= 0 || (int)v == T.root)) have[owner[T.v[v].tip]]++;
     const int n = have[child];
     for (size_t s = 0; s < have.size(); s++) if ((int)s != child) rest += have[s];
-    double x = -std::lgamma(n + 1.0), ways = 0;
+    double x = -log_factorial(n), ways = 0;
     for (int k = 0; k < n; k++) x += std::log(2.0 * (rest + k) - 1);
     // n lineages, at least one for each of k places
-    const auto count = [&](int k) { return k > n ? 0.0 : std::exp(std::lgamma((double)n) - std::lgamma((double)k) - std::lgamma(n - k + 1.0)); };
+    const auto count = [&](int k) { return k > n ? 0.0 : std::exp(log_factorial(n - 1) - log_factorial(k - 1) - log_factorial(n - k)); };
     const std::vector<int> &of = list[single[child]].of;
     for (size_t a = 0; a < of.size(); a++) {
       const int p = ploidy[of[a]], k = have[of[a]];
@@ -244,6 +245,14 @@ class Relations {
   std::vector<double> learned() const { std::vector<double> x = mean; for (size_t i = 0; i < x.size(); i++) x[i] /= added; return x; }
 
  private:
+  static double log_factorial(int n) {
+    static std::vector<double> x(1, 0.0);
+    while ((int)x.size() <= n) x.push_back(std::lgamma(x.size() + 1.0));
+    return x[n];
+  }
+  // Memory that is used again and again: this is calculated for every tree that is tried
+  mutable std::vector<int> W_have, W_o, W_n, W_whole, W_size, W_first, W_start, W_mine, W_nodes;
+  mutable std::vector<uint64_t> W_below, W_sets, W_found;
   int W;
   std::vector<int> owner, twice, taxon, ploidy;        // species of a leaf; possible hybrids; taxon and ploidy of a species
   std::vector<int> single;                             // [species]: its relation SINGLE, or -1
@@ -286,7 +295,7 @@ class Relations {
     for (size_t i = 0; i < list.size() && !some; i++) some = whole[i] && list[i].child == r.child && (list[i].kind == PARENT || list[i].kind == ANY);
     if (!some) return false;
     std::vector<std::vector<int>> from(T.v.size()), poly;
-    direct(T, o, below, whole, r.child, from);
+    direct(T, mine, below, whole, r.child, from);      // (only the lineages of this child matter)
     std::vector<Bits> dips;
     for (size_t k = 0; k < mine.size(); k++) {
       const std::vector<int> &f = from[mine[k]];
@@ -372,67 +381,93 @@ class Relations {
   }
   // The number of different parents of every polyploid, and the answers for all relations
   void state(const Tree &T, std::vector<int> &n, std::vector<int> &whole, std::vector<int> &size) const {
-    std::vector<int> o;
-    std::vector<uint64_t> below;
+    std::vector<int> &o = W_o;
+    std::vector<uint64_t> &below = W_below;
+    o.clear();
     leaves_below(T, o, below);
-    std::vector<std::vector<Bits>> parents(leaves.size());
-    for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) {
-      const int s = owner[T.v[o[i]].tip];
-      if (number[s].empty()) continue;
-      const Bits d = closest_diploids(T, below, o[i]);
-      if (std::find(parents[s].begin(), parents[s].end(), d) == parents[s].end()) parents[s].push_back(d);
-    }
+    by_species(T, o);
     n.assign(leaves.size(), 0);
-    for (size_t s = 0; s < n.size(); s++) n[s] = (int)std::min(parents[s].size(), number[s].size());
+    for (size_t s = 0; s < leaves.size(); s++) if (!number[s].empty()) {
+      W_nodes.clear(); W_sets.clear();
+      int found = 0;
+      for (int k = W_start[s]; k < W_start[s + 1]; k++) {
+        const int p = relatives(T, below, W_mine[k], dip);
+        if (std::find(W_nodes.begin(), W_nodes.end(), p) != W_nodes.end()) continue;
+        W_nodes.push_back(p);
+        W_sets.resize((found + 1) * (size_t)W);
+        uint64_t *d = &W_sets[found * (size_t)W];
+        for (int w = 0; w < W; w++) d[w] = p < 0 ? 0 : below[p * W + w] & dip[w];
+        for (size_t h = 0; h < twice.size(); h++) {
+          const Bits &two = leaves[twice[h]];
+          bool there = false;
+          for (int w = 0; w < W && !there; w++) there = d[w] & two[w];
+          if (there) for (int w = 0; w < W; w++) d[w] |= two[w];
+        }
+        bool old = false;
+        for (int i = 0; i < found && !old; i++) old = std::equal(d, d + W, &W_sets[i * (size_t)W]);
+        if (!old) found++;
+      }
+      n[s] = std::min(found, (int)number[s].size());
+    }
     answer(T, o, below, whole, size);
+  }
+  // The leaves of every species: W_mine[W_start[s]], ..., W_mine[W_start[s + 1] - 1]
+  void by_species(const Tree &T, const std::vector<int> &o) const {
+    W_start.assign(leaves.size() + 2, 0);
+    for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) W_start[owner[T.v[o[i]].tip] + 2]++;
+    for (size_t s = 2; s < W_start.size(); s++) W_start[s] += W_start[s - 1];
+    W_mine.resize(W_start.back());
+    for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) W_mine[W_start[owner[T.v[o[i]].tip] + 1]++] = o[i];
+  }
+  // The same node as closest(), or -1
+  int relatives(const Tree &T, const std::vector<uint64_t> &below, int v, const Bits &among) const {
+    for (int p = T.v[v].parent; p >= 0; p = T.v[p].parent) for (int w = 0; w < W; w++) if (below[p * W + w] & among[w]) return p;
+    return -1;
   }
   void answer(const Tree &T, const std::vector<int> &o, const std::vector<uint64_t> &below, std::vector<int> &whole, std::vector<int> &size, std::vector<double> *part = 0) const {
     whole.assign(list.size(), 0); size.assign(list.size(), 1);
     if (part) part->assign(list.size(), 0.0);
     if (list.empty()) return;
-    const uint64_t *all = &below[T.root * W];
-    std::vector<std::vector<int>> at(leaves.size());   // nodes of the lineages of a polyploid
-    for (size_t i = 0; i < o.size(); i++) if (T.v[o[i]].left < 0) at[owner[T.v[o[i]].tip]].push_back(o[i]);
-    Bits c, have;
-    // The closest relatives of every lineage of the child. (They are the same for all relations of the
-    // same kind. If there is another species among them, it is also in every larger
+    by_species(T, o);
+    // The closest relatives of every lineage of the child: a node, or -1 if there are none. (They are the same for all
+    // relations of the same kind. If there is another species among them, it is also in every larger
     // group, so that most of the questions are answered at once.)
-    std::vector<Bits> first;
+    std::vector<int> &first = W_first;
+    std::vector<uint64_t> &have = W_found;
     int child = -1, kind = -1;
     for (size_t i = 0; i < list.size(); i++) if (list[i].kind != SINGLE) {
       const Relation &r = list[i];
-      const std::vector<int> &mine = at[r.child];
+      const int *mine = W_mine.data() + W_start[r.child], many = W_start[r.child + 1] - W_start[r.child];
+      const auto others = [&](int p) { for (int w = 0; w < W; w++) if (below[p * W + w] & r.among[w] & ~r.same[w]) return true; return false; };
       if (r.child != child || (r.kind == ORIGIN) != (kind == ORIGIN)) {
-        first.resize(mine.size());
-        for (size_t k = 0; k < mine.size(); k++) closest(T, below, mine[k], r.among, first[k]);
+        first.resize(many);
+        for (int k = 0; k < many; k++) first[k] = relatives(T, below, mine[k], r.among);
         child = r.child; kind = r.kind;
       }
       int fewest = 0;
       bool alone = true;
-      if (r.kind == ORIGIN) for (size_t k = 0; k < mine.size() && alone; k++) alone = !outside(first[k], r.same);
+      if (r.kind == ORIGIN) for (int k = 0; k < many && alone; k++) alone = first[k] < 0 || !others(first[k]);
       for (size_t a = 0; a < r.of.size(); a++) {
         const Bits &other = leaves[r.of[a]];
-        int n = 0;
-        for (int w = 0; w < W; w++) n += count_bits(all[w] & other[w]);
+        const int n = W_start[r.of[a] + 1] - W_start[r.of[a]];
         if (!fewest || n < fewest) fewest = n;
         if (!alone || whole[i]) continue;
         have.assign(W, 0);
-        for (size_t k = 0; k < mine.size(); k++) {
-          if (outside(first[k], r.same)) continue;
-          const int p = closest(T, below, mine[k], other, c);
-          bool only = p >= 0;
-          for (int w = 0; w < W && only; w++) if (below[p * W + w] & r.among[w] & ~r.same[w]) only = false;
-          if (only) add(have, c);
+        for (int k = 0; k < many; k++) {
+          if (first[k] >= 0 && others(first[k])) continue;
+          const int p = relatives(T, below, mine[k], other);
+          if (p < 0 || others(p)) continue;
+          for (int w = 0; w < W; w++) have[w] |= below[p * W + w] & other[w];
         }
-        whole[i] = 1;
         int found = 0;
-        for (int w = 0; w < W; w++) { if (have[w] != (all[w] & other[w])) whole[i] = 0; found += count_bits(have[w]); }
+        for (int w = 0; w < W; w++) found += count_bits(have[w]);
+        whole[i] = found == n;
         if (part && n > 0) (*part)[i] = std::max((*part)[i], (double)found / n);
       }
       size[i] = std::max(fewest, 1);
     }
     for (size_t i = 0; i < list.size(); i++) if (list[i].kind == SINGLE) {
-      const std::vector<int> &mine = at[list[i].child];
+      const std::vector<int> mine(W_mine.begin() + W_start[list[i].child], W_mine.begin() + W_start[list[i].child + 1]);
       size[i] = std::max((int)mine.size(), 1);         // (the lineages of the child: the more there are, the less often by chance)
       whole[i] = from_one_cross(T, o, below, whole, list[i], mine);
     }
@@ -616,13 +651,13 @@ class Chain {
   // Returns the length of the branch that the leaf was on
   static double take(Tree &N, int l) { const int s = sibling(N, l); remove_leaf(N, l); return N.v[s].length; }
 
-  bool accept_focal(State &S, State &N, double logq, const char *what) {
+  bool accept_focal(State &S, State &N, double logq, const char *what, bool new_tree = true) {
     std::pair<double, double> &m = moves[what];
     m.first++;
     if (!std::isfinite(logq) || !room(N)) return false;
     renumber(N.T);
     std::vector<double> v[2];
-    const double b = prior(N.T);
+    const double b = new_tree ? prior(N.T) : Lb;
     const Flat x = flat(focal_tree(N));
     count(f, EXAMINED)++;
     const int good = decide(logq + b - Lb, last, Lf, v, [&](int k, size_t l) { return focal_value(k, N, x, l); });
@@ -667,7 +702,7 @@ class Chain {
     if (S.genomes[a] < 2) return;
     State N = S;
     N.genomes[a]--; N.genomes[any(k)]++;
-    accept_focal(S, N, 0, "transfer");
+    accept_focal(S, N, 0, "transfer", false);
   }
   void focal_length(State &S) {                                     // of a source, or of a branch next to it
     State N = S;
@@ -678,7 +713,7 @@ class Chain {
     if (v == N.T.root) return;
     const double z = (u01() - 0.5) * 2, o = N.T.v[v].length, n = o * std::exp(z);
     N.T.v[v].length = n;
-    accept_focal(S, N, z - (n - o), "length of a source");
+    accept_focal(S, N, z - (n - o), "length of a source", false);
   }
   // ---- two sources of a polyploid with many alleles ----
   // If only some of the alleles are summed, a source can hardly get more or fewer genomes: the others
@@ -923,14 +958,14 @@ class Chain {
       if (!S.genomes[0] || !S.genomes[1]) return;
       State N = S;
       N.share[0] = u01(); N.share[1] = 1 - N.share[0];
-      accept_focal(S, N, 0, "shares of a hybrid");
+      accept_focal(S, N, 0, "shares of a hybrid", false);
       return;
     }
     const int g = S.genomes[two[0]] + S.genomes[two[1]];
     if (!S.genomes[two[0]] || !S.genomes[two[1]] || g < 3) return;
     State N = S;
     N.genomes[two[0]] = 1 + pick(g - 1); N.genomes[two[1]] = g - N.genomes[two[0]];
-    accept_focal(S, N, 0, "genomes of two sources");
+    accept_focal(S, N, 0, "genomes of two sources", false);
   }
   // One source more or less. The numbers of the sources mean nothing: a new one
   // gets any number that is not in use.
@@ -3021,7 +3056,7 @@ std::string backbone(const Chain &C) {
     if (C.sp[s].kind == POLYPLOID || (C.sp[s].kind == HYBRID && C.genomes[s][0] && C.genomes[s][1])) remove_leaf(N, v);
     else N.v[v].tip = C.sp[s].slot;                    // (a hybrid may have either number)
   }
-  return Flat(N).name.back();
+  return Flat(N).name();
 }
 
 SEXP text(const std::vector<std::string> &x) { SEXP s = Rf_allocVector(STRSXP, x.size()); PROTECT(s); for (size_t i = 0; i < x.size(); i++) SET_STRING_ELT(s, i, Rf_mkChar(x[i].c_str())); UNPROTECT(1); return s; }

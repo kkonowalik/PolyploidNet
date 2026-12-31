@@ -457,6 +457,14 @@ test_that("chains continue until the result is precise enough, also after an int
   same(run(file = f2), a)
   unlink(f2)
   same(run(), a)
+  # the factors of the prior are not calculated again (that takes long with many polyploids), unless something they depend on is different
+  real <- joint_belief
+  counted <- 0
+  local_mocked_bindings(joint_belief = function(...) { counted <<- counted + 1; real(...) })
+  same(run(file = f), a)
+  expect_equal(counted, 0)
+  run(file = f, polyploid_prior = 0.3)
+  expect_equal(counted, 1)
   expect_error(run(file = f, hybrids = TRUE), "belongs to another analysis")
   expect_error(run(precision = 0), "positive number")
   expect_error(run(file = file.path(tempfile(), "x")), "no folder")

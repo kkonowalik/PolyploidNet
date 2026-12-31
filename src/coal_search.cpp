@@ -144,7 +144,7 @@ class Search {
     return best;
   }
   const Fit &remember(const Tree &T) {
-    const std::string key = Flat(T).name.back();
+    const std::string key = Flat(T).name();
     std::unordered_map<std::string, Fit>::iterator f = fitted.find(key);
     if (f != fitted.end()) return f->second;
     check_interrupt();
@@ -168,7 +168,7 @@ class Search {
     std::vector<std::string> key(n.size());
     std::set<std::string> had;
     for (size_t i = 0; i < n.size(); i++) {
-      key[i] = Flat(n[i]).name.back();
+      key[i] = Flat(n[i]).name();
       if (had.insert(key[i]).second) q.push_back(Rank(0, (int)i));
     }
     const auto rank = [&](Search &S) {
@@ -295,7 +295,7 @@ class Search {
     std::stable_sort(b.begin(), b.end(), better);
     std::vector<Fit> u;                                            // without duplicates
     std::set<std::string> seen;
-    for (size_t i = 0; i < b.size() && (int)u.size() < O.keep; i++) if (seen.insert(Flat(b[i].tree).name.back()).second) u.push_back(b[i]);
+    for (size_t i = 0; i < b.size() && (int)u.size() < O.keep; i++) if (seen.insert(Flat(b[i].tree).name()).second) u.push_back(b[i]);
     b = u;
     return b[0].score > had + 1e-3;
   }
@@ -322,7 +322,7 @@ class Search {
       const std::vector<Diploids> c = closest(f->second.tree);
       for (size_t k = 0; k < own.size(); k++) {
         const Fit *&x = r[2 * k + (std::find(c.begin(), c.end(), own[k]) == c.end())];
-        if (!x || f->second.score > x->score || (f->second.score == x->score && f->first < Flat(x->tree).name.back())) x = &f->second;
+        if (!x || f->second.score > x->score || (f->second.score == x->score && f->first < Flat(x->tree).name())) x = &f->second;
       }
     }
     std::vector<Tree> t;
@@ -541,7 +541,7 @@ SEXP C_coal_search(SEXP trees, SEXP ndip, SEXP start, SEXP genomes_, SEXP most_,
       }
       std::map<std::string, Fit> done;                             // sorted, so that ties do not depend on the computer
       const auto polished = [&](const Tree &T) -> const Fit & {
-        const std::string key = Flat(T).name.back();
+        const std::string key = Flat(T).name();
         const std::map<std::string, Fit>::iterator f = done.find(key);
         if (f != done.end()) return f->second;
         return done[key] = polish(t, nd, s, o, exact.fit_again(T, quick));

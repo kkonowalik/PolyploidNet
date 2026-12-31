@@ -143,31 +143,59 @@ inline void renumber(Tree &T) {
 
 // The same tree in postorder, with the two sides of every node in a fixed
 // order, and a name for every subtree. Equal names mean equal subtrees.
+// (The names are parts of one text, that of the whole tree: with a text for each subtree, making them
+// took more time than the likelihood of a large tree.)
 struct Flat {
   std::vector<int> left, right, tip, source, id;   // id: number of the node in the Tree
   std::vector<double> length;
-  std::vector<std::string> name;
   Flat(const Tree &T) {
+    id.reserve(T.v.size());
     postorder(T, T.root, id);
     const int n = (int)id.size();
     std::vector<int> pos(T.v.size(), -1);
+    std::vector<std::string> leaf(n);
+    left.assign(n, -1); right.assign(n, -1); tip.resize(n); length.resize(n); from.resize(n); letters.resize(n);
     for (int i = 0; i < n; i++) {
       const Node &x = T.v[id[i]];
       pos[id[i]] = i;
-      int l = -1, r = -1;
-      std::string s;
+      tip[i] = x.tip; length[i] = x.length;
       if (x.left >= 0) {
-        l = pos[x.left]; r = pos[x.right];
-        if (name[r] < name[l]) std::swap(l, r);
-        s = "(" + name[l] + "," + name[r] + ")";
+        int l = pos[x.left], r = pos[x.right];
+        if (compare(leaf, r, l) < 0) std::swap(l, r);
+        left[i] = l; right[i] = r;
+        letters[i] = letters[l] + letters[r] + 3;
       } else {
+        std::string &s = leaf[i];
         s = x.tip >= 0 ? std::to_string(x.tip) : "s" + std::to_string(T.genomes[-2 - x.tip]);
         if (x.tip <= -2 && T.distinct) s += "k" + std::to_string(-2 - x.tip);
+        letters[i] = s.size();
       }
-      left.push_back(l); right.push_back(r); tip.push_back(x.tip); length.push_back(x.length); name.push_back(s);
+    }
+    whole.resize(letters[n - 1]);
+    from[n - 1] = 0;
+    for (int i = n - 1; i >= 0; i--) {                // (a node comes after those below it)
+      const size_t f = from[i];
+      if (left[i] < 0) { std::copy(leaf[i].begin(), leaf[i].end(), whole.begin() + f); continue; }
+      const int l = left[i], r = right[i];
+      whole[f] = '('; from[l] = f + 1;
+      whole[f + 1 + letters[l]] = ','; from[r] = f + 2 + letters[l];
+      whole[f + letters[i] - 1] = ')';
     }
   }
+  std::string name(int i) const { return whole.substr(from[i], letters[i]); }
+  const std::string &name() const { return whole; }     // of the whole tree
   int size() const { return (int)id.size(); }
+
+ private:
+  std::string whole;
+  std::vector<size_t> from, letters;
+  // The order of the names of two subtrees, without making them ('(' comes before all signs in the names of the leaves)
+  int compare(const std::vector<std::string> &leaf, int a, int b) const {
+    if (left[a] < 0) return left[b] < 0 ? leaf[a].compare(leaf[b]) : 1;
+    if (left[b] < 0) return -1;
+    const int x = compare(leaf, left[a], left[b]);
+    return x ? x : compare(leaf, right[a], right[b]);
+  }
 };
 
 // at(m, k): probability that m lineages have become k after time t. All terms
@@ -934,7 +962,7 @@ class DataW : public Data {
             x.add(v == V - 1 ? 1000 : steps[v].back());
             b[i][v] = D->store->branches.find(x, [](const BranchPtr &y) { return bytes_of(y); });
           } else if (memory) {
-            id = T.name[v] + "/" + std::to_string(need) + "/" + steps[v];
+            id = T.name(v) + "/" + std::to_string(need) + "/" + steps[v];
             typename std::unordered_map<std::string, BranchPtr>::iterator f = D->memo[i].find(id);
             if (f != D->memo[i].end()) b[i][v] = f->second;
           }

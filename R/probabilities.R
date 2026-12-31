@@ -338,7 +338,10 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   }
   dat <- joint_data(pre$ctx, polyploids, sequences, hybrids, sets == "consensus")
   con <- joint_control(dat, cycles, hybrid_prior)
-  dat$belief <- joint_belief(dat, con, polyploid_prior, origin_prior, cross_prior, cores = cores)
+  dat$asked <- list(dat[c("names", "kind", "genomes", "ploidy", "per", "relations")], con[setdiff(names(con), c("cycles", "warm"))],
+                    c(polyploid_prior, origin_prior, cross_prior), as.character(utils::packageVersion("PolyploidNet")))
+  dat$belief <- saved_belief(file, dat$asked)
+  if (is.null(dat$belief)) dat$belief <- joint_belief(dat, con, polyploid_prior, origin_prior, cross_prior, cores = cores)
   say <- function(...) if (isTRUE(progress)) message(...)
   run <- joint_run(dat, con, chains, cores, NULL, precision, max_cycles, file, say)
   res <- joint_result(run, dat, pre$ctx, precision)
@@ -621,6 +624,14 @@ joint_belief <- function(d, control, share, origin, cross = 0.75, cycles = 32000
   list(lapply(f[seq_along(number)], function(v) if (length(v)) v - max(v) else v),
        lapply(f[-seq_along(number)], function(v) if (length(v)) cbind(0, v, deparse.level = 0) else v))
 }
+# The same factors from the state of an interrupted run, if everything they depend on (`asked`) is the
+# same: with many polyploids, finding them takes a long time. NULL: there are none.
+saved_belief <- function(file, asked) {
+  if (is.null(file) || !file.exists(file)) return(NULL)
+  run <- readRDS(file)
+  if (is.list(run) && !is.null(run$asked) && identical(run$asked, asked)) run$id[[1L]]$belief
+}
+
 # A tree with n diploids has only 2n - 1 groups that can be closest to a lineage. (Possible
 # hybrids have two leaves, but there are not more groups than combinations of species.)
 possible_parents <- function(d) {
@@ -675,14 +686,14 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
     first <- min(goal, part)
     found <- if (!is.null(start)) list(chains = start) else if (search > 0) {
       joint_search(quick, chains, cores, search, say, state = run$search, save = function(state) {
-        run <<- list(id = id, search = state, seconds = before + proc.time()[[3L]] - began)
+        run <<- list(id = id, asked = d$asked, search = state, seconds = before + proc.time()[[3L]] - began)
         save()
       })
     }
     if (part < goal) say(sprintf("%d of %d cycles", first, goal))
     start_cycles <- proc.time()[[3L]]
     out <- par_lapply(seq_len(chains + own), function(i) if (i > chains) { local_seed(seeds[i]); joint_prior(d, control) } else one(i, 1, first, control[["every"]], found$chains[[i]]), cores)
-    run <- list(id = id, round = 1, cycles = first, every = control[["every"]], chains = out[seq_len(chains)], prior = if (own) out[[chains + 1L]] else prior, seconds = 0,
+    run <- list(id = id, asked = d$asked, round = 1, cycles = first, every = control[["every"]], chains = out[seq_len(chains)], prior = if (own) out[[chains + 1L]] else prior, seconds = 0,
                 search = found[c("level", "moved")])
     run$seconds <- before + proc.time()[[3L]] - began
     run$pace <- c(first, proc.time()[[3L]] - start_cycles)
