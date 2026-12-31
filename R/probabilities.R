@@ -547,7 +547,7 @@ joint_call <- function(d, control, from = NULL) {
 join_chains <- function(a, b) {
   if (is.null(a)) return(b)
   b$sample <- b$sample + length(a$loglik)
-  add <- c("sample", "species", "source", "amount", "own", "other", "diploids", "direct", "any", "tree", "backbone", "loglik", "origin", "whole", "size", "part")
+  add <- c("sample", "species", "source", "amount", "own", "other", "diploids", "direct", "any", "tree", "backbone", "loglik", "density", "origin", "whole", "size", "part")
   b[add] <- Map(c, a[add], b[add])
   move <- union(a$move, b$move)
   total <- function(x, y) { x <- x[match(move, a$move)]; y <- y[match(move, b$move)]; ifelse(is.na(x), 0, x) + ifelse(is.na(y), 0, y) }
@@ -564,7 +564,7 @@ thin_chain <- function(x) {
   per <- c("species", "source", "amount", "own", "other", "diploids", "direct", "any")
   x[per] <- lapply(x[per], function(v) v[k])
   x$sample <- x$sample[k] %/% 2L
-  for (v in c("tree", "backbone", "loglik")) x[[v]] <- x[[v]][seq_len(n) %% 2L == 0L]
+  for (v in c("tree", "backbone", "loglik", "density")) x[[v]] <- x[[v]][seq_len(n) %% 2L == 0L]
   for (v in c("origin", "whole", "size", "part")) x[[v]] <- x[[v]][rep(seq_len(n) %% 2L == 0L, each = length(x[[v]]) %/% n)]
   x
 }
@@ -724,20 +724,20 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
 
 # With many genomes, a chain can stay for a long time in a tree that is clearly worse than that of another
 # chain. So before the cycles that count, rounds of quick cycles: a chain that stays behind continues from the
-# best one, until no chain finds anything better. `level`: mean log-likelihood of every chain (row) in every
-# round; `moved`: how often a chain continued from the best one. `save` gets the state after every round,
+# best one, until no chain finds anything better. `level`: mean log-density of every chain (row) in every round (the
+# log-likelihood alone would prefer trees in which the polyploids have more lineages, see Chain::density()); `moved`: how often a chain continued from the best one. `save` gets the state after every round,
 # and with this `state` the search goes on.
 joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait = 2L, state = NULL, save = function(state) NULL) {
   if (is.null(state)) state <- list(chains = vector("list", chains), level = NULL, moved = 0L, round = 0L, done = FALSE)
   while (!state$done && state$round < rounds) {
     r <- state$round <- state$round + 1L
     now <- par_lapply(seq_len(chains), function(i) quick(i, r, state$chains[[i]]), cores)
-    half <- lapply(now, function(x) x$loglik[seq_along(x$loglik) > length(x$loglik) / 2])
+    half <- lapply(now, function(x) x$density[seq_along(x$density) > length(x$density) / 2])
     m <- vapply(half, mean, 0)
     v <- vapply(half, stats::var, 0)
     level <- state$level <- cbind(state$level, m, deparse.level = 0)
     best <- which.max(m)
-    say(sprintf("search for the first trees: %d cycles, log-likelihood %s", r * cycles, paste(sprintf("%.0f", m), collapse = ", ")))
+    say(sprintf("search for the first trees: %d cycles, log-density %s", r * cycles, paste(sprintf("%.0f", m), collapse = ", ")))
     # (a chain that would reach the best one within three more rounds is on its way itself)
     gain <- pmax(0, m - level[, max(1L, r - 1L)])
     behind <- m < m[best] - pmax(10, 3 * sqrt(v + v[best])) & m[best] - m > 3 * gain

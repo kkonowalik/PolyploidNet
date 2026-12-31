@@ -594,7 +594,8 @@ test_that("in the search for the first trees, a chain that stays behind continue
   quick <- function(i, round, from) {
     level <- if (is.null(from)) c(-100, -40)[i] else from$level
     if (level > -100) level <- min(0, level + 20)
-    list(level = level, loglik = rep(level, 8) + c(-0.5, 0.5))
+    # (the log-likelihood alone would mislead: it is higher for more lineages)
+    list(level = level, loglik = rep(-level, 8), density = rep(level, 8) + c(-0.5, 0.5))
   }
   said <- character()
   states <- list()
@@ -609,11 +610,27 @@ test_that("in the search for the first trees, a chain that stays behind continue
   expect_equal(run(state = states[[2L]]), x)
   expect_equal(run(state = x), x)
   # a chain that is behind, but catches up quickly, is left alone; a slow one is not
-  climb <- function(step) function(i, round, from) list(loglik = rep(if (i == 1L) 0 else min(0, -100 + step * (round - 1)), 4))
+  climb <- function(step) function(i, round, from) list(density = rep(if (i == 1L) 0 else min(0, -100 + step * (round - 1)), 4))
   expect_equal(joint_search(climb(30), 2, 1L, 25, function(...) NULL)$moved, 0L)
   expect_gt(joint_search(climb(15), 2, 1L, 25, function(...) NULL)$moved, 0L)
   # it always ends
-  expect_equal(joint_search(function(i, round, from) list(loglik = rep(100 * round, 4)), 2, 1L, 25, function(...) NULL, rounds = 5L)$round, 5L)
+  expect_equal(joint_search(function(i, round, from) list(density = rep(100 * round, 4)), 2, 1L, 25, function(...) NULL, rounds = 5L)$round, 5L)
+})
+
+test_that("the density of a sample contains the prior and the probability of the sources of the alleles", {
+  set.seed(4)
+  x <- probability_data("(((A:1,T_1:1):1,(B:1,T_2:1):1):1,O:3);", c(T = 4), 3, alleles = 1, more = 2)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, 1L, FALSE, TRUE)
+  d$belief <- NULL
+  a <- joint_call(d, joint_control(d, 50, more = 0))
+  expect_length(a$density, 50)
+  # two alleles at each of three loci: 2 ways to divide them between two genomes of one lineage, 1 between two lineages
+  n <- tabulate(a$sample[a$species == which(d$names == "T") - 1L], 50)
+  expect_equal(a$density - a$loglik, ifelse(n == 1L, 3 * log(2), 0))
+  b <- join_chains(a, joint_call(d, joint_control(d, 10, more = 0), a))
+  expect_length(b$density, 60)
+  expect_length(thin_chain(b)$density, 30)
 })
 
 test_that("standard errors come from the autocorrelation, within and between chains", {

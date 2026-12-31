@@ -483,6 +483,13 @@ class Chain {
   std::vector<double> each[2];                         // log-likelihoods of the loci with all alleles assigned
   static double sum(const std::vector<double> &y) { double x = 0; for (size_t l = 0; l < y.size(); l++) x += y[l]; return x; }
   double total() const { return sum(each[last]); }
+  // total() is for the present sources of all alleles. The more lineages a polyploid has, the larger it can become, so
+  // trees with different numbers of lineages can only be compared together with the probability of the sources
+  double density() const {
+    double x = total() + Lb;
+    for (size_t l = 0; l < loci.size(); l++) x += assignment(loci[l], loci[l].z);
+    return x;
+  }
   // For every species, and in the last row for the moves of the whole tree: how often all its
   // moves were tried, and had to wait because the present tree was too large to calculate;
   // single changes that were examined, and refused because the new tree was too large.
@@ -3242,9 +3249,9 @@ extern "C" {
 SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
   static const char *const nm[] = {"sample", "species", "source", "amount", "own", "other", "diploids", "direct", "any",
                                    "tree", "backbone", "loglik", "move", "proposed", "accepted", "origin", "whole", "size", "factors", "limits",
-                                   "state", "step", "scales", "exchanged", "part"};
+                                   "state", "step", "scales", "exchanged", "part", "density"};
   char errmsg[256] = "";
-  SEXP ans = PROTECT(Rf_allocVector(VECSXP, 25));
+  SEXP ans = PROTECT(Rf_allocVector(VECSXP, 26));
   GetRNGstate();
   try {
     const double *c = REAL(control);
@@ -3277,7 +3284,7 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
     const double part = nc > 15 ? c[15] : 1;                       // of the moves, for the first chain
     Lines out;
     std::vector<std::string> trees, back;
-    std::vector<double> lik;
+    std::vector<double> lik, density;
     std::vector<int> origin;                                      // source of every allele, except for plain diploids
     // Warm-up: with many loci, a chain can stay for a long time in a tree that is better than
     // all similar trees, but much worse than the best ones. In the first cycles, the gene trees
@@ -3298,7 +3305,7 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
       describe(C, i / every, out);
       std::string s;
       newick(C.T, C.T.root, s);
-      trees.push_back(s + ";"); back.push_back(backbone(C)); lik.push_back(C.total());
+      trees.push_back(s + ";"); back.push_back(backbone(C)); lik.push_back(C.total()); density.push_back(C.density());
       for (size_t l = 0; l < C.loci.size(); l++) for (size_t a = 0; a < C.loci[l].sp.size(); a++) if (C.sp[C.loci[l].sp[a]].kind != PLAIN) origin.push_back(C.loci[l].z[a]);
     }
     std::vector<std::string> what;
@@ -3320,7 +3327,7 @@ SEXP C_coal_mcmc(SEXP loci, SEXP species, SEXP start, SEXP control) {
     std::vector<double> scales, rate;
     for (size_t i = 0; i < H.rung.size(); i++) { scales.push_back(H.rung[i]->scale); if (i) rate.push_back(H.taken[i - 1] / std::max(1.0, H.tried[i - 1])); }
     SET_VECTOR_ELT(ans, 21, numbers(H.step)); SET_VECTOR_ELT(ans, 22, numbers(scales)); SET_VECTOR_ELT(ans, 23, numbers(rate));
-    SET_VECTOR_ELT(ans, 24, numbers(out.part));
+    SET_VECTOR_ELT(ans, 24, numbers(out.part)); SET_VECTOR_ELT(ans, 25, numbers(density));
     named(ans, nm);
   } catch (std::exception &e) { std::snprintf(errmsg, sizeof(errmsg), "%s", e.what()); }
   PutRNGstate();
