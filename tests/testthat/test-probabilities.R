@@ -1279,6 +1279,10 @@ test_that("the way of a chain to good trees is not used", {
   # without likelihoods (prior only), and in very short chains
   expect_identical(chain_start(list(rep(0, 400))), 0.25)
   expect_identical(chain_start(list(noise(20))), 0.25)
+  # judged by the complete density: the log-likelihood also changes with the number of lineages
+  x <- list(loglik = noise(400) - 50 * (1:400 <= 220), density = noise(400), sample = 1:400, species = rep(0L, 400), source = rep(0L, 400))
+  x[c("amount", "own", "other", "diploids", "direct", "any", "tree", "backbone", "origin", "whole", "size", "part")] <- list(rep(1L, 400))
+  expect_identical(joint_samples(list(x, x))$n, 600)
   # every sample is used once, with the right numbers
   d <- list(sample = rep(1:40, each = 2), species = rep(3:4, 40), source = rep(0L, 80), amount = rep(1, 80), own = rep(1, 80), other = rep(NA_real_, 80),
             diploids = rep("0", 80), direct = rep("", 80), any = rep("", 80), tree = as.character(1:40), backbone = rep("", 40), loglik = c(rep(-500, 24), noise(16)),

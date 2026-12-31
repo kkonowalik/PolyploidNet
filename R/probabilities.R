@@ -775,7 +775,7 @@ largest_error <- function(chains, d) {
 
 # One table of all lineages of all samples. `burnin`: share of every chain that
 # is left out.
-joint_samples <- function(chains, burnin = chain_start(lapply(chains, `[[`, "loglik"))) {
+joint_samples <- function(chains, burnin = chain_start(lapply(chains, `[[`, "density"))) {
   n <- length(chains[[1L]]$loglik)
   skip <- floor(n * burnin)
   rows <- lapply(seq_along(chains), function(i) {
@@ -801,14 +801,15 @@ joint_samples <- function(chains, burnin = chain_start(lapply(chains, `[[`, "log
 }
 
 # Which share of the chains is only the way to good trees? At least a quarter. But if a chain needed longer, its
-# log-likelihoods change with the time, or differ from those of the others, and all together are worth fewer independent draws.
+# log-densities change with the time, or differ from those of the others, and all together are worth fewer independent draws.
+# (Not the log-likelihoods: they belong to one division of the alleles, and are higher in trees with more lineages.)
 # So this is the earliest start for which they are worth almost as many as for the best one (as in Chodera 2016).
-chain_start <- function(loglik, try = seq(0.25, 0.7, 0.05), most = 1.5) {
-  n <- length(loglik[[1L]])
-  if (n < 40L || anyNA(unlist(loglik))) return(try[1L])
+chain_start <- function(density, try = seq(0.25, 0.7, 0.05), most = 1.5) {
+  n <- length(density[[1L]])
+  if (n < 40L || anyNA(unlist(density))) return(try[1L])
   worth <- vapply(try, function(b) {
     keep <- seq_len(n) > floor(n * b)
-    independent_draws(unlist(lapply(loglik, function(y) y[keep])), rep(seq_along(loglik), each = sum(keep)))
+    independent_draws(unlist(lapply(density, function(y) y[keep])), rep(seq_along(density), each = sum(keep)))
   }, 0)
   try[which(worth * most >= max(worth))[1L]]
 }
@@ -1285,7 +1286,7 @@ accession_tables <- function(s, prior, d, results, pol) {
 }
 
 joint_result <- function(run, d, ctx = NULL, precision = NULL) {
-  start <- chain_start(lapply(run$chains, `[[`, "loglik"))
+  start <- chain_start(lapply(run$chains, `[[`, "density"))
   s <- joint_samples(run$chains, start)
   prior <- joint_samples(list(run$prior), 0.01)
   clades <- backbone_clades(s, d)
