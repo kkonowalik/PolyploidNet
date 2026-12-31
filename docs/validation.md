@@ -671,8 +671,8 @@ for data of this size.
 | P8a (8x) | P6c x D14 | D14: 1.00; P6a, P6b, P6c or their ancestor: above 0.99 | the same |
 | P10a (10x) | P8a x D11 | D11: 0.94; P8a: 0.99 | D11: 0.97; P8a: 0.81 |
 
-- **Hybrids that the analysis does not know of lead to wrong parents.** Without `hybrids`, the chains found trees with a
-  log-likelihood 220 to 250 above that of the true history (which cannot fit alleles that come from two places). All three
+- **Hybrids that the analysis does not know of lead to wrong parents.** Without `hybrids`, the true
+  history cannot explain alleles of a diploid that come from two places. All three
   hexaploids got one more parent, the diploid from which their tetraploid parent comes. The longer the chains
   were, the worse it became: after 160 cycles only one of them had it. With `hybrids = TRUE`, no wrong parent had a
   probability above 0.4. So use it whenever hybrids are possible. One cycle takes about twice the time.
