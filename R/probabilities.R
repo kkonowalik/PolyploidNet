@@ -201,7 +201,7 @@
 #'
 #' If the polyploids have more than 24 genomes in total, the chains first search for good
 #' trees with a quicker calculation. A chain that stays behind continues from the best one, and the search ends
-#' when no chain finds anything better. This part does not count for the probabilities. If it was necessary,
+#' when the chains do not get any better. This part does not count for the probabilities. If it was necessary,
 #' a note says so: then the chains agree more easily, and only a second run with another
 #' `seed` shows whether the same trees are found again. With `leave_out`, the runs without a
 #' locus start from the trees of the full run, and not from the beginning.
@@ -735,10 +735,10 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
 
 # With many genomes, a chain can stay for a long time in a tree that is clearly worse than that of another
 # chain. So before the cycles that count, rounds of quick cycles: a chain that stays behind continues from the
-# best one, until no chain finds anything better. `level`: mean log-density of every chain (row) in every round (the
+# best one, until the chains do not find anything better. `level`: mean log-density of every chain (row) in every round (the
 # log-likelihood alone would prefer trees in which the polyploids have more lineages, see Chain::density()); `moved`: how often a chain continued from the best one. `save` gets the state after every round,
 # and with this `state` the search goes on.
-joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait = 2L, state = NULL, save = function(state) NULL) {
+joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait = 2L, window = 3L, state = NULL, save = function(state) NULL) {
   if (is.null(state)) state <- list(chains = vector("list", chains), level = NULL, moved = 0L, round = 0L, done = FALSE)
   while (!state$done && state$round < rounds) {
     r <- state$round <- state$round + 1L
@@ -758,7 +758,11 @@ joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait =
     }
     state$chains <- now
     top <- apply(level, 2L, max)
-    state$done <- r > wait && !any(behind) && max(top[seq(r - wait + 1L, r)]) < max(top[seq_len(r - wait)]) + 5
+    # The end: the best chain is not better than before. Or all together are not: the density of a chain varies from round
+    # to round, and among many rounds, one is often a little better by chance.
+    all <- colMeans(level)
+    flat <- r >= 2L * window && mean(all[seq(r - window + 1L, r)]) < mean(all[seq(r - 2L * window + 1L, r - window)]) + 5
+    state$done <- flat || (r > wait && !any(behind) && max(top[seq(r - wait + 1L, r)]) < max(top[seq_len(r - wait)]) + 5)
     save(state)
   }
   state

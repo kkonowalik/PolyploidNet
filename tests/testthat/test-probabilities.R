@@ -621,6 +621,10 @@ test_that("in the search for the first trees, a chain that stays behind continue
   climb <- function(step) function(i, round, from) list(density = rep(if (i == 1L) 0 else min(0, -100 + step * (round - 1)), 4))
   expect_equal(joint_search(climb(30), 2, 1L, 25, function(...) NULL)$moved, 0L)
   expect_gt(joint_search(climb(15), 2, 1L, 25, function(...) NULL)$moved, 0L)
+  # single rounds that are a little better by chance do not make it longer, but it goes on while the chains improve
+  lucky <- function(step) function(i, round, from) list(density = rep(step * round + (if (i == 1L + round %% 2) 6 * round else -6 * round), 4))
+  expect_equal(joint_search(lucky(0), 2, 1L, 25, function(...) NULL)$round, 6L)
+  expect_equal(joint_search(lucky(5), 2, 1L, 25, function(...) NULL, rounds = 12L)$round, 12L)
   # it always ends
   expect_equal(joint_search(function(i, round, from) list(density = rep(100 * round, 4)), 2, 1L, 25, function(...) NULL, rounds = 5L)$round, 5L)
 })

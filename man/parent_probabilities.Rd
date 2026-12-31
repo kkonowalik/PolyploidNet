@@ -347,7 +347,7 @@ trees by about 1.6.
 
 If the polyploids have more than 24 genomes in total, the chains first search for good
 trees with a quicker calculation. A chain that stays behind continues from the best one, and the search ends
-when no chain finds anything better. This part does not count for the probabilities. If it was necessary,
+when the chains do not get any better. This part does not count for the probabilities. If it was necessary,
 a note says so: then the chains agree more easily, and only a second run with another
 \code{seed} shows whether the same trees are found again. With \code{leave_out}, the runs without a
 locus start from the trees of the full run, and not from the beginning.
