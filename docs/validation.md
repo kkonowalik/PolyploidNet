@@ -660,28 +660,32 @@ simulated sequences, and two thirds of their branches were unresolved. The scrip
 `inst/scripts/leucanthemum-like-data.R`. The accessions of every polyploid were analysed together, which is the default
 for data of this size.
 
-**Nine polyploids from 4x to 10x**, about 120 alleles per locus, two chains of 400 cycles, once with `hybrids = TRUE`
-(every diploid can be a hybrid) and once without. The probability of the true parents:
+**Nine polyploids from 4x to 10x**, about 120 alleles per locus, `hybrids = TRUE` (every diploid can be a hybrid), four chains of
+600 cycles (about 9 hours on two cores, while other calculations were running). We analysed the same data twice: with the final tree of
+every locus and its support values, and with a sample of its posterior trees. The probability of the true origin (species with the
+same origin count as one):
 
-| Polyploid | True origin | With `hybrids = TRUE` | Without |
+| Polyploid | True origin | Final trees | Posterior samples |
 |---|---|---|---|
-| P4a, P4d (4x) | autotetraploid from D10, then two species | 0.98, 0.97 | 1.00, 1.00 |
-| P4b, P4c (4x) | autotetraploid from D01, then two species | 1.00, 1.00 | 1.00, 1.00 |
-| P6a, P6b, P6c (6x) | P4a x D06, then three species | D06: 1.00; P4a, P4d or their ancestor: above 0.99 for all three | D06: 1.00; P4a, P4d or their ancestor: 0.57, 0.63, 0.87; **wrong:** D10 0.83, 0.84, 0.52 |
-| P8a (8x) | P6c x D14 | D14: 1.00; P6a, P6b, P6c or their ancestor: above 0.99 | the same |
-| P10a (10x) | P8a x D11 | D11: 0.94; P8a: 0.99 | D11: 0.97; P8a: 0.81 |
+| P4a, P4d (4x) | autotetraploid from D10, then two species | 0.92, 0.92 | 0.92, 0.92 |
+| P4b, P4c (4x) | autotetraploid from D01, then two species | 0.85, 0.88 | 1.00, 1.00 |
+| P6a, P6b, P6c (6x) | P4a x D06, then three species | 0.93, 0.93, 0.93 | 0.76, 0.75, 0.76 |
+| P8a (8x) | P6c x D14 | 1.00 | 1.00 |
+| P10a (10x) | P8a x D11 | 0.93 | 0.94 |
 
-- **Hybrids that the analysis does not know of lead to wrong parents.** Without `hybrids`, the true
-  history cannot explain alleles of a diploid that come from two places. All three
-  hexaploids got one more parent, the diploid from which their tetraploid parent comes. The longer the chains
-  were, the worse it became: after 160 cycles only one of them had it. With `hybrids = TRUE`, no wrong parent had a
-  probability above 0.4. So use it whenever hybrids are possible. One cycle takes about twice the time.
-- **The hybrids themselves:** two of the three were recognised (1.00 each), with the right closest species and nearly the right shares.
-  Both lineages of the third one have the same closest species. This is not a hybrid in the
-  sense of the model, and no gene tree can show it. Of the other 16 diploids, 15 had a probability below 0.1; for the last one (0.56)
-  the chains did not agree (standard error 0.12), and a note says so.
-- **What stays uncertain** is which of several sister species was the parent, for example P4a (0.51) or the ancestor of P4a and P4d
-  (0.44). The table `polyploid_groups` and the printout give the sum for such groups.
+- **The most probable origin is right for all nine, with both kinds of trees.**
+- **The chains do not agree completely.** With the posterior samples, one of the four gave the hexaploids an additional parent, D10, from which
+  their tetraploid parent comes (standard error 0.20). With the final trees, they differ in the hybrids (0.21 for D15). Notes in the result name these cases.
+- **For the hybrids, the posterior samples did better in these data.** Three diploids are hybrids. Both lineages of one of them have the same closest
+  species, which is not a hybrid in the sense of the model, and no gene tree can show it. The other two had a probability of
+  1.00 and 1.00 with the posterior samples, and of 1.00 and 0.81 with the final trees. Two other diploids were doubtful with the final trees (D15 0.57,
+  D08 0.45; the others at most 0.20), but only one with the posterior samples (D15 0.40; the others at most 0.06). D15 is the closest relative of a true hybrid, and at two of the nine loci some of its alleles are
+  very old in the true gene trees too. This looks like a second parent, so more calculation cannot clear it up.
+- **Hybrids that the analysis does not know of lead to wrong parents.** We saw this with an earlier version (two chains of 400 cycles). Without `hybrids`, the true
+  history cannot explain alleles of a diploid that come from two places, and all three
+  hexaploids got D10 as one more parent (0.83, 0.84 and 0.52). So use `hybrids = TRUE` whenever hybrids are possible. One cycle takes about twice the time.
+- **What stays uncertain** is which of several sister species was the parent, for example for P6a (final trees) the ancestor of P4a and P4d (0.52), P4a (0.29)
+  or P4d (0.12). The table `polyploid_groups` and the printout give the sum for such groups.
 
 **Fourteen polyploids from 4x to 22x**, about 190 alleles per locus, `hybrids = TRUE`, four chains of 400 cycles (12 hours on four cores).
 Species with the same origin count as one:
