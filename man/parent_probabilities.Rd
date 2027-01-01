@@ -356,7 +356,7 @@ a note says so: then the chains agree more easily, and only a second run with an
 locus start from the trees of the full run, and not from the beginning.
 
 For long calculations, give a \code{file} and use as many \code{cores} as \code{chains}. The state of the
-calculation is saved there regularly: after the preparation, after the first trees of all chains, and then after
+calculation is saved there regularly: after the preparation, after the first trees of all chains, and then mostly after
 every few cycles, also during the search. Messages show how far it is. If it is interrupted, the same call continues
 from there. Only the first trees of very large data sets take longer in one piece (47 minutes with 38 polyploids
 and 412 alleles per locus).

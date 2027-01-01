@@ -209,7 +209,7 @@
 #' locus start from the trees of the full run, and not from the beginning.
 #'
 #' For long calculations, give a `file` and use as many `cores` as `chains`. The state of the
-#' calculation is saved there regularly: after the preparation, after the first trees of all chains, and then after
+#' calculation is saved there regularly: after the preparation, after the first trees of all chains, and then mostly after
 #' every few cycles, also during the search. Messages show how far it is. If it is interrupted, the same call continues
 #' from there. Only the first trees of very large data sets take longer in one piece (47 minutes with 38 polyploids
 #' and 412 alleles per locus).
@@ -596,6 +596,11 @@ joint_prior <- function(d, control, cycles = 20000) {
   joint_call(d, replace(control, c("prior_only", "cycles", "focal", "free", "shake", "more", "pairs", "parents", "groups"), c(1, cycles, 10, 20, 0, 0, 0, 10, 2)))
 }
 
+# With many genomes: four shorter chains (always four, so that the result does not depend on `cores`)
+joint_prior_parts <- function(d, control, seed, cores = 1L, cycles = 20000, parts = 4L) {
+  par_lapply(seq_len(parts), function(i) { local_seed(as.integer((seed + 1000003 * (i - 1)) %% .Machine$integer.max)); joint_prior(d, control, cycles / parts) }, cores)
+}
+
 # Factors that turn the prior of the sampler (all trees equally probable) into the one
 # that we want: for every polyploid, every number of different parents has the same
 # probability, and the polyploid comes from at least one of the other polyploids that
@@ -696,7 +701,7 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
   time_for <- function(cycles) cycles * if (is.null(run$pace)) run$seconds / run$cycles else run$pace[2L] / run$pace[1L]
   goal <- control[["cycles"]]
   if (is.null(run) || is.null(run$chains)) {
-    if (!is.null(run$search)) say(sprintf("search for the first trees: continued in round %d from %s", run$search$round + 1L, file))
+    if (!is.null(run$search) && !isTRUE(run$search$done)) say(sprintf("search for the first trees: continued in round %d from %s", run$search$round + 1L, file))
     before <- if (is.null(run)) 0 else run$seconds
     began <- proc.time()[[3L]]
     own <- is.null(prior)
@@ -707,6 +712,17 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
         run <<- list(id = id, asked = d$asked, search = state, seconds = before + proc.time()[[3L]] - began)
         save()
       })
+    }
+    if (own && many_genomes(d)) {
+      # (the chain without data takes longer than the first cycles: saved on its own)
+      if (is.null(run$prior)) {
+        say("chains without data, for the probabilities before the data are seen")
+        run$prior <- joint_prior_parts(d, control, seeds[chains + 1L], cores)
+        run$seconds <- before + proc.time()[[3L]] - began
+        save()
+      }
+      prior <- run$prior
+      own <- FALSE
     }
     if (part < goal) say(sprintf("%d of %d cycles", first, goal))
     start_cycles <- proc.time()[[3L]]
@@ -1354,7 +1370,7 @@ accession_tables <- function(s, prior, d, results, pol) {
 joint_result <- function(run, d, ctx = NULL, precision = NULL) {
   start <- chain_start(lapply(run$chains, `[[`, "density"))
   s <- joint_samples(run$chains, start)
-  prior <- joint_samples(list(run$prior), 0.01)
+  prior <- joint_samples(if (is.null(run$prior$loglik)) run$prior else list(run$prior), 0.01)   # (one chain, or several)
   clades <- backbone_clades(s, d)
   pol <- which(d$kind == 1L)
   out <- lapply(pol, function(j) polyploid_tables(s, prior, d, j, clades))

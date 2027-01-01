@@ -668,7 +668,7 @@ test_that("an analysis that is interrupted anywhere continues and gives the same
   prepared <- 0
   now <- FALSE
   local_mocked_bindings(
-    search_cycles = function(d) 5, search_steps = function(d) 3, part_cycles = function(d) 8,     # (as with very many genomes)
+    many_genomes = function(d) TRUE, search_cycles = function(d) 5, search_steps = function(d) 3, part_cycles = function(d) 8,     # (as with very many genomes)
     joint_belief = function(...) { prepared <<- prepared + 1; now <<- TRUE; on.exit(now <<- FALSE); preparation(..., cycles = 200) },
     joint_call = function(d, control, from = NULL) {
       if (now) return(real(d, control, from))                     # (the preparation)
@@ -684,8 +684,8 @@ test_that("an analysis that is interrupted anywhere continues and gives the same
   same <- function(x) x[setdiff(names(x), "call")]
   whole <- run()
   all <- calls
-  expect_gt(all, 2 * (1 + 2 * 3 + 3))                             # two chains: first trees, two rounds or more in steps, cycles
-  for (k in c(1, 6, all - 1)) {                                  # in the first trees, a round of the search, the cycles
+  expect_gt(all, 2 * (1 + 2 * 3) + 4 + 2 * 3)                     # two chains: first trees, two rounds or more in steps; four without data; cycles
+  for (k in c(1, 6, all - 7, all - 5, all - 1)) {                # in the first trees, a round of the search, the chains without data, the cycles
     unlink(f)
     prepared <- 0
     expect_error(run(f, k), "interrupted")
