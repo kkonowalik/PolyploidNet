@@ -1530,8 +1530,11 @@ class Chain {
       std::vector<int> z = L.z, p;
       if (!known.empty() && u01() < 0.75) p = known[pick((int)known.size())];
       else {                                                        // any sources
+        // (Of about two species if there are many: the alleles of half of them would all be in wrong places. Such a change is
+        // never accepted, but with 38 polyploids, its calculation took gigabytes of memory.)
+        const double chance = std::min(0.5, 2.0 / who.size());
         for (size_t k = 0; k < owner.size(); k++) p.push_back((int)k);
-        for (size_t j = 0; j < who.size(); j++) if (u01() < 0.5) {
+        for (size_t j = 0; j < who.size(); j++) if (u01() < chance) {
           std::vector<int> k;
           for (size_t q = 0; q < genomes[who[j]].size(); q++) if (genomes[who[j]][q]) k.push_back(sp[who[j]].slot + (int)q);
           const int x = pick((int)k.size());
