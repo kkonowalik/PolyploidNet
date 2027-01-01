@@ -150,12 +150,14 @@ test_that("changes of several polyploids at once keep the prior and the result",
   x <- probability_data("((((A:.6,(Q_1:.3,P_1:.2):.3):.3,B:.9):.4,((C:.4,(Q_2:.2,P_2:.2):.2):.5,D:.9):.4):.6,O:2);", c(Q = 4, P = 6), 2, alleles = 2, more = 2)
   pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
   d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
-  p <- lapply(c(0, 8), function(k) {
+  # (`local` = 2: the alleles are divided by the nearest relatives of the two lineages alone)
+  p <- Map(function(k, local) {
     set.seed(2)
-    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k, parents = k, groups = k))))
+    s <- joint_samples(list(joint_call(d, joint_control(d, 1500, more = 0, joint = k, parents = k, groups = k, local = local))))
     c(allo = vapply(which(d$kind == 1L), function(j) mean(different_parents(s, j) > 1L), 0), loglik = mean(s$loglik) / 10)
-  })
+  }, c(0, 8, 8), c(12, 12, 2))
   expect_lt(max(abs(p[[1L]] - p[[2L]])), 0.12)
+  expect_lt(max(abs(p[[1L]] - p[[3L]])), 0.12)
 })
 
 test_that("a polyploid changes its parent with all its lineages, and the prior stays the same", {
@@ -585,9 +587,9 @@ test_that("alleles of related polyploids are dealt out again without changing th
   set.seed(7)
   r <- probability_data("(O:4,((A:0.8,(Q_1:0.2,P_1:0.2):0.6):0.6,(B:0.8,(Q_2:0.2,P_2:0.2):0.6):0.6):1);", c(Q = 4L, P = 6L), 2, more = 1L)
   d <- joint_data(coal_prepare(r$trees, r$alleles, "O", run_options(list(cores = 1L)), "consensus", 1e-5)$ctx, NULL, NULL, FALSE, TRUE)
-  run <- function(deals, block) {
+  run <- function(deals, block, local = 12) {
     set.seed(5)
-    joint_call(d, joint_control(d, 700, more = 0, grow = 0, deals = deals, block = block))
+    joint_call(d, joint_control(d, 700, more = 0, grow = 0, deals = deals, block = block, local = local))
   }
   parents <- function(x) {
     s <- joint_samples(list(x))
@@ -599,6 +601,10 @@ test_that("alleles of related polyploids are dealt out again without changing th
   expect_gt(with$accepted[with$move == "deal"], 200)
   expect_lt(max(abs(parents(with) - parents(without))), 0.12)
   expect_lt(max(abs(parents(run(6, 1)) - parents(without))), 0.12)          # (one allele at a time)
+  near <- run(6, 5, 2)                                               # (only the nearest relatives of both lineages)
+  expect_false(identical(near$loglik, with$loglik))
+  expect_gt(near$accepted[near$move == "deal"], 200)
+  expect_lt(max(abs(parents(near) - parents(without))), 0.12)
 })
 
 test_that("in the search for the first trees, a chain that stays behind continues from the best one", {
@@ -621,6 +627,24 @@ test_that("in the search for the first trees, a chain that stays behind continue
   # after an interruption, the search goes on from the saved state and ends in the same way
   expect_equal(run(state = states[[2L]]), x)
   expect_equal(run(state = x), x)
+  # with very many genomes, a round has several steps, and is continued within a round
+  asked <- list()
+  parts <- function(i, round, from, step, cycles) {
+    asked[[length(asked) + 1L]] <<- c(i, round, step, cycles)
+    done <- if (is.null(from)) 0 else from$done
+    density <- rep(min(0, -100 + 10 * done), cycles)
+    list(done = done + cycles, loglik = density, density = density, sample = seq_len(cycles), move = "a", proposed = 1, accepted = 1)
+  }
+  states <- list()
+  run <- function(...) joint_search(parts, 1, 1L, 10, function(...) NULL, save = function(s) states[[length(states) + 1L]] <<- s, steps = 3L, ...)
+  x <- run()
+  ask <- do.call(rbind, asked)
+  expect_equal(ask[1:4, ], rbind(c(1, 1, 4, 0), c(1, 1, 1, 3), c(1, 1, 2, 4), c(1, 1, 3, 3)))   # the first tree, and then the steps
+  expect_true(x$done)
+  expect_equal(x$chains[[1L]]$done, 10 * x$round)
+  expect_length(x$chains[[1L]]$density, 10)                         # (one round)
+  expect_null(x$part)
+  for (k in c(1, 2, 3, 5)) expect_equal(run(state = states[[k]]), x)
   # a chain that is behind, but catches up quickly, is left alone; a slow one is not
   climb <- function(step) function(i, round, from) list(density = rep(if (i == 1L) 0 else min(0, -100 + step * (round - 1)), 4))
   expect_equal(joint_search(climb(30), 2, 1L, 25, function(...) NULL)$moved, 0L)
@@ -1264,12 +1288,13 @@ test_that("a possible hybrid gets, loses and moves its second lineage with all i
 test_that("data that come from the prior lead back to the prior, with all changes of a hybrid", {
   # A history from the prior, gene trees on it, and some changes with these data: the result must
   # follow the prior again. (Several alleles per locus; also loci with one or none of the hybrid.)
-  few <- function(prior, cycles, blend, pairs, focal) c(0, 1e-6, 2e6, 8, 0.3, prior, cycles, 1, focal, 10, 0, 2, 0, 1, 0, 1, 1e-6, 2e6, 0, 0, 0, 0, 1, 1, 1, pairs, 1, 12, blend)
+  few <- function(prior, cycles, blend, pairs, focal, local = 12)
+    c(0, 1e-6, 2e6, 8, 0.3, prior, cycles, 1, focal, 10, 0, 2, 0, 1, 0, 1, 1e-6, 2e6, 0, 0, 0, 0, 1, 1, 1, pairs, 1, 12, blend, 0, 1, 0, 0, 0, local)
   sp <- mcmc_species(c(0, 0, 0, 0, 2), rep(1, 5), rep(2, 5))
   numbers <- list(c(1, 1, 1, 1, 3), c(0, 1, 1, 1, 2), c(1, 1, 0, 1, 1), c(1, 1, 1, 0, 0))
   start <- mcmc_start(5L)
   set.seed(1)
-  for (moves in list(c(6, 0), c(0, 3))) {
+  for (moves in list(c(6, 0, 12), c(0, 3, 12), c(6, 0, 2))) {
     n <- 700
     state <- list()
     before <- after <- numeric(n)
@@ -1289,7 +1314,7 @@ test_that("data that come from the prior lead back to the prior, with all change
       })
       state <- p$state
       state[[1L]][7:8] <- list(integer(length(loci)), as.integer(unlist(z)))
-      y <- .Call(C_coal_mcmc, loci, sp, c(start, list(numeric(), state)), few(0, 2, moves[1L], moves[2L], 1))
+      y <- .Call(C_coal_mcmc, loci, sp, c(start, list(numeric(), state)), few(0, 2, moves[1L], moves[2L], 1, moves[3L]))
       before[i] <- sum(h) == 2
       after[i] <- sum(y$sample == 2 & y$species == 4L) == 2
       state <- y$state
@@ -1328,7 +1353,7 @@ test_that("related polyploids that cannot be told apart as parents have a common
   r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 60, chains = 2)
   g <- r$polyploid_groups[r$polyploid_groups$polyploid == "P", ]
   expect_identical(g$group, "Q + R")
-  l <- r$links[r$links$polyploid == "P" & r$links$parent %in% c("Q", "R", "Q + R"), ]
+  l <- r$links[r$links$polyploid == "P" & r$links$parent %in% c("Q", "R", "Q + R", "relative of Q", "relative of R"), ]
   expect_gte(g$probability, max(l$probability))
   expect_lte(g$probability, sum(l$probability) + 1e-9)
   # the same from the samples: P has a direct parent among these

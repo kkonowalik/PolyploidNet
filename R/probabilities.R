@@ -393,10 +393,16 @@ many_genomes <- function(d) sum(d$genomes[d$kind == 1L]) > 24
 # changes takes longer with more of them, and with more alleles
 part_cycles <- function(d) {
   genomes <- sum(d$genomes[d$kind == 1L])
-  if (many_genomes(d)) return(max(5, min(30, round(1200 / genomes))))
+  if (many_genomes(d)) return(max(2, min(30, round(500 / genomes))))
   if (genomes * mean(vapply(d$loci, function(x) length(x[[1L]]), 1L)) > 500) 25 else 100
 }
 search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / sum(d$kind == 1L)))) else 0
+# A round of the search is divided into steps, after which the state is saved: with very many genomes, one cycle can take minutes.
+search_steps <- function(d) {
+  n <- search_cycles(d)
+  step <- max(2, round(1000 / sum(d$genomes[d$kind == 1L])))
+  ceiling(n / step)
+}
 
 # `grow`: the first tree is built step by step (class Chain, grow()): first the diploids alone, with so many
 # changes; then the polyploids by rising ploidy, each `attempts` times; the `keep` best trees grow side by side.
@@ -424,6 +430,7 @@ search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / su
 # `groups`: attempts per cycle to give several related polyploids a lineage at the same time in a group of lineages
 # where only their descendants are. Few of them succeed, but without it, a chain can stay in a much worse tree for long.
 # `roles`: attempts per cycle to make a relative of a hybrid the hybrid instead.
+# `local`: alleles of two lineages are divided by their relation to at least so many leaves around each of them.
 # `daring`: only for the first trees (joint_search()): these two changes may be worse by so many log units at first.
 joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, free = max(10, min(30, round(150 / sum(d$kind != 0L)))),
                           eps = if (many_genomes(d)) 0.2 else 0.1, max_states = if (many_genomes(d)) 300 else 2000,
@@ -432,12 +439,12 @@ joint_control <- function(d, cycles, hybrid_prior = 0.1, every = 1, focal = 10, 
                           grow = 4000, attempts = 2, warm = floor(0.15 * cycles), first = 0.2, quick_eps = 0, quick_states = 0, revise = 1, keep = 4,
                           pairs = if (many_genomes(d)) 2 else 1, deals = if (many_genomes(d)) max(3, min(10, round(120 / sum(d$kind == 1L)))) else 3,
                           two = if (many_genomes(d)) 8 else 12, blend = 4, parents = if (many_genomes(d)) 300 else 40,
-                          visits = if (many_genomes(d)) 0.3 else 1, groups = if (many_genomes(d)) 100 else 12, roles = if (many_genomes(d)) 6 else 2) {
+                          visits = if (many_genomes(d)) 0.3 else 1, groups = if (many_genomes(d)) 100 else 12, roles = if (many_genomes(d)) 6 else 2, local = 12) {
   c(outgroup = d$outgroup - 1, eps = eps, max_states = max_states, longest = 8, hybrid = hybrid_prior, prior_only = 0,
     cycles = cycles, every = every, focal = focal, free = free, shake = 0, block = block, warm = warm, first = first,
     more = more, part = part, rough_eps = rough_eps, rough_states = rough_states, joint = joint,
     grow = grow, quick_eps = quick_eps, quick_states = quick_states, revise = revise, attempts = attempts, keep = keep, pairs = pairs, deals = deals,
-    two = two, blend = blend, parents = parents, visits = visits, groups = groups, daring = 0, roles = roles)
+    two = two, blend = blend, parents = parents, visits = visits, groups = groups, daring = 0, roles = roles, local = local)
 }
 
 # Gene trees with all species. Species: diploids first, then the polyploids.
@@ -665,9 +672,10 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
     local_seed(as.integer((seeds[i] + 1000003 * (round - 1)) %% .Machine$integer.max))
     joint_call(d, replace(control, c("cycles", "every", "shake"), c(cycles, every, i > 1L)), from)
   }
-  quick <- function(i, round, from) {
-    local_seed(as.integer((seeds[i] + 700001 * round) %% .Machine$integer.max))
-    joint_call(d, replace(control, c("cycles", "every", "shake", "eps", "max_states", "daring", "roles"), c(search, 1, i > 1L, control[c("rough_eps", "rough_states")], 10, 2 * control[["roles"]])), from)
+  # (`cycles` = 0: only the first tree)
+  quick <- function(i, round, from, step = 1L, cycles = search) {
+    local_seed(as.integer((seeds[i] + 700001 * round + 3001 * (step - 1)) %% .Machine$integer.max))
+    joint_call(d, replace(control, c("cycles", "every", "shake", "eps", "max_states", "daring", "roles"), c(cycles, 1, i > 1L, control[c("rough_eps", "rough_states")], 10, 2 * control[["roles"]])), from)
   }
   # (the length of the chains can be changed later, for example to see the result so far)
   id <- list(d[c("names", "kind", "ploidy", "per", "loci", "belief")], control[setdiff(names(control), c("cycles", "warm"))], seeds)
@@ -682,13 +690,14 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
   time_for <- function(cycles) cycles * if (is.null(run$pace)) run$seconds / run$cycles else run$pace[2L] / run$pace[1L]
   goal <- control[["cycles"]]
   if (is.null(run) || is.null(run$chains)) {
-    if (!is.null(run)) say(sprintf("search for the first trees: continued after round %d from %s", run$search$round, file))
+    if (!is.null(run$search)) say(sprintf("search for the first trees: continued in round %d from %s", run$search$round + 1L, file))
     before <- if (is.null(run)) 0 else run$seconds
     began <- proc.time()[[3L]]
     own <- is.null(prior)
+    if (is.null(run)) { run <- list(id = id, asked = d$asked, seconds = 0); save() }   # (the factors of the prior took a long time, too)
     first <- min(goal, part)
     found <- if (!is.null(start)) list(chains = start) else if (search > 0) {
-      joint_search(quick, chains, cores, search, say, state = run$search, save = function(state) {
+      joint_search(quick, chains, cores, search, say, state = run$search, steps = search_steps(d), save = function(state) {
         run <<- list(id = id, asked = d$asked, search = state, seconds = before + proc.time()[[3L]] - began)
         save()
       })
@@ -740,12 +749,32 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
 # chain. So before the cycles that count, rounds of quick cycles: a chain that stays behind continues from the
 # best one, until the chains do not find anything better. `level`: mean log-density of every chain (row) in every round (the
 # log-likelihood alone would prefer trees in which the polyploids have more lineages, see Chain::density()); `moved`: how often a chain continued from the best one. `save` gets the state after every round,
-# and with this `state` the search goes on.
-joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait = 2L, window = 3L, state = NULL, save = function(state) NULL) {
+# and with this `state` the search goes on. `steps`: into so many parts is a round divided, and saved after each.
+joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait = 2L, window = 3L, state = NULL, save = function(state) NULL, steps = 1L) {
   if (is.null(state)) state <- list(chains = vector("list", chains), level = NULL, moved = 0L, round = 0L, done = FALSE)
+  began <- proc.time()[[3L]]
+  if (steps > 1L && is.null(state$chains[[1L]])) {
+    state$chains <- par_lapply(seq_len(chains), function(i) quick(i, 1L, NULL, steps + 1L, 0), cores)
+    say(sprintf("first trees of all chains: done after %s", time_text(proc.time()[[3L]] - began)))
+    save(state)
+  }
   while (!state$done && state$round < rounds) {
-    r <- state$round <- state$round + 1L
-    now <- par_lapply(seq_len(chains), function(i) quick(i, r, state$chains[[i]]), cores)
+    r <- state$round + 1L
+    now <- state$part
+    size <- diff(round(seq(0, cycles, length.out = steps + 1L)))
+    for (k in seq_len(steps)[seq_len(steps) > state_steps(state)]) {
+      began <- proc.time()[[3L]]
+      new <- par_lapply(seq_len(chains), function(i) if (steps > 1L) quick(i, r, (if (is.null(now)) state$chains else now)[[i]], k, size[k]) else quick(i, r, state$chains[[i]]), cores)
+      now <- if (is.null(now)) new else Map(join_chains, now, new)
+      if (k < steps) {
+        state$part <- now
+        state$step <- k
+        save(state)
+        say(sprintf("search for the first trees: round %d, %d of %d cycles (%s per cycle)", r, sum(size[seq_len(k)]), cycles, time_text((proc.time()[[3L]] - began) / size[k])))
+      }
+    }
+    state$round <- r
+    state$part <- state$step <- NULL
     half <- lapply(now, function(x) x$density[seq_along(x$density) > length(x$density) / 2])
     m <- vapply(half, mean, 0)
     v <- vapply(half, stats::var, 0)
@@ -770,6 +799,8 @@ joint_search <- function(quick, chains, cores, cycles, say, rounds = 20L, wait =
   }
   state
 }
+
+state_steps <- function(state) if (is.null(state$step)) 0L else state$step
 
 time_text <- function(s) if (s < 90) sprintf("%.0f s", s) else if (s < 5400) sprintf("%.0f min", s / 60) else sprintf("%.1f h", s / 3600)
 

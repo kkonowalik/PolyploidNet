@@ -537,6 +537,7 @@ class Chain {
   bool some_fixed;                                     // there are others
   int most_two;                                        // the same as `block`, for couples()
   int blends;                                          // changes of the second lineage of a hybrid with all its alleles, per cycle
+  int local;                                           // size of the neighbourhood in divide()
   double visits;                                       // the slow steps for a possible hybrid are done in this share of the cycles
   int new_parents;                                     // per cycle and polyploid: its lineages go to or from another polyploid together
   std::vector<double> Lf[2];                           // the log-likelihoods of the loci with these alleles
@@ -569,7 +570,7 @@ class Chain {
   std::map<std::string, std::pair<double, double>> moves;  // proposed, accepted
   std::vector<char> absent;                            // while the first tree is built: species that are not there yet
 
-  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) { group_moves = role_moves = 0; daring = 0; }
+  Chain() : last(FINE), scale(1), longest(8), hybrid(0.1), outgroup(0), prior_only(false), Lb(0), f(-1), block(5), times(0), joint_moves(0), some_fixed(false), pairs(0), new_deals(0), most_two(12), blends(0), visits(1), new_parents(0) { group_moves = role_moves = 0; daring = 0; local = 12; }
 
   // A species tree on which a gene tree has very many states is a very bad one.
   // It is not examined any further, and counts as impossible: false.
@@ -1732,10 +1733,40 @@ class Chain {
     }
     return t;
   }
+  // The leaves that are close to one of two leaves: for each of them, the smallest group with at least `local` leaves
+  std::vector<char> vicinity(const Tree &X, int tip1, int tip2) const {
+    std::vector<int> o, size(X.v.size(), 1), at(X.v.size(), 0);
+    postorder(X, X.root, o);
+    std::vector<char> in(owner.size(), 0);
+    for (size_t i = 0; i < o.size(); i++) { at[o[i]] = (int)i; if (X.v[o[i]].left >= 0) size[o[i]] += size[X.v[o[i]].left] + size[X.v[o[i]].right]; }
+    for (size_t i = 0; i < o.size(); i++) if (X.v[o[i]].tip >= 0 && (X.v[o[i]].tip == tip1 || X.v[o[i]].tip == tip2)) {
+      int v = o[i];
+      while (v != X.root && size[v] + 1 < 2 * local) v = X.v[v].parent;
+      for (int k = at[v] - size[v] + 1; k <= at[v]; k++) if (X.v[o[k]].tip >= 0) in[X.v[o[k]].tip] = 1;
+    }
+    return in;
+  }
+  // The tree of these leaves alone
+  static Tree part_of(const Tree &X, const std::vector<char> &in) {
+    std::vector<int> o, now(X.v.size(), -1);
+    postorder(X, X.root, o);
+    Tree N;
+    for (size_t i = 0; i < o.size(); i++) {
+      const Node &x = X.v[o[i]];
+      if (x.left < 0) { if (!in[x.tip]) continue; now[o[i]] = (int)N.v.size(); N.v.push_back(Node{-1, -1, -1, x.tip, x.length}); continue; }
+      const int l = now[x.left], r = now[x.right];
+      if (l >= 0 && r >= 0) { N.v[l].parent = N.v[r].parent = now[o[i]] = (int)N.v.size(); N.v.push_back(Node{l, r, -1, -1, x.length}); }
+      else if (l >= 0 || r >= 0) { now[o[i]] = std::max(l, r); N.v[now[o[i]]].length += x.length; }
+    }
+    N.root = (int)N.v.size() - 1;
+    return N;
+  }
   // Divides the alleles of several polyploids at one locus between two lineages each, on tree X with
   // the present genomes: one species after the other, with the exact probabilities as long as the
   // alleles of the later ones are ignored. (Of a species with many alleles, `block` at a
-  // time.) With `draw`, z changes; without, it stays. Returns the logarithm of the probability
+  // time.) The rest of the tree, far away from both lineages, says little about this, and is left out. (The result is
+  // only a proposal, so this changes how often it is accepted, and nothing else. It depends on X alone, which is the same for
+  // both directions.) With `draw`, z changes; without, it stays. Returns the logarithm of the probability
   // of z in this procedure, or NaN if there are too few other alleles.
   double divide(const Tree &X, const std::vector<std::pair<int, int>> &two, const Locus &L, std::vector<int> &z, bool draw) const {
     const RawTree &tree = L.trees[L.now];
@@ -1753,7 +1784,11 @@ class Chain {
       std::vector<int> mine;
       for (int i = 0; i < n; i++) if (when[i] == (int)j) mine.push_back(i);
       if (mine.empty()) continue;
-      Tree Y = X;
+      std::vector<char> in = vicinity(X, two[j].first, two[j].second);
+      int others = 0;
+      for (int i = 0; i < n; i++) others += when[i] < 0 && in[sp[L.sp[tree.group[i]]].slot + z[tree.group[i]]];
+      if (others < 2) in.assign(owner.size(), 1);                   // (too few alleles at this locus)
+      Tree Y = part_of(X, in);
       for (size_t v = 0; v < Y.v.size(); v++) if (Y.v[v].tip == two[j].first) Y.v[v].tip = -2; else if (Y.v[v].tip == two[j].second) Y.v[v].tip = -3;
       Y.genomes.assign(1, genomes[s][side[0]]); Y.genomes.push_back(genomes[s][side[1]]); Y.distinct = true;
       std::vector<int> cap(2);
@@ -1768,7 +1803,7 @@ class Chain {
         for (int i = 0; i < n; i++) {
           const int a = tree.group[i];
           r.group[i] = sp[L.sp[a]].slot + z[a];
-          if (when[i] >= 0 && !placed[i]) drop[i] = 1;
+          if ((when[i] >= 0 && !placed[i]) || !in[r.group[i]]) drop[i] = 1;
           if (when[i] == (int)j && placed[i]) {
             const int k = z[a] == side[1];
             r.group[i] = F + k;
@@ -3191,6 +3226,7 @@ void read_chain(Chain &C, SEXP loci, SEXP species, SEXP start, SEXP control) {
     if (Rf_length(control) > 31) C.group_moves = (int)c[31];
     if (Rf_length(control) > 32) C.daring = c[32];
     if (Rf_length(control) > 33) C.role_moves = (int)c[33];
+    if (Rf_length(control) > 34) C.local = std::max(2, (int)c[34]);
     x.eps = k == Chain::FINE ? c[1] : std::max(c[1], given ? c[16] : 0.5);
     x.cap = k == Chain::FINE ? (size_t)c[2] : std::min((size_t)c[2], given ? (size_t)c[17] : (size_t)50);
     x.max_states = 5000000;
