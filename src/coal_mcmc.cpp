@@ -519,10 +519,20 @@ class Chain {
   static double sum(const std::vector<double> &y) { double x = 0; for (size_t l = 0; l < y.size(); l++) x += y[l]; return x; }
   double total() const { return sum(each[last]); }
   // total() is for the present sources of all alleles. The more lineages a polyploid has, the larger it can become, so
-  // trees with different numbers of lineages can only be compared together with the probability of the sources
+  // trees with different numbers of lineages can only be compared together with the probability of the sources,
+  // and with the whole prior (see above)
   double density() const {
     double x = total() + Lb;
     for (size_t l = 0; l < loci.size(); l++) x += assignment(loci[l], loci[l].z);
+    int leaves = 0;
+    for (size_t v = 0; v < T.v.size(); v++) { if (T.v[v].tip >= 0) leaves++; if ((int)v != T.root) x -= T.v[v].length; }
+    for (int k = 2; k < leaves - 1; k++) x -= std::log(2.0 * k - 1);  // the number of trees; the outgroup is always at the root
+    for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind != PLAIN) {
+      const int K = (int)std::count_if(genomes[s].begin(), genomes[s].end(), [](int g) { return g > 0; });
+      if (sp[s].kind == HYBRID) x += std::log(K > 1 ? hybrid : 1 - hybrid);
+      else x -= lchoose_int(sp[s].genomes - 1, K - 1);
+      for (int k = 2; k <= K; k++) x += std::log((double)k);        // (the numbers of the sources have no meaning)
+    }
     return x;
   }
   // For every species, and in the last row for the moves of the whole tree: how often all its
@@ -1908,6 +1918,10 @@ class Chain {
     trade();
     for (int k = 0; k < 2; k++) { each[k] = e[k]; for (size_t l = 0; l < loci.size(); l++) loci[l].all[k] = std::move(kept[k][l]); }
   }
+  // The species one after another, and not in the order of the leaves: that depends on the way to this tree
+  void in_order(std::vector<std::pair<int, int>> &x) const {
+    std::sort(x.begin(), x.end(), [&](const std::pair<int, int> &a, const std::pair<int, int> &b) { return owner[a.first] < owner[b.first]; });
+  }
   void together() {
     const double u = u01();
     Tree N = T;
@@ -1938,6 +1952,7 @@ class Chain {
           slot[std::lower_bound(species.begin(), species.end(), s) - species.begin()] = sp[s].slot + b;
           two.push_back(std::make_pair(x.slots[k], sp[s].slot + b));
         }
+        in_order(two);
         const std::vector<int> e = places_outside(N, x.node);
         const std::vector<double> w = homes(T, x.slots, e, how_many());
         const size_t to = choose_by(w);
@@ -1970,6 +1985,7 @@ class Chain {
           g[s][a] += g[s][b]; g[s][b] = 0;
           for (size_t l = 0; l < loci.size(); l++) for (size_t i = 0; i < z[l].size(); i++) if (loci[l].sp[i] == s && z[l][i] == b) z[l][i] = a;
         }
+        in_order(two);
         std::vector<std::vector<int>> now;
         for (size_t l = 0; l < loci.size(); l++) now.push_back(loci[l].z);
         q = divide_all(T, now, false);
@@ -2971,7 +2987,7 @@ class Ladder {
       const std::vector<double> x = a.of_state(b), y = b.of_state(a);
       const double d = Chain::sum(x) + Chain::sum(y) - now, p = std::isfinite(d) ? std::min(1.0, std::exp(d)) : 0;
       tried[i - 1]++; taken[i - 1] += p;
-      if (unif_rand() < p) { a.trade(b); a.each[a.last] = x; b.each[b.last] = y; }
+      if (unif_rand() < p) { a.trade(b); a.each[a.last] = x; b.each[b.last] = y; std::swap(a.Lb, b.Lb); }
       if (learn > 0 && i > 1) step[i - 2] = std::min(2.0, std::max(0.01, step[i - 2] * std::exp(learn * (p - 0.3))));
     }
   }

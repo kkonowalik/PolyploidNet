@@ -1571,7 +1571,11 @@ joint_leave_out <- function(d, control, chains, cores, all, prior, precision = N
     joint_run(x, control, chains, cores, prior, if (!is.null(precision)) 2 * precision, most, if (!is.null(file)) paste0(file, ".without", l), say,
               start = if (many_genomes(d)) lapply(ended, chain_without, l, lengths(d$alleles)))
   })
-  each <- lapply(runs, joint_result, d)
+  each <- lapply(seq_len(n), function(l) {
+    x <- d
+    x[c("loci", "alleles", "locus")] <- lapply(d[c("loci", "alleles", "locus")], `[`, -l)
+    joint_result(runs[[l]], x)
+  })
   range_of <- function(tab, id) {
     x <- vapply(each, function(e) {
       i <- match(paste(all[[tab]][[id]], all[[tab]]$parent, sep = "\r"), paste(e[[tab]][[id]], e[[tab]]$parent, sep = "\r"))

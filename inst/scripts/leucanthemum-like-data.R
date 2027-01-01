@@ -342,7 +342,7 @@ a <- commandArgs(TRUE)
 if (length(a)) switch(a[1],
   simulate = {
     cp <- "cpDNA" %in% a
-    b <- setdiff(a, c("cpDNA", "all"))
+    b <- a[!a %in% c("cpDNA", "all")]
     keep <- if (length(b) > 3) as.integer(strsplit(b[4], ",")[[1]]) else seq_len(nrow(polyploid_table))
     saveRDS(simulate_data(random_history(as.integer(a[2]), keep), as.integer(a[2]), cpDNA = cp), a[3])
   },

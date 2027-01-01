@@ -643,10 +643,39 @@ test_that("the density of a sample contains the prior and the probability of the
   expect_length(a$density, 50)
   # two alleles at each of three loci: 2 ways to divide them between two genomes of one lineage, 1 between two lineages
   n <- tabulate(a$sample[a$species == which(d$names == "T") - 1L], 50)
-  expect_equal(a$density - a$loglik, ifelse(n == 1L, 3 * log(2), 0))
+  # the prior: 3 or 15 trees of the ingroup, exponential lengths, and two ways to number two lineages
+  size <- vapply(a$tree, function(t) sum(ape::read.tree(text = t)$edge.length), 0, USE.NAMES = FALSE)
+  expect_equal(a$density - a$loglik + size, ifelse(n == 1L, 3 * log(2) - log(3), log(2) - log(15)), tolerance = 1e-3)
   b <- join_chains(a, joint_call(d, joint_control(d, 10, more = 0), a))
   expect_length(b$density, 60)
   expect_length(thin_chain(b)$density, 30)
+})
+
+test_that("the density belongs to the sample, also after an exchange with a helper chain", {
+  set.seed(4)
+  x <- probability_data("((((A:1,T_1:.5):.3,(B:1,T_2:.5):.3):.3,C:1.5):1,O:3);", c(T = 6), 3, alleles = 1, more = 2)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, 1L, FALSE, TRUE)
+  con <- joint_control(d, 40)
+  d$belief <- joint_belief(d, con, 0.5, 0.5)
+  a <- joint_call(d, con)
+  changed <- 0
+  for (i in 1:30) {
+    a <- joint_call(d, replace(con, c("cycles", "focal", "free"), c(1, 10, 10)), a)
+    changed <- changed + sum(a$exchanged > 0)
+    b <- joint_call(d, replace(con, c("cycles", "focal", "free", "more", "parents"), c(1, 0, 0, 0, 0)), list(step = numeric(), state = a$state[1]))
+    expect_identical(a$tree, b$tree)
+    expect_equal(a$density, b$density, tolerance = 1e-8)
+  }
+  expect_gt(changed, 0)
+})
+
+test_that("leave_out and hybrids together", {
+  set.seed(3)
+  x <- probability_data("((((A:1,H_1:.3):.7,B:1.5):1,((C:.5,H_2:.3):.5,(D:.4,T_2:.4):.6):1):1,O:4);", c(T = 4L), 3, alleles = 1, more = 1)
+  r <- parent_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 20, chains = 1, precision = NULL, seed = 1, hybrids = "H", leave_out = TRUE)
+  expect_s3_class(r$leave_out, "data.frame")
+  expect_true("T" %in% r$leave_out$polyploid)
 })
 
 test_that("standard errors come from the autocorrelation, within and between chains", {
