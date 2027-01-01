@@ -209,8 +209,10 @@
 #' locus start from the trees of the full run, and not from the beginning.
 #'
 #' For long calculations, give a `file` and use as many `cores` as `chains`. The state of the
-#' calculation is saved there after every round, also during the search. If it is interrupted, the same call continues
-#' from the last round.
+#' calculation is saved there regularly: after the preparation, after the first trees of all chains, and then after
+#' every few cycles, also during the search. Messages show how far it is. If it is interrupted, the same call continues
+#' from there. Only the first trees of very large data sets take longer in one piece (47 minutes with 38 polyploids
+#' and 412 alleles per locus).
 #'
 #' @param trees,alleles,outgroup As in [infer_parents()]: rooted gene trees, the
 #'   allele table, and the outgroup species.
