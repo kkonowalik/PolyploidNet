@@ -463,15 +463,15 @@ test_that("chains continue until the result is precise enough, also after an int
   same(run(file = f2), a)
   unlink(f2)
   same(run(), a)
-  # the factors of the prior are not calculated again (that takes long with many polyploids), unless something they depend on is different
+  # the factors of the prior are not calculated again (that takes long with many polyploids), also not before another analysis is refused
   real <- joint_belief
   counted <- 0
   local_mocked_bindings(joint_belief = function(...) { counted <<- counted + 1; real(...) })
   same(run(file = f), a)
   expect_equal(counted, 0)
-  run(file = f, polyploid_prior = 0.3)
-  expect_equal(counted, 1)
+  expect_error(run(file = f, polyploid_prior = 0.3), "belongs to another analysis")
   expect_error(run(file = f, hybrids = TRUE), "belongs to another analysis")
+  expect_equal(counted, 0)
   expect_error(run(precision = 0), "positive number")
   expect_error(run(file = file.path(tempfile(), "x")), "no folder")
   expect_error(parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 50, max_cycles = 20), "max_cycles")
@@ -655,6 +655,55 @@ test_that("in the search for the first trees, a chain that stays behind continue
   expect_equal(joint_search(lucky(5), 2, 1L, 25, function(...) NULL, rounds = 12L)$round, 12L)
   # it always ends
   expect_equal(joint_search(function(i, round, from) list(density = rep(100 * round, 4)), 2, 1L, 25, function(...) NULL, rounds = 5L)$round, 5L)
+})
+
+test_that("an analysis that is interrupted anywhere continues and gives the same result", {
+  ex <- example_data()
+  f <- tempfile(fileext = ".rds")
+  on.exit(unlink(f))
+  calls <- 0
+  last <- Inf
+  real <- joint_call
+  preparation <- joint_belief
+  prepared <- 0
+  now <- FALSE
+  local_mocked_bindings(
+    search_cycles = function(d) 5, search_steps = function(d) 3, part_cycles = function(d) 8,     # (as with very many genomes)
+    joint_belief = function(...) { prepared <<- prepared + 1; now <<- TRUE; on.exit(now <<- FALSE); preparation(..., cycles = 200) },
+    joint_call = function(d, control, from = NULL) {
+      if (now) return(real(d, control, from))                     # (the preparation)
+      calls <<- calls + 1
+      if (calls > last) stop("interrupted")
+      real(d, control, from)
+    })
+  run <- function(file = NULL, stop_after = Inf, ...) {
+    calls <<- 0
+    last <<- stop_after
+    parent_probabilities(ex$trees, ex$alleles, outgroup = "O", cycles = 20, precision = NULL, chains = 2, file = file, progress = FALSE, ...)
+  }
+  same <- function(x) x[setdiff(names(x), "call")]
+  whole <- run()
+  all <- calls
+  expect_gt(all, 2 * (1 + 2 * 3 + 3))                             # two chains: first trees, two rounds or more in steps, cycles
+  for (k in c(1, 6, all - 1)) {                                  # in the first trees, a round of the search, the cycles
+    unlink(f)
+    prepared <- 0
+    expect_error(run(f, k), "interrupted")
+    expect_equal(same(run(f)), same(whole))
+    expect_equal(prepared, 1)                                     # the preparation was not repeated
+    if (k > 1) expect_lt(calls, all) else expect_equal(calls, all)
+  }
+  # the file of another analysis is refused before the long preparation
+  prepared <- 0
+  expect_error(run(f, origin_prior = 0.3), "belongs to another analysis")
+  expect_equal(prepared, 0)
+})
+
+test_that("without enough alleles of diploids, a round of the search is not divided", {
+  d <- list(kind = c(0L, 0L, 0L, 1L), genomes = c(1L, 1L, 1L, 60L), loci = list(list(c(0L, 1L, 2L, 3L, 3L)), list(c(0L, 2L, 2L, 3L))))
+  expect_gt(search_steps(d), 1)
+  d$loci[[2L]][[1L]] <- c(0L, 2L, 3L, 3L)
+  expect_equal(search_steps(d), 1)                                # (the warm-up needs the whole round)
 })
 
 test_that("the density of a sample contains the prior and the probability of the sources of the alleles", {

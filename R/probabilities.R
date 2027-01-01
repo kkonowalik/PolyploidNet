@@ -345,7 +345,7 @@ parent_probabilities <- function(trees, alleles, outgroup, polyploids = NULL, hy
   con <- joint_control(dat, cycles, hybrid_prior)
   dat$asked <- list(dat[c("names", "kind", "genomes", "ploidy", "per", "relations")], con[setdiff(names(con), c("cycles", "warm"))],
                     c(polyploid_prior, origin_prior, cross_prior), as.character(utils::packageVersion("PolyploidNet")))
-  dat$belief <- saved_belief(file, dat$asked)
+  dat$belief <- saved_belief(file, dat$asked)   # (stops if the file belongs to something else)
   if (is.null(dat$belief)) dat$belief <- joint_belief(dat, con, polyploid_prior, origin_prior, cross_prior, cores = cores)
   say <- function(...) if (isTRUE(progress)) message(...)
   run <- joint_run(dat, con, chains, cores, NULL, precision, max_cycles, file, say)
@@ -400,8 +400,10 @@ part_cycles <- function(d) {
 }
 search_cycles <- function(d) if (many_genomes(d)) max(10, min(25, round(300 / sum(d$kind == 1L)))) else 0
 # A round of the search is divided into steps, after which the state is saved: with very many genomes, one cycle can take minutes.
+# (Not without enough alleles of diploids: then the first tree is not built step by step, and the warm-up needs the whole round.)
 search_steps <- function(d) {
   n <- search_cycles(d)
+  if (any(vapply(d$loci, function(x) sum(d$kind[x[[1L]] + 1L] != 1L) < 3, NA))) return(1)
   step <- max(2, round(1000 / sum(d$genomes[d$kind == 1L])))
   ceiling(n / step)
 }
@@ -641,8 +643,10 @@ joint_belief <- function(d, control, share, origin, cross = 0.75, cycles = 32000
 saved_belief <- function(file, asked) {
   if (is.null(file) || !file.exists(file)) return(NULL)
   run <- readRDS(file)
-  if (is.list(run) && !is.null(run$asked) && identical(run$asked, asked)) run$id[[1L]]$belief
+  if (!is.list(run) || !identical(run$asked, asked)) other_file(file)
+  run$id[[1L]]$belief
 }
+other_file <- function(file) stop("`file` (", file, ") belongs to another analysis, or to one with other settings or another version of PolyploidNet: choose another name, or delete it.", call. = FALSE)
 
 # A tree with n diploids has only 2n - 1 groups that can be closest to a lineage. (Possible
 # hybrids have two leaves, but there are not more groups than combinations of species.)
@@ -682,7 +686,7 @@ joint_run <- function(d, control, chains, cores, prior = NULL, precision = NULL,
   # (the length of the chains can be changed later, for example to see the result so far)
   id <- list(d[c("names", "kind", "ploidy", "per", "loci", "belief")], control[setdiff(names(control), c("cycles", "warm"))], seeds)
   run <- if (!is.null(file) && file.exists(file)) readRDS(file)
-  if (!is.null(run) && !identical(run$id, id)) stop("`file` (", file, ") belongs to another analysis, or to one with other settings or another version of PolyploidNet: choose another name, or delete it.", call. = FALSE)
+  if (!is.null(run) && !identical(run$id, id)) other_file(file)
   save <- function() if (!is.null(file)) {
     # (first under another name: an interruption must not destroy the old state)
     saveRDS(run, part <- paste0(file, ".part"))
