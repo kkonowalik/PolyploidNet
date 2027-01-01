@@ -660,6 +660,23 @@ simulated sequences, and two thirds of their branches were unresolved. The scrip
 `inst/scripts/leucanthemum-like-data.R`. The accessions of every polyploid were analysed together, which is the default
 for data of this size.
 
+**Four smaller data sets** first, to see what the method can do when the gene trees are right: ten diploid species, one of them a hybrid,
+and four polyploids (4x, 4x, 6x, 8x) with two accessions each, which were analysed separately. Ten loci, true gene trees, `hybrids = TRUE`, four
+chains of 200 cycles. An origin counts as right if every parent (the closest diploids in the true tree, and the polyploid parents) has a probability
+above 0.5, and no wrong one has.
+
+| Data set | Accessions with the right origin | Auto- or allopolyploid right | Lowest probability of a true parent, mean | True hybrid | Other diploids called hybrids |
+|---|---|---|---|---|---|
+| 1 | 8 of 8 | 8 of 8 | 0.84 | 1.00 | none |
+| 2 | 8 of 8 | 8 of 8 | 0.98 | 1.00 | none |
+| 3 | 8 of 8 | 8 of 8 | 0.84 | 1.00 | none |
+| 4 | 8 of 8 | 8 of 8 | 0.72 | 1.00 | none |
+
+The chains agreed well (standard errors of at most 0.04). Some of the lineages separated before two diploids did. Then the right answer is the ancestor
+of these two, and the program cannot tell an unsampled species from it.
+
+**With gene trees from sequences** it is harder. The following data have many more species.
+
 **Nine polyploids from 4x to 10x**, about 120 alleles per locus, `hybrids = TRUE` (every diploid can be a hybrid), four chains of
 600 cycles (about 9 hours on two cores, while other calculations were running). We analysed the same data twice: with the final tree of
 every locus and its support values, and with a sample of its posterior trees. The probability of the true origin (species with the

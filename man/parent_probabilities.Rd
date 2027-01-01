@@ -328,11 +328,13 @@ time grows with the number of alleles and species. Four chains on four cores too
 sequence per genome,
 \item a bit more than three hours for four polyploids up to 6x with 13 species, five loci and up to six
 alleles per polyploid (1900 cycles, standard errors below 0.02),
-\item about two hours for 600 cycles with nine polyploids from 4x to 10x, 20 diploid species, nine loci and 120 alleles
-per locus,
-\item about seven to eight hours for 600 cycles with 14 polyploids from 4x to 22x, 20 diploid species, nine loci and 190
-alleles per locus.
+\item about nine hours for 600 cycles with nine polyploids from 4x to 10x, 20 diploid species, nine loci and 120 alleles
+per locus (on two cores),
+\item about half a day for 200 cycles with 14 polyploids from 4x to 22x, 20 diploid species, nine loci and 190
+alleles per locus; more than half of it for the search for good first trees.
 }
+
+The last two were measured with \code{hybrids = TRUE}, while other calculations were running on the same computer.
 
 So plan a night or more for data with many polyploids. For a first impression, set a limit with
 \code{max_cycles}, or choose some of the \code{polyploids}.
