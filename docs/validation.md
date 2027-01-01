@@ -716,35 +716,35 @@ same origin count as one):
 - **What stays uncertain** is which of several sister species was the parent, for example for P6a (final trees) the ancestor of P4a and P4d (0.52), P4a (0.29)
   or P4d (0.12). The table `polyploid_groups` and the printout give the sum for such groups.
 
-**Fourteen polyploids from 4x to 22x**, about 190 alleles per locus, `hybrids = TRUE`, four chains of 400 cycles (12 hours on four cores).
-Species with the same origin count as one:
+**Fourteen polyploids from 4x to 22x**, about 190 alleles per locus, `hybrids = TRUE`, four chains, again once with final trees (IQ-TREE with approximate
+Bayes support, 200 cycles, 12 hours on four cores) and once with posterior samples (MrBayes, 200 trees per locus, 223 cycles, 7 hours). The probability of the true
+origin (species with the same origin count as one), and the most probable origin if it is another one:
 
-| Polyploid | True origin | Probability | Most probable origin, if it is another one |
+| Polyploid | True origin | Final trees | Posterior samples |
 |---|---|---|---|
-| P4a (4x) | D10 x D19 | 0.72 | |
-| P4b (4x) | D08 x D18 | 0.77 | |
-| P4c, P4e (4x) | D06 x D17, then two species | 0.13, 0.13 | D06 x D18 (0.48, 0.53) |
-| P4d (4x) | D01 x D17 | 0.40 | D01 x (D17 or D18) (0.40) |
-| P6a, P6c (6x) | P4a x D05, then two species | 0.16, 0.22 | P4a x (D05 or D02) (0.72, 0.58) |
-| P6b (6x) | P4c x D03 | 0.81 | |
-| P6d (6x) | from P6b | 0.19 | the diploid parents of P4c: D03 x D06 x D17 (0.32) |
-| P8a (8x) | P6a x D14 | 0.98 | |
-| P8b (8x) | P6c x D08 | 1.00 | |
-| P10a (10x) | P8a x D11 | 0.43 | (P8a or P8b) x D11 (0.57) |
-| P12a (12x) | P6d x P6b | 1.00 | |
-| P22a (22x) | P12a x P10a | 0.93 | |
+| P4a (4x) | D10 x D19 | 0.58 | 0.68 |
+| P4b (4x) | D08 x D18 | 0.81 | 0.61 |
+| P4c, P4e (4x) | D06 x D17, then two species | 0.27, 0.27; D06 x (D17 or D18) 0.44 | 1.00, 1.00 |
+| P4d (4x) | D01 x D17 | 0.50 | 1.00 |
+| P6a, P6c (6x) | P4a x D05, then two species | 0.18, 0.25; P4a x (D05 or D02) 0.70, 0.53 | 0.23, 0.28; P4a x (D05 or D02) 0.63, 0.53 |
+| P6b, P6d (6x) | P4c x D03, then two species | 0.92, 0.89 | 0.91, 0.90 |
+| P8a (8x) | P6a x D14 | 1.00 | 0.98 |
+| P8b (8x) | P6c x D08 | 1.00 | 1.00 |
+| P10a (10x) | P8a x D11 | 0.41; a relative of P8a x D11 0.58 | 0.38; a relative of P8a x D11 0.60 |
+| P12a (12x) | P6d x P6b | 0.00; several steps, no combination above 0.11 | 1.00 |
+| P22a (22x) | P12a x P10a | 1.00 | 1.00 |
 
-- **High ploidies work.** All five origins of the 8x, 10x, 12x and 22x are found, and only for the 10x the data cannot tell which of the
-  two octoploids was the parent. An earlier analysis of the same data (192 cycles) without hybrids and without the rule for simple crosses
-  had missed the 10x and the 12x as parents of the 22x.
-- **Seven of the 14 most probable origins are exactly right.** In four others, the true parent is one of two that the data
-  cannot tell apart. Three are wrong: P4c and P4e, with a relative of the true diploid, and P6d, for which the program shows the diploids
-  instead of the tetraploid that comes from them.
-- **Hybrids:** all three were found (1.00 each) with the right partners. One other diploid, D18, was also called a hybrid (1.00), with only
-  11% of its alleles from the second parent. It is the closest relative of one of the true hybrids, D16, and the result shows each of the two as a parent of the other.
-  **In such a pair, perhaps only one is a hybrid,** and a note says so. This error probably adds to the uncertainty between D17 and
-  D18 above.
-- **The chains did not agree completely:** the standard error is up to 0.10, for the parents of P4e. The program says so.
+- **Use posterior probabilities of MrBayes.** With them, 11 of the 14 most probable origins are exactly right (mean probability of the true origin 0.78),
+  with the quick final trees 8 (0.58). The errors of the latter have one cause: some wrong branches with too much
+  support. They made D18 look like a hybrid (0.81; it is none) and like a parent of the tetraploids of D17. With MrBayes, D18 had 0.01. A consensus tree of
+  MrBayes is as good as the sample (see above).
+- **What is left is a limit of the data.** In the true tree, P6a and P6c branched off from D05 only 0.007 coalescent units before D05 and the parent of the
+  hybrid D02 separated. Nine loci cannot show such a short time. P10a comes from P8a or a close relative of it (0.98 together).
+- **High ploidies work.** With MrBayes, both parents of the 8x, 10x, 12x and 22x are found. All 14 are recognised as allopolyploids with both kinds of trees.
+- **Hybrids:** three diploids are hybrids. With MrBayes, two had a probability of 1.00 and the third, D15, only 0.18 (standard error 0.11). The chains changed
+  between trees with and without this hybrid, and both explain the data about equally well: its second parent is
+  next to another hybrid. No other diploid had more than 0.05. With the final trees, D15 had 0.75, but D18 (0.81) and D07 (0.12) were false.
+- **The chains agree better with the posterior samples:** the standard error is at most 0.11, instead of 0.22.
 
 **What does the rule for one simple cross do?** (`cross_prior`) An octoploid P with a tetraploid parent Q (from A x B), and
 another tetraploid R in the data; eight loci, true gene trees, two chains of 200 cycles, six data sets each. In how many

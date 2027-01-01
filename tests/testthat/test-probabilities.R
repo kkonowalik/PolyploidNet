@@ -844,7 +844,7 @@ test_that("one cross that explains all genomes: recognised, and as probable as w
     vapply(split(data.frame(parent = t$parent, poly = poly), factor(t$sample, seq_len(s$n))), function(y) {
       y <- unique(y)
       if (!any(y$poly) || nrow(y) > 2L) return(FALSE)
-      level <- Map(function(q, poly) if (poly) unique(d$ploidy[d$names %in% strsplit(q, " + ", fixed = TRUE)[[1L]]]) else 2L, y$parent, y$poly)
+      level <- Map(function(q, poly) if (poly) unique(d$ploidy[d$names %in% strsplit(sub("^relative of ", "", q), " + ", fixed = TRUE)[[1L]]]) else 2L, y$parent, y$poly)
       # (a relative of several polyploids is only a parent here if all have the same ploidy)
       if (any(lengths(level) > 1L)) return(FALSE)
       level <- unlist(level)
@@ -991,7 +991,8 @@ test_that("a relative of several polyploids: which of them, and which lineages",
   r <- d$relations
   some <- unique(t$sample[t$type == "polyploids"])
   expect_gt(length(some), 20L)
-  for (i in utils::head(some, 150L)) {
+  single <- 0L
+  for (i in utils::head(some, 700L)) {
     tree <- ape::read.tree(text = s$tree[i])
     own <- d$owner[as.integer(tree$tip.label) + 1L]
     up <- function(v) tree$edge[match(v, tree$edge[, 2L]), 1L]
@@ -1008,9 +1009,41 @@ test_that("a relative of several polyploids: which of them, and which lineages",
     })
     found <- Filter(Negate(is.null), found)
     best <- found[[which.min(vapply(found, function(f) length(f$taxa), 1L))]]
-    expect_equal(unique(row$label[row$type == "polyploids"]), paste(best$taxa, collapse = " + "))
+    # those without a genome that the parent had (no lineage with one of the same closest diploids) cannot descend from it
+    near <- function(v) repeat { v <- up(v); b <- own[below(v)]; if (any(d$kind[b] != 1L)) return(unique(b[d$kind[b] != 1L])) }
+    need <- lapply(best$leaf, near)
+    can <- Filter(function(q) { own_near <- lapply(which(own == match(q, d$names)), near); all(vapply(need, function(n) any(vapply(own_near, function(z) any(z %in% n), TRUE)), TRUE)) }, best$taxa)
+    if (!length(can)) can <- best$taxa
+    single <- single + (length(can) == 1L)
+    expect_equal(unique(row$label[row$type == "polyploids"]), if (length(can) == 1L) paste("relative of", can) else paste(can, collapse = " + "))
     expect_setequal(leaf[row$type == "polyploids"], best$leaf)
   }
+  expect_gt(single, 5L)
+})
+
+test_that("a polyploid without one of the genomes of the parent is not named as its descendant", {
+  # Q = A x B, R = B x C; P = D x a relative of Q: next to Q in A, but older than the split of Q and R in B
+  set.seed(23)
+  x <- probability_data("((((A:1,(Q_1:.2,P_1:.2):.8):1,(B:1,((Q_2:.2,R_1:.2):.4,P_2:.6):.4):1):1,((C:.5,R_2:.5):1.5,(D:.5,P_3:.5):1.5):1):1,O:5);", c(Q = 4L, R = 4L, P = 6L), 12)
+  r <- fixed_probabilities(x$trees, x$alleles, outgroup = "O", cycles = 80, chains = 2)
+  l <- r$links[r$links$polyploid == "P", ]
+  expect_false("Q + R" %in% l$parent[l$probability > 0.05])
+  expect_gt(l$probability[l$parent == "relative of Q"], 0.5)
+  expect_equal(l$type[l$parent == "relative of Q"], "polyploids")
+  expect_identical(r$groups_of[["relative of Q"]], "Q")
+  s <- r$scenarios[r$scenarios$polyploid == "P", ]
+  expect_equal(s$parents[1L], "D x (relative of Q)")
+  expect_match(s$cross[1L], "4x x 2x", fixed = TRUE)
+  # with Q itself, it is one group
+  g <- r$polyploid_groups[r$polyploid_groups$polyploid == "P", ]
+  expect_identical(g$group, "Q")
+  expect_gte(g$probability, l$probability[l$parent == "relative of Q"])
+  expect_output(print(r), "relative of Q +[(]not sampled[)]")
+  f <- tempfile(fileext = ".pdf")
+  grDevices::pdf(f)
+  for (what in c("floors", "parents", "network", "tree")) expect_invisible(plot(r, what))
+  grDevices::dev.off()
+  unlink(f)
 })
 
 test_that("possible hybrids: number of parents in the prior, names in the chart", {

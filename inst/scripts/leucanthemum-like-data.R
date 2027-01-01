@@ -297,7 +297,8 @@ closest_diploids <- function(tree, tips) {
 
 # For every polyploid the probabilities of all closest diploids in the true tree, and of the polyploid parents of its
 # history. An origin is right if each of them has a probability above 0.5, and nothing else has. (A species that
-# separated from another one of the same ploidy has the same origin: both are the same parent for others.)
+# separated from another one of the same ploidy has the same origin: both are the same parent for others, and so are their
+# ancestor and a relative of only one of them.)
 compare <- function(x) {
   r <- x$data
   y <- x$result
@@ -308,6 +309,7 @@ compare <- function(x) {
   origins <- vapply(names(r$plan), origin_of, "")
   sorted <- function(v) vapply(strsplit(v, " + ", fixed = TRUE), function(z) paste(sort(z), collapse = " + "), "")
   species <- function(v) lapply(strsplit(v, " + ", fixed = TRUE), sub, pattern = "[.][0-9]+$", replacement = "")
+  members <- function(v) lapply(v, function(q) if (q %in% names(y$groups_of)) unique(unlist(species(y$groups_of[[q]]))) else species(q)[[1L]])
   out <- do.call(rbind, lapply(y$origin$polyploid, function(p) {
     s <- species(p)[[1L]]
     tips <- r$truth$lineages$tip[r$truth$lineages$species == s & (p == s | r$truth$lineages$accession == p)]
@@ -317,9 +319,9 @@ compare <- function(x) {
     d <- y$parents[y$parents$polyploid == p, ]
     l <- y$links[y$links$polyploid == p & !grepl("^D[0-9]", y$links$parent), ]
     found <- c(vapply(diploids, function(g) sum(d$probability[sorted(d$closest_diploids) == g]), 0),
-               vapply(alike, function(g) min(1, sum(l$probability[vapply(species(l$parent), function(z) all(z %in% g), NA)])), 0))
+               vapply(alike, function(g) min(1, sum(l$probability[vapply(members(l$parent), function(z) all(z %in% g), NA)])), 0))
     wrong <- c(setdiff(sorted(d$closest_diploids[d$probability > 0.5]), diploids),
-               l$parent[l$probability > 0.5 & !vapply(species(l$parent), function(z) any(z %in% unlist(alike)), NA)])
+               l$parent[l$probability > 0.5 & !vapply(members(l$parent), function(z) any(z %in% unlist(alike)), NA)])
     o <- y$origin[y$origin$polyploid == p, ]
     data.frame(polyploid = p, ploidy = o$ploidy, true = paste(c(diploids, parents), sprintf("%.2f", found), collapse = "; "), lowest = min(found),
                type = if (length(diploids) > 1L) o$allo else o$auto, wrong = paste(wrong, collapse = "; "), right = all(found > 0.5) && !length(wrong))

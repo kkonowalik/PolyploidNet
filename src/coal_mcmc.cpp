@@ -142,7 +142,8 @@ class Relations {
   }
   // For every lineage (node) of a polyploid: the polyploid (taxon) that it comes from, if that is a
   // parent as a whole. If the other lineages come from a relative of several polyploids: all of
-  // these. `whole`: the result of answer().
+  // these that can descend from it, too. If this is only one: twice (a relative of this one).
+  // `whole`: the result of answer().
   std::vector<std::vector<int>> direct(const Tree &T, const std::vector<int> &whole) const {
     std::vector<std::vector<int>> out(T.v.size());
     std::vector<int> o;
@@ -287,8 +288,32 @@ class Relations {
         names.erase(std::unique(names.begin(), names.end()), names.end());
         if (taxa.empty() || names.size() < taxa.size()) { taxa = names; nodes = used; }
       }
+      if (!nodes.empty()) {
+        taxa = with_all_genomes(T, below, nodes, taxa);
+        if (taxa.size() == 1) taxa.push_back(taxa[0]);
+      }
       for (size_t k = 0; k < nodes.size(); k++) out[nodes[k]] = taxa;
     }
+  }
+  // Who can descend from the parent of these lineages (leaves of one polyploid)? All of these taxa are next to some of
+  // them. But one that has no lineage from the closest diploids of every lineage lacks a genome that the parent had: it
+  // only shares an older ancestor. (If all of them lack one, nothing can be excluded.)
+  std::vector<int> with_all_genomes(const Tree &T, const std::vector<uint64_t> &below, const std::vector<int> &nodes, const std::vector<int> &taxa) const {
+    std::vector<Bits> need;
+    for (size_t k = 0; k < nodes.size(); k++) {
+      const Bits d = closest_diploids(T, below, nodes[k]);
+      if (std::find(need.begin(), need.end(), d) == need.end()) need.push_back(d);
+    }
+    std::vector<int> can;
+    for (size_t t = 0; t < taxa.size(); t++) {
+      std::vector<char> has(need.size(), 0);
+      for (size_t v = 0; v < T.v.size(); v++) if (T.v[v].left < 0 && T.v[v].tip >= 0 && (T.v[v].parent >= 0 || (int)v == T.root) && taxon[owner[T.v[v].tip]] == taxa[t]) {
+        const Bits d = closest_diploids(T, below, (int)v);
+        for (size_t g = 0; g < need.size(); g++) if (common(d, need[g])) has[g] = 1;
+      }
+      if (std::find(has.begin(), has.end(), 0) == has.end()) can.push_back(taxa[t]);
+    }
+    return can.empty() ? taxa : can;
   }
   bool from_one_cross(const Tree &T, const std::vector<int> &o, const std::vector<uint64_t> &below, const std::vector<int> &whole, const Relation &r, const std::vector<int> &mine) const {
     bool some = false;                                 // (quick: most trees have no polyploid parent as a whole)

@@ -272,7 +272,8 @@
 #'     species, another `"polyploid"`, or a relative of several `"polyploids"`, with the mean number of
 #'     chromosome `sets` from them. If `leave_out = TRUE`, `lowest` and `highest` are the range
 #'     without any one of the loci. For a relative of several species, the list `groups_of` has
-#'     their names;
+#'     their names. "P + Q" stands for an ancestor of both, and "relative of P" for a parent with a
+#'     genome that among the related polyploids only P has (it was not P itself in these trees, but the difference can be small);
 #'   * `polyploid_groups`: the same for all members of a group of related polyploids and their ancestor together, if the
 #'     data cannot tell which of them was the parent (empty if there is no such group);
 #'   * `polyploid_parents`, `taxa`, `accessions`, `taxon_parents`, `hybrids`, `hybrid_parents` and `leave_out`: see
@@ -901,15 +902,15 @@ polyploid_draws <- function(s, d, j) {
   t <- s$table[s$table$species == j, , drop = FALSE]
   t$sets <- t$amount * if (d$ploidy[j] %% 2L == 0L) 2 else 1
   # the parent: a species, a relative of several species, a polyploid (with all of its
-  # lineages), or a relative of several polyploids
+  # lineages), or a relative of several polyploids, or of a single one (twice in the text)
   u <- unique(t$direct)
   taxa <- lapply(split_ids(u), function(q) q + 1L)
-  text <- vapply(taxa, function(q) paste(sort(d$taxa[q]), collapse = " + "), "")
+  text <- vapply(taxa, function(q) if (length(q) > 1L && length(unique(q)) == 1L) paste("relative of", d$taxa[q[1L]]) else paste(sort(d$taxa[q]), collapse = " + "), "")
   k <- match(t$direct, u)
   several <- lengths(taxa)[k]
   t$label <- ifelse(several > 0L, text[k], species_text(t$diploids, d))
   t$type <- ifelse(several > 1L, "polyploids", ifelse(several == 1L, "polyploid", ifelse(grepl("+", t$diploids, fixed = TRUE), "unsampled", "species")))
-  members <- stats::setNames(taxa, text)[lengths(taxa) > 1L]
+  members <- lapply(stats::setNames(taxa, text)[lengths(taxa) > 1L], unique)
   list(table = t, n_parents = different_parents(s, j), members = members)
 }
 
@@ -1093,7 +1094,7 @@ combinations_of <- function(sample, label, n) {
   k <- unique(data.frame(sample = sample, label = label, stringsAsFactors = FALSE))
   k <- k[order(k$sample, k$label, method = "radix"), ]
   parts <- unname(split(k$label, factor(k$sample, seq_len(n))))
-  text <- vapply(parts, function(x) paste(ifelse(grepl(" + ", x, fixed = TRUE), paste0("(", x, ")"), x), collapse = " x "), "")
+  text <- vapply(parts, function(x) paste(ifelse(grepl(" + ", x, fixed = TRUE) | startsWith(x, "relative of "), paste0("(", x, ")"), x), collapse = " x "), "")
   list(text = text, parts = parts)
 }
 
@@ -1637,12 +1638,15 @@ print.parent_probabilities <- function(x, ...) {
       ploidy <- x$origin$ploidy[match(r$parent, x$origin$polyploid)]
       cat("  polyploids as a parent:\n")
       cat(sprintf("    %-5s %s%s\n", pr(r$probability), trunc_line(r$parent, 70L),
-                  ifelse(r$type == "polyploid", sprintf(" (%dx)", as.integer(ploidy)), "  (their ancestor, or a relative that was not sampled)")), sep = "")
+                  ifelse(r$type == "polyploid", sprintf(" (%dx)", as.integer(ploidy)),
+                         ifelse(r$parent %in% names(x$groups_of)[lengths(x$groups_of) == 1L], "  (not sampled)", "  (their ancestor, or a relative that was not sampled)"))), sep = "")
       # (the total of related polyploids, if it says more than the single lines)
       f <- if (!is.null(x$polyploid_groups)) of(x$polyploid_groups)
       for (k in seq_len(NROW(f))) {
-        inside <- vapply(strsplit(r$parent, " + ", fixed = TRUE), function(q) all(q %in% strsplit(f$group[k], " + ", fixed = TRUE)[[1L]]), TRUE)
-        if (f$probability[k] > max(0, r$probability[inside]) + 0.02) cat(sprintf("    %-5s in total: one of %s, or their ancestor\n", pr(f$probability[k]), trunc_line(gsub(" + ", ", ", f$group[k], fixed = TRUE), 60L)), sep = "")
+        group <- strsplit(f$group[k], " + ", fixed = TRUE)[[1L]]
+        inside <- vapply(r$parent, function(q) all((if (q %in% names(x$groups_of)) x$groups_of[[q]] else q) %in% group), TRUE)
+        who <- trunc_line(paste(group, collapse = ", "), 60L)
+        if (f$probability[k] > max(0, r$probability[inside]) + 0.02) cat(sprintf("    %-5s in total: %s\n", pr(f$probability[k]), if (length(group) > 1L) sprintf("one of %s, or their ancestor", who) else sprintf("%s, or a relative of it", who)), sep = "")
       }
     }
     w <- of(x$crosses)

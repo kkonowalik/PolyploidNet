@@ -13,6 +13,7 @@
   genomes of a parent is found again, the column `part` says how much.
   If the data cannot tell which of several related polyploids was the parent, the printout and
   `polyploid_groups` give the probability for all of them together.
+  "Relative of P" means a parent with a genome that, among these, only P has.
 * **High ploidies:** one cross that explains all genomes of an 8x to 22x, for example 12x with 10x, counts as a
   simpler explanation than many different parents (`cross_prior`).
 * **Several accessions of a species** are analysed separately, but in the same tree.

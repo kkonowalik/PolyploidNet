@@ -144,6 +144,8 @@ the species tree with one column for each ploidy, and lines from the parents to 
 * **"their ancestor, or a relative that was not sampled"**: the parental lineage
   branched off before these species separated. The parent may be extinct, or missing
   in your data.
+* **"relative of P"**: the parent had the same genomes as the polyploid P, but at least one
+  of its lineages is a little older than P. It can be P after all if the difference is small.
 
 How many loci would make the answer clear? `loci_needed(p)` simulates data like
 yours with 5, 10, 20 and 40 loci:
