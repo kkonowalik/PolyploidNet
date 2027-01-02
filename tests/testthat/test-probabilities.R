@@ -535,6 +535,22 @@ test_that("the first tree is built step by step, and the result does not depend 
   expect_equal(nrow(r$origin), 3L)
 })
 
+test_that("the first tree also tries simple crosses", {
+  # W = P x Q; without these attempts, this was found in 1 of 12 first trees
+  set.seed(5)
+  x <- probability_data("((((A:.8,(P_1:.25,W_1:.25):.55):.5,(B:.9,(Q_1:.3,W_2:.3):.6):.4):.4,((C:.8,(P_2:.25,W_3:.25):.55):.5,(D:.9,(Q_2:.3,W_4:.3):.6):.4):.4):1.2,O:3);",
+                        c(P = 4L, Q = 4L, W = 8L), 4, alleles = 1, more = 3)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
+  d$belief <- joint_belief(d, joint_control(d, 10), .5, .5, cycles = 4000)
+  found <- vapply(1:6, function(i) {
+    set.seed(i)
+    y <- joint_call(d, joint_control(d, 1, more = 0, warm = 0, grow = 300))
+    setequal(unique(polyploid_draws(joint_samples(list(y), 0), d, match("W", d$names))$table$label), c("P", "Q"))
+  }, NA)
+  expect_gte(sum(found), 3L)
+})
+
 test_that("alleles can change their sources one by one, with the same result", {
   # more alleles at a locus than are divided at once (`block`)
   set.seed(2)

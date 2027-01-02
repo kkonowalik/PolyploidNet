@@ -171,6 +171,17 @@ class Relations {
     const int j = single[list[i].child];
     return (list[i].kind == PARENT || list[i].kind == ANY) && j >= 0 && !list[j].yes.empty() && whole[j];
   }
+  // While the first tree is built (without the species in `absent`): only the part of prior() for simple crosses
+  double crosses(const Tree &T, const std::vector<char> &absent) const {
+    bool any = false;
+    for (size_t s = 0; s < single.size() && !any; s++) any = single[s] >= 0 && !absent[s];
+    if (!any) return 0;
+    std::vector<int> n, whole, size;
+    state(T, n, whole, size);
+    double x = 0;
+    for (size_t s = 0; s < single.size(); s++) if (single[s] >= 0 && !absent[s] && whole[single[s]]) x += rarity(T, (int)s);
+    return x;
+  }
   bool has_single(int s) const { return s < (int)single.size() && single[s] >= 0; }
   // All ways to add the lineages of polyploid `child` to the rest of the tree, divided by those in which they
   // come from one cross (logarithm; the latter only roughly: every lineage of the parents has at least one next to it).
@@ -579,7 +590,7 @@ class Chain {
     catch (std::runtime_error &e) { if (!std::strstr(e.what(), "too many states") && !std::strstr(e.what(), "impossible")) throw; return false; }
   }
 
-  double prior(const Tree &X) const { return absent.empty() ? relations.prior(X) : 0; }
+  double prior(const Tree &X) const { return absent.empty() ? relations.prior(X) : relations.crosses(X, absent); }
 
   // ---- likelihood ----
   static double value(Data &D, const Flat &x, const std::vector<int> &cap) { return D.compile(x, cap)->eval(x.length, 0, 0); }
@@ -2807,10 +2818,11 @@ class Chain {
     }
     return true;
   }
-  // The logarithm of the posterior probability, but for a constant and Relations
+  // The logarithm of the posterior probability, but for a constant and most of Relations: only simple crosses count
+  // (otherwise, every lineage of a high ploidy would cost as much as one that came alone, and crosses would hardly ever be chosen)
   double posterior() {
     if (each[last].empty() || ISNAN(total())) return R_NegInf;
-    double x = total();
+    double x = total() + (absent.empty() ? 0 : Lb);
     for (size_t l = 0; l < loci.size(); l++) x += assignment(loci[l], loci[l].z);
     for (size_t v = 0; v < T.v.size(); v++) if ((int)v != T.root) x -= T.v[v].length;
     for (size_t s = 0; s < sp.size(); s++) if (sp[s].kind == POLYPLOID && (absent.empty() || !absent[s])) {
@@ -2821,12 +2833,14 @@ class Chain {
     return x;
   }
   // Places a polyploid that is not in the tree, and lets the tree adapt
-  void add(int s, double cost) {
+  // (`cross`: at first with the lineages of one simple cross, if the ploidies allow this)
+  void add(int s, double cost, bool cross) {
     std::vector<double> weight;                                     // of the loci: every attempt is another one
     for (size_t l = 0; l < loci.size(); l++) weight.push_back(0.3 + 0.7 * exp_rand());
     absent[s] = 1;
-    settle(s, weight, (std::log((double)places(T).size()) + 1) * cost);
+    settle(s, weight, (std::log((double)places(T).size()) + 1) * cost, cross);
     absent[s] = 0;
+    Lb = prior(T);
     for (int k = 0; k < 2; k++) each[k].clear();
     size_t n = 1;
     for (size_t l = 0; l < loci.size(); l++) n = std::max(n, (size_t)std::count(loci[l].sp.begin(), loci[l].sp.end(), s));
@@ -2877,7 +2891,9 @@ class Chain {
       for (size_t b = 0; b < best.size(); b++) for (int k = 0; k < n; k++) {
         check_interrupt();
         restore(best[b]);
-        add(s, k ? std::exp(0.5 * norm_rand()) : 1);
+        // (when all others have adapted to other places of its lineages, a chain hardly ever finds a cross)
+        const bool both = relations.has_single(s);
+        add(s, k > both ? std::exp(0.5 * norm_rand()) : 1, both && k % 2 == 0);
         const double x = height();
         next.push_back(sketch());
         next.back().height = x;
@@ -2892,11 +2908,40 @@ class Chain {
     last = level;
     Lb = prior(T);
   }
+  // The genomes of polyploid s at every place (e: nodes of the tree) for the simple cross with the best `value`. Empty: no cross is possible
+  template <class F> std::vector<int> best_cross(int s, const std::vector<int> &e, F value) const {
+    std::vector<std::vector<int>> at(sp.size());
+    for (size_t k = 0; k < e.size(); k++) if (T.v[e[k]].left < 0) at[owner[T.v[e[k]].tip]].push_back((int)k);
+    std::vector<int> best_to, best_n, n;
+    double most = R_NegInf;
+    const auto look = [&](const std::vector<int> &to) {
+      if (to.size() > genomes[s].size() || (int)to.size() > sp[s].genomes) return;
+      check_interrupt();
+      const double d = value(to, n);
+      if (d > most) { most = d; best_to = to; best_n = n; }
+    };
+    for (size_t a = 0; a < sp.size(); a++) if (sp[a].kind == POLYPLOID && !absent[a] && (int)a != s) {
+      if (one_cross(sp[a].ploidy, 2, sp[s].ploidy)) for (size_t k = 0; k < e.size(); k++) if (std::find(at[a].begin(), at[a].end(), (int)k) == at[a].end()) {
+        std::vector<int> to = at[a];
+        to.push_back((int)k);
+        look(to);
+      }
+      for (size_t b = a; b < sp.size(); b++) if (sp[b].kind == POLYPLOID && !absent[b] && (int)b != s && one_cross(sp[a].ploidy, sp[b].ploidy, sp[s].ploidy)) {
+        std::vector<int> to = at[a];
+        if (b != a) to.insert(to.end(), at[b].begin(), at[b].end());
+        look(to);
+      }
+    }
+    std::vector<int> out(best_to.empty() ? 0 : e.size(), 0);
+    for (size_t j = 0; j < best_to.size(); j++) out[best_to[j]] = best_n[j];
+    return out;
+  }
   // Finds the sources of a polyploid. For every allele alone, all places in the tree are compared at once
   // (as if the allele came from any of them with the same probability). Then the genomes of the
   // polyploid are divided between the places so that all alleles are as probable as
   // possible. Every place with a genome costs `cost`: one more needs a reason.
-  void settle(int s, const std::vector<double> &weight, double cost) {
+  // `cross`: only the places that are given by one simple cross (see one_cross()), the best of all.
+  void settle(int s, const std::vector<double> &weight, double cost, bool cross) {
     const std::vector<int> e = places(T);
     const int K = (int)e.size(), G = sp[s].genomes;
     Tree X = T;
@@ -2949,13 +2994,34 @@ class Chain {
       n_[to] += m;
       if (from >= 0) n_[from] -= m;
     };
-    for (int i = 0; i < G; i++) {                                   // one genome after the other
+    const std::vector<int> one = cross ? best_cross(s, e, [&](const std::vector<int> &to, std::vector<int> &n) {
+      // one genome for every place, the others where they fit best
+      std::vector<double> z(rows.size(), 0.0);
+      for (size_t j = 0; j < to.size(); j++) for (size_t i = 0; i < rows.size(); i++) z[i] += rows[i].p[to[j]];
+      n.assign(to.size(), 1);
+      for (int left = G - (int)to.size(); left > 0; left--) {
+        size_t best = 0;
+        double most = R_NegInf;
+        for (size_t j = 0; j < to.size(); j++) {
+          double d = 0;
+          for (size_t i = 0; i < rows.size(); i++) d += w[i] * std::log((z[i] + rows[i].p[to[j]]) / z[i]);
+          if (d > most) { most = d; best = j; }
+        }
+        for (size_t i = 0; i < rows.size(); i++) z[i] += rows[i].p[to[best]];
+        n[best]++;
+      }
+      double d = 0;
+      for (size_t i = 0; i < rows.size(); i++) d += w[i] * std::log(z[i]);
+      return d;
+    }) : std::vector<int>();
+    for (size_t k = 0; k < one.size(); k++) n_[k] = one[k];
+    for (int i = 0; i < G && one.empty(); i++) {                    // one genome after the other
       int best = 0;
       double most = R_NegInf;
       for (int k = 0; k < K; k++) { const double d = change(-1, k, 1); if (d > most) { most = d; best = k; } }
       take_(-1, best, 1);
     }
-    for (int round = 0; round < 200; round++) {                     // one genome, or all of a place, to another place
+    for (int round = 0; round < 200 && one.empty(); round++) {      // one genome, or all of a place, to another place
       check_interrupt();
       double most = 1e-6;
       int from = -1, to = -1, m = 0;
