@@ -535,6 +535,21 @@ test_that("the first tree is built step by step, and the result does not depend 
   expect_equal(nrow(r$origin), 3L)
 })
 
+test_that("a possible hybrid and its closest relatives are also reported together", {
+  # species (from 0): 0 and 1 diploids, 2 a possible hybrid, 3 the outgroup, 4 a polyploid, closest to 1, to 2, or to both
+  d <- list(kind = c(0L, 0L, 2L, 0L, 1L), outgroup = 4L, root = FALSE)
+  one <- function(i, species, diploids) data.frame(sample = i, species = species, diploids = diploids)
+  s <- list(n = 20L, table = rbind(one(1:10, 3L, "0"), one(1:10, 3L, "1"), one(11:20, 3L, "1"), one(11:20, 3L, "1"),
+                                   one(1:20, 5L, "0"), one(1:9, 5L, "2"), one(10:18, 5L, "1"), one(19:20, 5L, "1+2")))
+  expect_setequal(hybrid_groups(s, d), c("0+2", "1+2"))
+  # never a hybrid: no such groups
+  s$table <- s$table[!(s$table$species == 3L & s$table$diploids == "0"), ]
+  expect_length(hybrid_groups(s, d), 0L)
+  # groups with the outgroup do not count
+  s$table <- rbind(s$table, one(1:10, 3L, "3"))
+  expect_setequal(hybrid_groups(s, d), "1+2")
+})
+
 test_that("the first tree also tries simple crosses", {
   # W = P x Q; without these attempts, this was found in 1 of 12 first trees
   set.seed(5)

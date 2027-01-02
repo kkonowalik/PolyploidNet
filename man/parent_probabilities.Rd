@@ -103,7 +103,9 @@ one of the other polyploids, or a relative of several of them, is a parent;
 group of species; with \code{sets}, the mean number of chromosome sets from there if
 it is a parent, and \code{split};
 \item \code{groups}: the same for all groups of related diploids (at least one
-parent belongs to the group), and \code{where}, the smallest group for each parent;
+parent belongs to the group), and \code{where}, the smallest group for each parent. A possible hybrid is also
+in a group with the closest relatives of its two lineages: a polyploid can be next to the hybrid in some trees and next
+to the other species in others, although it always comes from the same lineage;
 \item \code{scenarios}: combinations of parents, with the most probable chromosome \code{sets} from
 each of them (in the same order), \code{cumulative} probabilities and the possible \code{cross};
 \item \code{crosses}: the probability of every kind of cross that the ploidy allows, see above;

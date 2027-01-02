@@ -323,13 +323,18 @@ compare <- function(x) {
     wrong <- c(setdiff(sorted(d$closest_diploids[d$probability > 0.5]), diploids),
                l$parent[l$probability > 0.5 & !vapply(members(l$parent), function(z) any(z %in% unlist(alike)), NA)])
     o <- y$origin[y$origin$polyploid == p, ]
+    # the table `where` (the smallest group of at most four relatives with 0.9 or more): exactly one for every true lineage, with a common species?
+    w <- species(y$where$group[y$where$polyploid == p & y$where$species <= 4L])
+    common <- outer(w, species(diploids), Vectorize(function(a, b) any(a %in% b)))
+    near <- length(w) == length(diploids) && all(rowSums(common) > 0) && all(colSums(common) > 0)
     data.frame(polyploid = p, ploidy = o$ploidy, true = paste(c(diploids, parents), sprintf("%.2f", found), collapse = "; "), lowest = min(found),
-               type = if (length(diploids) > 1L) o$allo else o$auto, wrong = paste(wrong, collapse = "; "), right = all(found > 0.5) && !length(wrong))
+               type = if (length(diploids) > 1L) o$allo else o$auto, wrong = paste(wrong, collapse = "; "), right = all(found > 0.5) && !length(wrong), near = near)
   }))
   old <- options(width = 250L)
   on.exit(options(old))
   print(out, digits = 2, row.names = FALSE, right = FALSE)
   cat(sprintf("\nright: %d of %d; auto- or allopolyploid right: %d; mean of the lowest probabilities %.2f\n", sum(out$right), nrow(out), sum(out$type > 0.5), mean(out$lowest)))
+  cat(sprintf("closest diploids of all lineages right, if close relatives count as one (`near`): %d of %d\n", sum(out$near), nrow(out)))
   h <- y$hybrids
   if (!is.null(h)) {
     true <- names(r$hybrids)

@@ -266,7 +266,9 @@
 #'     group of species; with `sets`, the mean number of chromosome sets from there if
 #'     it is a parent, and `split`;
 #'   * `groups`: the same for all groups of related diploids (at least one
-#'     parent belongs to the group), and `where`, the smallest group for each parent;
+#'     parent belongs to the group), and `where`, the smallest group for each parent. A possible hybrid is also
+#'     in a group with the closest relatives of its two lineages: a polyploid can be next to the hybrid in some trees and next
+#'     to the other species in others, although it always comes from the same lineage;
 #'   * `scenarios`: combinations of parents, with the most probable chromosome `sets` from
 #'     each of them (in the same order), `cumulative` probabilities and the possible `cross`;
 #'   * `crosses`: the probability of every kind of cross that the ploidy allows, see above;
@@ -1179,7 +1181,27 @@ backbone_clades <- function(s, d) {
   dip <- which(d$kind != 1L & !(d$root & seq_along(d$kind) == length(d$kind))) - 1L
   # (hybrids are in no clade, so the two largest groups could be missing)
   big <- vapply(list(setdiff(dip, d$outgroup - 1L), dip), paste, "", collapse = "+")
-  c(as.list(dip), split_ids(unique(c(names(p)[grepl("+", names(p), fixed = TRUE)], big[grepl("+", big, fixed = TRUE)]))))
+  c(as.list(dip), split_ids(unique(c(names(p)[grepl("+", names(p), fixed = TRUE)], hybrid_groups(s, d), big[grepl("+", big, fixed = TRUE)]))))
+}
+
+# A possible hybrid and the species next to one of its two lineages (5% of the samples or more): a polyploid can be closest to the hybrid in some
+# trees, to the other species in others, and to their ancestor in the rest, while the lineage that it comes from is always the same one.
+# The same for every group with a possible hybrid that is closest to a lineage of a polyploid. (Small groups only.)
+hybrid_groups <- function(s, d, least = 0.05, most = 4L) {
+  two <- which(d$kind == 2L)
+  two <- two[vapply(two, function(j) mean(different_parents(s, j) == 2L), 0) >= least]
+  if (!length(two)) return(character())
+  # (of a diploid, only the samples in which it is a hybrid)
+  t <- do.call(rbind, lapply(c(two, which(d$kind == 1L)), function(j) {
+    r <- unique(s$table[s$table$species == j, c("sample", "species", "diploids")])
+    if (d$kind[j] == 2L) r[r$sample %in% which(different_parents(s, j) == 2L), ] else r
+  }))
+  p <- rowsum(rep(1 / s$n, nrow(t)), paste(t$species, t$diploids))[, 1L]
+  key <- strsplit(names(p)[p >= least], " ", fixed = TRUE)
+  sets <- lapply(key, function(k) { j <- as.integer(k[1L]); sort(unique(c(split_ids(k[2L])[[1L]], if (d$kind[j] == 2L) j - 1L))) })
+  root <- if (d$root) length(d$kind) - 1L else -1L
+  keep <- vapply(sets, function(i) length(i) > 1L && length(i) <= most && !any(i %in% c(root, d$outgroup - 1L)) && any((i + 1L) %in% two), TRUE)
+  unique(vapply(sets[keep], paste, "", collapse = "+"))
 }
 
 # A diploid that may be a hybrid: its probability, and the parents if it is one. (Two lineages

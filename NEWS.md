@@ -23,7 +23,8 @@
 * **Parents that were not sampled or are extinct** are recognised if their lineage
   branched off before several of the sampled species separated.
 * **Diploids that are hybrids** can be included with `hybrids = TRUE`. The charts show
-  them with their parents.
+  them with their parents. If the trees do not agree whether a polyploid is closer to the hybrid or to one of its
+  parents, the result also has the probability of both together.
 * **Sets of gene trees** (a posterior sample, or all most parsimonious trees) can be used as well as one final
   tree per locus.
 * **The possible crosses follow from the ploidies by themselves**, for any ploidy: the table
