@@ -518,7 +518,7 @@ joint_data <- function(ctx, polyploids, sequences, hybrids, consensus) {
   absent <- setdiff(which(kind == 1L), unlist(lapply(loci, `[[`, 1L)) + 1L)
   if (length(absent)) stop(names_[absent[1L]], " has no alleles in a gene tree with at least 3 tips.", call. = FALSE)
   d <- list(names = names_, sid = sid, kind = kind, ploidy = as.integer(ploidy), genomes = as.integer(genomes), per = per,
-            outgroup = if (root) length(sid) else og, root = root, loci = lapply(loci, unname), alleles = alleles, locus = used)
+            outgroup = if (root) length(sid) else og, outgroups = og, root = root, loci = lapply(loci, unname), alleles = alleles, locus = used)
   d$slot <- cumsum(c(0L, ifelse(kind == 1L, genomes, ifelse(kind == 2L, 2L, 1L))))[seq_along(sid)]
   d$owner <- rep(seq_along(sid), ifelse(kind == 1L, genomes, ifelse(kind == 2L, 2L, 1L)))
   d$start <- joint_start(ctx, species, sid, og, root)
@@ -1035,21 +1035,7 @@ polyploid_tables <- function(s, prior, d, j, clades) {
     data.frame(polyploid = name, group = paste(sort(d$names[set + 1L]), collapse = " + "), species = length(set), probability = q[1L], error = q[2L],
                prior = prior_of(p0$table$sample[inside(p0$table, u0, set)]))
   }))
-  # one parent after the other: the smallest group that contains it
-  found <- list()
-  out <- logical(nrow(t))
-  repeat {
-    best <- NULL
-    for (set in clades[order(lengths(clades))]) {
-      i <- inside(t, u, set) & !out
-      q <- get(t$sample[i])
-      if (q[1L] >= 0.9 && (is.null(best) || (length(set) == length(best$set) && q[1L] > best$p))) best <- list(set = set, p = q[1L], i = inside(t, u, set))
-      if (!is.null(best) && length(set) > length(best$set)) break
-    }
-    if (is.null(best)) break
-    found[[length(found) + 1L]] <- best
-    out <- out | best$i
-  }
+  found <- parent_groups(t, s$n, clades, function(hit) get(hit)[1L])
   where <- do.call(rbind, lapply(seq_along(found), function(k) {
     f <- found[[k]]
     data.frame(polyploid = name, parent = k, group = paste(sort(d$names[f$set + 1L]), collapse = " + "), species = length(f$set), probability = f$p)
@@ -1164,6 +1150,40 @@ crosses_of <- function(parts, sets, j, d) {
   }, parts, sets, USE.NAMES = FALSE)
 }
 
+# One parent after the other: the smallest group of species that contains one of the lineages with a probability of 0.9 or more.
+# `t`: lineages (`sample`, and `diploids`, the closest species). Lineages in a group belong to this parent, so they do not
+# count for the next one. But groups overlap: with the parents A and B of a hybrid H, one lineage is in "A + H" and the other one in "B + H", and
+# both can be next to H. So a sample also counts if the groups together have more different origins than parents were found in them before.
+parent_groups <- function(t, n, clades, share) {
+  u <- unique(t$diploids)
+  ids <- split_ids(u)
+  row <- match(t$diploids, u)
+  inside <- lapply(clades, function(set) vapply(ids, function(i) all(i %in% set), TRUE)[row])
+  new <- !duplicated(data.frame(t$sample, row))                     # (the same origin counts once)
+  count <- function(i) tabulate(t$sample[i & new], n)
+  either <- function(k) Reduce(`|`, inside[k], logical(nrow(t)))
+  mixed <- attr(clades, "hybrid")
+  if (is.null(mixed)) mixed <- logical(length(clades))
+  found <- list()
+  used <- integer()
+  repeat {
+    best <- NULL
+    for (k in setdiff(order(lengths(clades), mixed), used)) {
+      size <- length(clades[[k]])
+      if (!is.null(best) && size > best$size) break
+      other <- used[vapply(used, function(j) any(clades[[j]] %in% clades[[k]]), TRUE)]
+      hit <- count(inside[[k]] & !either(other)) > 0L | (count(inside[[k]]) > 0L & count(either(c(k, other))) > length(other))
+      q <- share(which(hit))
+      # (of several groups of the same size, rather one that is a clade of the diploids)
+      if (q >= 0.9 && (is.null(best) || (mixed[k] == mixed[best$k] && q > best$p))) best <- list(k = k, size = size, p = q)
+    }
+    if (is.null(best)) break
+    found[[length(found) + 1L]] <- list(set = clades[[best$k]], p = best$p)
+    used <- c(used, best$k)
+  }
+  found
+}
+
 # Clades of the tree of the diploids that are in more than half of the samples,
 # and all single species. Species that were hybrids are missing in some samples.
 backbone_clades <- function(s, d) {
@@ -1181,7 +1201,10 @@ backbone_clades <- function(s, d) {
   dip <- which(d$kind != 1L & !(d$root & seq_along(d$kind) == length(d$kind))) - 1L
   # (hybrids are in no clade, so the two largest groups could be missing)
   big <- vapply(list(setdiff(dip, d$outgroup - 1L), dip), paste, "", collapse = "+")
-  c(as.list(dip), split_ids(unique(c(names(p)[grepl("+", names(p), fixed = TRUE)], hybrid_groups(s, d), big[grepl("+", big, fixed = TRUE)]))))
+  several <- function(x) x[grepl("+", x, fixed = TRUE)]
+  tree <- unique(c(several(names(p)), several(big)))
+  more <- setdiff(hybrid_groups(s, d), tree)
+  structure(c(as.list(dip), split_ids(tree), split_ids(more)), hybrid = rep(c(FALSE, TRUE), c(length(dip) + length(tree), length(more))))
 }
 
 # A possible hybrid and the species next to one of its two lineages (5% of the samples or more): a polyploid can be closest to the hybrid in some
@@ -1199,8 +1222,8 @@ hybrid_groups <- function(s, d, least = 0.05, most = 4L) {
   p <- rowsum(rep(1 / s$n, nrow(t)), paste(t$species, t$diploids))[, 1L]
   key <- strsplit(names(p)[p >= least], " ", fixed = TRUE)
   sets <- lapply(key, function(k) { j <- as.integer(k[1L]); sort(unique(c(split_ids(k[2L])[[1L]], if (d$kind[j] == 2L) j - 1L))) })
-  root <- if (d$root) length(d$kind) - 1L else -1L
-  keep <- vapply(sets, function(i) length(i) > 1L && length(i) <= most && !any(i %in% c(root, d$outgroup - 1L)) && any((i + 1L) %in% two), TRUE)
+  outside <- c(d$outgroup, d$outgroups) - 1L                       # (with several outgroups, the first one is the root)
+  keep <- vapply(sets, function(i) length(i) > 1L && length(i) <= most && !any(i %in% outside) && any((i + 1L) %in% two), TRUE)
   unique(vapply(sets[keep], paste, "", collapse = "+"))
 }
 
@@ -1392,7 +1415,7 @@ accession_tables <- function(s, prior, d, results, pol) {
 joint_result <- function(run, d, ctx = NULL, precision = NULL) {
   start <- chain_start(lapply(run$chains, `[[`, "density"))
   s <- joint_samples(run$chains, start)
-  prior <- joint_samples(if (is.null(run$prior$loglik)) run$prior else list(run$prior), 0.01)   # (one chain, or several)
+  prior <- joint_samples(if (is.null(run$prior$loglik)) run$prior else list(run$prior), 0.05)   # (one chain, or several)
   clades <- backbone_clades(s, d)
   pol <- which(d$kind == 1L)
   out <- lapply(pol, function(j) polyploid_tables(s, prior, d, j, clades))
@@ -1598,7 +1621,7 @@ loci_needed <- function(x, loci = c(5, 10, 20, 40), replicates = 10, cycles = 30
     chain <- if (many_genomes(y)) joint_run(y, control, 2L, 1L, prior)$chains else list(joint_call(y, control))
     lost <- max(lost_changes(chain, d$names)$lost)
     e <- joint_samples(chain)
-    p <- joint_samples(list(prior), 0.01)
+    p <- joint_samples(list(prior), 0.05)
     clades <- backbone_clades(e, d)
     out <- do.call(rbind, lapply(pol, function(j) {
       r <- polyploid_tables(e, p, d, j, clades)

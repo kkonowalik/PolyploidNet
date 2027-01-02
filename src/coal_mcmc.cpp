@@ -171,15 +171,22 @@ class Relations {
     const int j = single[list[i].child];
     return (list[i].kind == PARENT || list[i].kind == ANY) && j >= 0 && !list[j].yes.empty() && whole[j];
   }
-  // While the first tree is built (without the species in `absent`): only the part of prior() for simple crosses
-  double crosses(const Tree &T, const std::vector<char> &absent) const {
+  // While the first tree is built (without the species in `absent`): only the factors for the polyploids that can come from
+  // a simple cross. Without them, every lineage of a high ploidy would cost as much as one that came alone, and crosses
+  // would hardly ever be chosen; with rarity() alone, too often.
+  double growing(const Tree &T, const std::vector<char> &absent) const {
     bool any = false;
     for (size_t s = 0; s < single.size() && !any; s++) any = single[s] >= 0 && !absent[s];
-    if (!any) return 0;
-    std::vector<int> n, whole, size;
+    if (!any || number.empty()) return 0;
+    std::vector<int> &n = W_n, &whole = W_whole, &size = W_size;
     state(T, n, whole, size);
+    const auto counts = [&](int s) { return has_single(s) && !absent[s]; };
     double x = 0;
-    for (size_t s = 0; s < single.size(); s++) if (single[s] >= 0 && !absent[s] && whole[single[s]]) x += rarity(T, (int)s);
+    for (size_t s = 0; s < number.size(); s++) if (counts((int)s) && !number[s].empty()) x += number[s][n[s] - 1];
+    for (size_t i = 0; i < list.size(); i++) if (counts(list[i].child) && !list[i].no.empty() && !explained(i, whole)) {
+      x += (whole[i] ? list[i].yes : list[i].no)[cell(i, size)];
+      if (list[i].kind == SINGLE && whole[i]) x += rarity(T, list[i].child);
+    }
     return x;
   }
   bool has_single(int s) const { return s < (int)single.size() && single[s] >= 0; }
@@ -497,7 +504,7 @@ class Relations {
         }
         int found = 0;
         for (int w = 0; w < W; w++) found += count_bits(have[w]);
-        whole[i] = found == n;
+        whole[i] = n > 0 && found == n;                // (an accession may be missing while the first tree is built)
         if (part && n > 0) (*part)[i] = std::max((*part)[i], (double)found / n);
       }
       size[i] = std::max(fewest, 1);
@@ -590,7 +597,7 @@ class Chain {
     catch (std::runtime_error &e) { if (!std::strstr(e.what(), "too many states") && !std::strstr(e.what(), "impossible")) throw; return false; }
   }
 
-  double prior(const Tree &X) const { return absent.empty() ? relations.prior(X) : relations.crosses(X, absent); }
+  double prior(const Tree &X) const { return absent.empty() ? relations.prior(X) : relations.growing(X, absent); }
 
   // ---- likelihood ----
   static double value(Data &D, const Flat &x, const std::vector<int> &cap) { return D.compile(x, cap)->eval(x.length, 0, 0); }
@@ -2625,7 +2632,7 @@ class Chain {
     const int n = (int)units.size();
     std::vector<std::vector<int>> tips(sp.size());
     double sum = 0;
-    for (size_t i = 0; i < r.o.size(); i++) if (r.X.v[r.o[i]].tip >= 0) { const int s = owner[r.X.v[r.o[i]].tip]; if (sp[s].kind == POLYPLOID && !with[s]) tips[s].push_back(r.o[i]); }
+    for (size_t i = 0; i < r.o.size(); i++) if (r.X.v[r.o[i]].tip >= 0) { const int s = owner[r.X.v[r.o[i]].tip]; if (!with[s] && possible_parent(s, c)) tips[s].push_back(r.o[i]); }
     for (size_t i = 0; i < r.e.size(); i++) sum += r.X.v[r.e[i]].length;
     std::vector<std::pair<int, int>> pairs;                        // (-1: any place)
     for (int a = 0; a < (int)sp.size(); a++) if (!tips[a].empty()) {
@@ -2818,8 +2825,7 @@ class Chain {
     }
     return true;
   }
-  // The logarithm of the posterior probability, but for a constant and most of Relations: only simple crosses count
-  // (otherwise, every lineage of a high ploidy would cost as much as one that came alone, and crosses would hardly ever be chosen)
+  // The logarithm of the posterior probability, but for a constant and a part of Relations (see growing())
   double posterior() {
     if (each[last].empty() || ISNAN(total())) return R_NegInf;
     double x = total() + (absent.empty() ? 0 : Lb);
@@ -2892,7 +2898,8 @@ class Chain {
         check_interrupt();
         restore(best[b]);
         // (when all others have adapted to other places of its lineages, a chain hardly ever finds a cross)
-        const bool both = relations.has_single(s);
+        bool both = false;                                          // (is there a possible parent yet?)
+        if (relations.has_single(s)) for (size_t a = 0; a < sp.size() && !both; a++) both = !absent[a] && possible_parent((int)a, s);
         add(s, k > both ? std::exp(0.5 * norm_rand()) : 1, both && k % 2 == 0);
         const double x = height();
         next.push_back(sketch());
@@ -2908,6 +2915,8 @@ class Chain {
     last = level;
     Lb = prior(T);
   }
+  // Can polyploid a be a parent of polyploid s? (not another accession of the same species)
+  bool possible_parent(int a, int s) const { return sp[a].kind == POLYPLOID && sp[a].taxon != sp[s].taxon && may_descend(sp[a].ploidy, sp[s].ploidy); }
   // The genomes of polyploid s at every place (e: nodes of the tree) for the simple cross with the best `value`. Empty: no cross is possible
   template <class F> std::vector<int> best_cross(int s, const std::vector<int> &e, F value) const {
     std::vector<std::vector<int>> at(sp.size());
@@ -2920,13 +2929,13 @@ class Chain {
       const double d = value(to, n);
       if (d > most) { most = d; best_to = to; best_n = n; }
     };
-    for (size_t a = 0; a < sp.size(); a++) if (sp[a].kind == POLYPLOID && !absent[a] && (int)a != s) {
+    for (size_t a = 0; a < sp.size(); a++) if (!absent[a] && possible_parent((int)a, s)) {
       if (one_cross(sp[a].ploidy, 2, sp[s].ploidy)) for (size_t k = 0; k < e.size(); k++) if (std::find(at[a].begin(), at[a].end(), (int)k) == at[a].end()) {
         std::vector<int> to = at[a];
         to.push_back((int)k);
         look(to);
       }
-      for (size_t b = a; b < sp.size(); b++) if (sp[b].kind == POLYPLOID && !absent[b] && (int)b != s && one_cross(sp[a].ploidy, sp[b].ploidy, sp[s].ploidy)) {
+      for (size_t b = a; b < sp.size(); b++) if (!absent[b] && possible_parent((int)b, s) && one_cross(sp[a].ploidy, sp[b].ploidy, sp[s].ploidy)) {
         std::vector<int> to = at[a];
         if (b != a) to.insert(to.end(), at[b].begin(), at[b].end());
         look(to);

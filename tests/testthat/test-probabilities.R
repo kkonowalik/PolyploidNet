@@ -548,22 +548,48 @@ test_that("a possible hybrid and its closest relatives are also reported togethe
   # groups with the outgroup do not count
   s$table <- rbind(s$table, one(1:10, 3L, "3"))
   expect_setequal(hybrid_groups(s, d), "1+2")
+  # with several outgroups, the last "species" is the root
+  d <- list(kind = c(0L, 0L, 2L, 0L, 1L, 0L), outgroup = 6L, outgroups = c(2L, 4L), root = TRUE)
+  expect_length(hybrid_groups(s, d), 0L)
 })
 
 test_that("the first tree also tries simple crosses", {
-  # W = P x Q; without these attempts, this was found in 1 of 12 first trees
-  set.seed(5)
-  x <- probability_data("((((A:.8,(P_1:.25,W_1:.25):.55):.5,(B:.9,(Q_1:.3,W_2:.3):.6):.4):.4,((C:.8,(P_2:.25,W_3:.25):.55):.5,(D:.9,(Q_2:.3,W_4:.3):.6):.4):.4):1.2,O:3);",
-                        c(P = 4L, Q = 4L, W = 8L), 4, alleles = 1, more = 3)
-  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+  # W = P x Q; without these attempts, this was found in 1 of 12 first trees. (With the first of these data, other trees fit as well.)
+  d <- NULL
+  found <- unlist(lapply(5:7, function(k) {
+    set.seed(k)
+    x <- probability_data("((((A:.8,(P_1:.25,W_1:.25):.55):.5,(B:.9,(Q_1:.3,W_2:.3):.6):.4):.4,((C:.8,(P_2:.25,W_3:.25):.55):.5,(D:.9,(Q_2:.3,W_4:.3):.6):.4):.4):1.2,O:3);",
+                          c(P = 4L, Q = 4L, W = 8L), 4, alleles = 1, more = 3)
+    pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list()), "consensus", 1e-5)
+    d <<- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
+    d$belief <<- joint_belief(d, joint_control(d, 10), .5, .5, cycles = 4000)
+    vapply(1:4, function(i) {
+      set.seed(i)
+      y <- joint_call(d, joint_control(d, 1, more = 0, warm = 0, grow = 300))
+      setequal(unique(polyploid_draws(joint_samples(list(y), 0), d, match("W", d$names))$table$label), c("P", "Q"))
+    }, NA)
+  }))
+  expect_gte(sum(found), 6L)
+  d$belief <- NULL                                                  # (without the factors of the prior: no crash)
+  set.seed(1)
+  expect_gt(joint_call(d, joint_control(d, 1, more = 0, warm = 0, grow = 300))$loglik[1L], -Inf)
+})
+
+test_that("the first tree takes neither another accession nor a descendant as a parent", {
+  # two accessions of the 8x W, and a 7x V: the tree has to grow without errors, and W is never next to a parent of its own species
+  set.seed(7)
+  x <- probability_data("((((A:.8,(P_1:.25,W1_1:.25,W2_1:.25,V_1:.25):.55):.5,(B:.9,(Q_1:.3,W1_2:.3,W2_2:.3,V_2:.3):.6):.4):.4,((C:.8,(P_2:.25,W1_3:.25,W2_3:.25,V_3:.25):.55):.5,(D:.9,(Q_2:.3,W1_4:.3,W2_4:.3):.6):.4):.4):1.2,O:3);",
+                        c(P = 4L, Q = 4L, W1 = 8L, W2 = 8L, V = 7L), 3, alleles = 1, more = 2)
+  x$alleles$species <- sub("^(W)[12]$", "\\1", x$alleles$species)
+  pre <- coal_prepare(x$trees, x$alleles, "O", run_options(list(pool_accessions = FALSE)), "consensus", 1e-5)
   d <- joint_data(pre$ctx, NULL, NULL, FALSE, TRUE)
-  d$belief <- joint_belief(d, joint_control(d, 10), .5, .5, cycles = 4000)
-  found <- vapply(1:6, function(i) {
+  d$belief <- joint_belief(d, joint_control(d, 10), .5, .5, cycles = 1000)
+  for (i in 1:3) {
     set.seed(i)
-    y <- joint_call(d, joint_control(d, 1, more = 0, warm = 0, grow = 300))
-    setequal(unique(polyploid_draws(joint_samples(list(y), 0), d, match("W", d$names))$table$label), c("P", "Q"))
-  }, NA)
-  expect_gte(sum(found), 3L)
+    y <- joint_call(d, joint_control(d, 1, more = 0, warm = 0, grow = 200))
+    expect_true(is.finite(y$loglik[1L]))
+    expect_false(any(polyploid_draws(joint_samples(list(y), 0), d, match("W1", d$names))$table$label %in% c("W", "W1", "W2", "V")))
+  }
 })
 
 test_that("alleles can change their sources one by one, with the same result", {
@@ -723,11 +749,31 @@ test_that("an analysis that is interrupted anywhere continues and gives the same
     expect_equal(same(run(f)), same(whole))
     expect_equal(prepared, 1)                                     # the preparation was not repeated
     if (k > 1) expect_lt(calls, all) else expect_equal(calls, all)
+    if (k == all - 5) expect_equal(calls, 6)                       # (finished chains without data were not calculated again)
   }
   # the file of another analysis is refused before the long preparation
   prepared <- 0
   expect_error(run(f, origin_prior = 0.3), "belongs to another analysis")
   expect_equal(prepared, 0)
+})
+
+test_that("the two parents of a polyploid are reported, also if both are relatives of the same hybrid", {
+  # species 0 to 3: A, B, C, and H, a hybrid of A and B
+  clades <- structure(list(0L, 1L, 2L, 3L, 0:3, c(0L, 3L), c(1L, 3L)), hybrid = rep(c(FALSE, TRUE), c(5, 2)))
+  groups <- function(first, second) {
+    n <- length(first)
+    f <- parent_groups(data.frame(sample = rep(seq_len(n), 2), diploids = c(first, second)), n, clades, function(hit) length(hit) / n)
+    vapply(f, function(x) paste(x$set, collapse = "+"), "")
+  }
+  set.seed(1)
+  draw <- function(x, p) sample(rep(x, round(1000 * p)))
+  # both next to H in a quarter of the samples: the second parent has only 0.75, and is not reported as found
+  expect_equal(groups(rep(c("0", "3"), each = 500), rep(c("1", "3"), 500)), "0+3")
+  expect_equal(sort(groups(draw(c("0", "3"), c(.7, .3)), draw(c("1", "3"), c(.8, .2)))), c("0+3", "1+3"))
+  expect_equal(groups(draw(c("0", "0+1", "3"), c(.8, .12, .08)), draw(c("3", "2"), c(.6, .4))), c("0+3", "0+1+2+3"))
+  one <- draw(c("0", "3", "1"), c(.05, .9, .05))                   # an autopolyploid: one parent, whatever group it is in
+  expect_length(groups(one, one), 1)
+  expect_equal(groups(rep("0", 1000), rep("2", 1000)), c("0", "2"))
 })
 
 test_that("without enough alleles of diploids, a round of the search is not divided", {
